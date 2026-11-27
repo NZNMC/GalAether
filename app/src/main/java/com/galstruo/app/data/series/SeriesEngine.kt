@@ -54,8 +54,21 @@ enum class SeriesRole(val label: String) {
          * 边界 = 串首/串尾,或空白、连字符、波浪号、括号、书名号这类分隔符。
          * 中文标题常写成「ネコぱら Vol.2」/「恋×シンアイ彼女」,所以要允许点号与中文标点。
          */
-        private const val B = """(?:^|[\s\-_~～〜【\[\(（「『·・.,、。:：])"""
-        private const val E = """(?:$|[\s\-_~～〜】\]\)）」』·・.,、。:：])"""
+        /**
+         * 边界字符集 = 串首/串尾,或空白、连字符、波浪号、括号、书名号、中英标点,
+         * **以及 CJK 字符**(汉字/平假名/片假名)。
+         *
+         * 为什么要包含 CJK:中日文标题经常把后缀**紧贴**在标题后面,
+         * 例如「ネコぱらFD」「作品名HD」「作品名(IF)」。只认标点会漏掉前两种
+         * (单测就是因为这一条失败的)。
+         *
+         * 为什么加了 CJK 仍然能排除误判:`LIFE` / `SHIFT` / `HDD` 这些是
+         * 被**前一个拉丁字母**挡住的 —— `IF` 前面是 `L`、`H`,`HD` 后面是 `D`,
+         * 都不在边界集里。所以放宽 CJK 不会让它们重新变成误判。
+         */
+        private const val CJK = "\u4e00-\u9fff\u3040-\u309f\u30a0-\u30ff"
+        private const val B = """(?:^|[\s\-_~～〜【\[\(（「『·・.,、。:：$CJK])"""
+        private const val E = """(?:$|[\s\-_~～〜】\]\)）」』·・.,、。:：$CJK])"""
 
         private val PATTERNS: List<Pair<Regex, SeriesRole>> = listOf(
             // FD / FanDisk / Append —— 明确的附加盘
