@@ -34,8 +34,12 @@ object BackupManager {
     /** 导出到系统下载目录,返回提示文字 */
     suspend fun export(context: Context): String = withContext(Dispatchers.IO) {
         try {
-            // 先把内存态刷到磁盘,确保备份与磁盘一致
+            // 先把各 Store 的内存态刷到磁盘,确保备份与磁盘一致
+            // (JsonStore 的普通写是异步的,导出前必须等一次同步落盘)
             LibraryStore.flush()
+            FavoriteStore.flush()
+            HistoryStore.flush()
+            SearchHistoryStore.flush()
             val settings = SettingsStore(context)
             val data = SyncData.build(settings.uiSettings.first())
             val json = SyncData.toJson(data)

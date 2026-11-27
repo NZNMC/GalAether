@@ -238,8 +238,12 @@ object SyncManager {
      * 正确行为是让调用方走"拉取"分支(云端有数据就恢复)。
      */
     private suspend fun pushAll(s: SettingsStore, cfg: UiSettings): String {
-        // 推之前确保本地数据已经落盘(否则导出的是内存态就够了,但 flush 能暴露写盘错误)
+        // 推之前确保本地数据已经落盘(JsonStore 的普通写是异步的,
+        // 同步推的是 SyncData.build() 采的内存态,但 flush 能暴露写盘错误)
         LibraryStore.flush()
+        FavoriteStore.flush()
+        HistoryStore.flush()
+        SearchHistoryStore.flush()
         val data = SyncData.build(cfg)
         val localIsEmpty = data.favorites.isEmpty() &&
             data.library.isEmpty() &&

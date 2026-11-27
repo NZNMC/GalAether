@@ -1,5 +1,6 @@
 package com.galstruo.app.data.local
 
+import com.galstruo.app.core.JsonStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -29,17 +30,26 @@ data class FavoriteGame(
     val note: String = "",
 )
 
-/** 收藏夹:纯本地保存,最新收藏排最前 */
-object FavoriteStore {
-
-    private const val FILE = "favorites.json"
+/**
+ * 收藏夹:纯本地保存,最新收藏排最前。
+ *
+ * 持久化走 [JsonStore]:内存态立即更新、磁盘写异步且原子(写 .tmp 再 rename),
+ * 失败会记日志而不是静默吞掉。早期版本用 `saveList()` 直接 `writeText`,
+ * 进程被杀会留下截断的 JSON,而读取失败又被当成"空列表" —— 用户的收藏凭空消失。
+ */
+object FavoriteStore : JsonStore<FavoriteGame>("favorites.json") {
 
     private val _favorites = MutableStateFlow<List<FavoriteGame>>(emptyList())
     val favorites: StateFlow<List<FavoriteGame>> = _favorites
 
     /** 应用启动时从本地文件恢复 */
     fun load() {
-        _favorites.value = loadList(FILE)
+        _favorites.value = parseList(readRaw(), FavoriteGame::class.java)
+    }
+
+    private fun commit(list: List<FavoriteGame>) {
+        _favorites.value = list
+        persist(list)
     }
 
     fun isFavorite(gid: Long): Boolean = _favorites.value.any { it.gid == gid }
@@ -52,27 +62,30 @@ object FavoriteStore {
         } else {
             listOf(game) + _favorites.value
         }
-        _favorites.value = next
-        saveList(FILE, next)
+        commit(next)
         return !exists
     }
 
     fun remove(gid: Long) {
-        _favorites.value = _favorites.value.filterNot { it.gid == gid }
-        saveList(FILE, _favorites.value)
+        commit(_favorites.value.filterNot { it.gid == gid })
     }
 
     /** 更新一部收藏的状态/备注 */
     fun update(gid: Long, status: Int, note: String) {
-        _favorites.value = _favorites.value.map {
-            if (it.gid == gid) it.copy(status = status, note = note) else it
-        }
-        saveList(FILE, _favorites.value)
+        commit(
+            _favorites.value.map {
+                if (it.gid == gid) it.copy(status = status, note = note) else it
+            }
+        )
     }
 
     /** 整体替换(导入备份时用) */
     fun replaceAll(list: List<FavoriteGame>) {
-        _favorites.value = list
-        saveList(FILE, list)
+        commit(list)
+    }
+
+    /** 备份导出前确保已落盘 */
+    fun flush() {
+        persistNow(_favorites.value)
     }
 }
