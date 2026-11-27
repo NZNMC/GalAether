@@ -140,7 +140,12 @@ fun GalStoreTheme(
  */
 fun m3RoleColor(hue: Float, role: String, dark: Boolean): Color {
     val idx = M3PaletteRoles.indexOf(role)
-    require(idx >= 0) { "未知的色彩角色: $role" }
+    // 不用 require 抛异常:这是设置页色环预览调用的公开函数,
+    // 参数拼错就是运行时崩溃。回退到 primary 并记一条日志更合适。
+    if (idx < 0) {
+        android.util.Log.w("Theme", "未知的色彩角色: $role,回退到 primary")
+        return m3RoleColor(hue, "primary", dark)
+    }
     val scaled = ((hue % 360f + 360f) % 360f) / 10f
     val i = scaled.toInt() % 36
     val frac = scaled - scaled.toInt()

@@ -49,7 +49,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -135,9 +137,15 @@ fun ThemeSettingsScreen(
         }
     }
     // 网络代理(修改立即生效)
-    var proxyOn by remember(uiSettings.proxyEnabled) { mutableStateOf(uiSettings.proxyEnabled) }
-    var proxyHost by remember(uiSettings.proxyHost) { mutableStateOf(uiSettings.proxyHost) }
-    var proxyPort by remember(uiSettings.proxyPort) { mutableStateOf(uiSettings.proxyPort.toString()) }
+    //
+    // 这些输入框用 rememberSaveable 而不是 remember(uiSettings.x) 播种。
+    // `remember(uiSettings.proxyHost)` 的 key 是 DataStore 里的值,而输入框的
+    // onValueChange 又立刻写 DataStore → 写回 → key 变化 → **用新值重新初始化**,
+    // 形成一个"打字 → 外部变化 → 重置编辑态"的回路。慢设备上表现为光标跳动、
+    // 输入丢字。这里只在首次进入时播种,之后由本地状态主导。
+    var proxyOn by rememberSaveable { mutableStateOf(uiSettings.proxyEnabled) }
+    var proxyHost by rememberSaveable { mutableStateOf(uiSettings.proxyHost) }
+    var proxyPort by rememberSaveable { mutableStateOf(uiSettings.proxyPort.toString()) }
 
     fun applyProxy() {
         val port = proxyPort.toIntOrNull() ?: 7890
@@ -248,9 +256,9 @@ fun ThemeSettingsScreen(
     val syncStatus by SyncManager.status.collectAsStateWithLifecycle()
     var showGitLogin by remember { mutableStateOf(false) }
     var showGitLogout by remember { mutableStateOf(false) }
-    var webdavUrl by remember(uiSettings.webdavUrl) { mutableStateOf(uiSettings.webdavUrl) }
-    var webdavUser by remember(uiSettings.webdavUser) { mutableStateOf(uiSettings.webdavUser) }
-    var webdavPassword by remember(uiSettings.webdavPassword) { mutableStateOf(uiSettings.webdavPassword) }
+    var webdavUrl by rememberSaveable { mutableStateOf(uiSettings.webdavUrl) }
+    var webdavUser by rememberSaveable { mutableStateOf(uiSettings.webdavUser) }
+    var webdavPassword by rememberSaveable { mutableStateOf(uiSettings.webdavPassword) }
     var webdavTesting by remember { mutableStateOf(false) }
     var pullConfirm by remember { mutableStateOf(false) }
 

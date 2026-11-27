@@ -266,12 +266,3 @@ fun SectionHeader(
 /** 区块之间的 24dp 间距(不许用 16 代替) */
 @Composable
 fun SectionGap() = Spacer(Modifier.height(Sp.section))
-
-/** 底色为透明的占位,用于 Row 里保持对齐 */
-@Composable
-internal fun InvisibleSpacer(width: androidx.compose.ui.unit.Dp) =
-    Spacer(Modifier.width(width).let { it })
-
-/** 供调试:显示颜色角色名(仅开发时用,release 不可见) */
-@Composable
-internal fun DebugColorBox(c: Color) = Box(Modifier.size(1.dp).background(c))
