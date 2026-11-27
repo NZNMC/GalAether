@@ -1,5 +1,6 @@
 package com.galstruo.app.data.sync
 
+import com.galstruo.app.GalAetherApp
 import com.galstruo.app.core.AppLog
 import com.galstruo.app.data.SettingsStore
 import com.galstruo.app.data.UiSettings
@@ -98,9 +99,16 @@ object SyncManager {
                     runCatching { syncNow() }
                 }
         }
-        // 启动对账:稍等本地数据加载完,和云端比对一次
+        // 启动对账:必须等本地数据真正加载完再比对。
+        //
+        // 原来只 delay(2000) 就同步 —— 这是个会丢数据的赌注:
+        // 冷启动时本地七份 JSON 还在 IO 线程里读,若 2 秒后还没读完,
+        // SyncData.build() 采集到的就是**空列表**,pushAll 会把空数据推到云端,
+        // 覆盖掉用户之前那份完整备份。库大的机器越慢、风险越高。
+        // 现在直接 await bootJob,加载完才同步,与耗时无关。
         scope.launch {
-            delay(2000)
+            runCatching { GalAetherApp.bootJob.join() }
+                .onFailure { AppLog.w("等待本地数据加载失败,跳过启动对账", it) }
             runCatching { syncNow() }
         }
     }
@@ -222,11 +230,24 @@ object SyncManager {
     /**
      * 把本机数据推到所有开启的通道。
      * 一个通道失败不影响另一个 —— 两个都失败才算真失败(抛出第一个异常)。
+     *
+     * ## 空数据保护
+     * 本地一条记录都没有时**拒绝覆盖云端**。场景:用户换了新手机,
+     * 登录 GitHub 后自动同步触发 —— 此时本机是空的,如果直接推,
+     * 云端那份完整备份就被空数据覆盖,用户原设备上的进度再也拿不回来。
+     * 正确行为是让调用方走"拉取"分支(云端有数据就恢复)。
      */
     private suspend fun pushAll(s: SettingsStore, cfg: UiSettings): String {
         // 推之前确保本地数据已经落盘(否则导出的是内存态就够了,但 flush 能暴露写盘错误)
         LibraryStore.flush()
         val data = SyncData.build(cfg)
+        val localIsEmpty = data.favorites.isEmpty() &&
+            data.library.isEmpty() &&
+            data.history.isEmpty() &&
+            data.attachments.isEmpty()
+        if (localIsEmpty) {
+            return "本机没有可同步的数据,已跳过上传(避免覆盖云端备份)"
+        }
         val json = SyncData.toJson(data)
         var pushed = 0
         val errors = mutableListOf<String>()
