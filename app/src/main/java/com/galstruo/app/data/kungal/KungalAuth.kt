@@ -57,16 +57,40 @@ object KungalAuth {
         }
     }
 
-    /** 从 WebView 的 CookieManager 读取会话 Cookie,并用官方接口验证;
-     *  接口不可用(官网退役旧接口)时退回本地暂存的用户信息 */
+    /**
+     * 从 WebView 的 CookieManager 读取会话 Cookie,并用官方接口验证。
+     *
+     * **网络失败不等于登录过期**。旧实现在接口抛异常/超时时就把 cookie 置空,
+     * 于是弱网环境下登录态反复"假掉线":界面显示已登录,但所有需要 cookie 的请求都失败。
+     * 现在只有明确的"未授权"才清,其它错误保留现状。
+     */
     suspend fun refresh() {
         val cookie = CookieManager.getInstance().getCookie("https://www.kungal.com")
             ?.takeIf { it.isNotBlank() }
-        val apiUser = if (cookie == null) null else KungalApi.currentUser(cookie)
-        cookies = if (apiUser != null) cookie else null
-        val user = apiUser ?: store?.load()
-        if (apiUser != null && store != null) store?.save(apiUser)
-        _user.value = user
+        if (cookie == null) {
+            // 没有 cookie:可能从未登录,也可能是用户清过浏览器数据
+            cookies = null
+            _user.value = store?.load()
+            return
+        }
+        val apiUser = runCatching { KungalApi.currentUser(cookie) }
+        if (apiUser.isFailure) {
+            // 网络/服务异常:保留 cookie 与已缓存的用户信息,不做降级
+            com.galstruo.app.core.AppLog.w("鲲galgame 会话验证失败,保留本地登录态", apiUser.exceptionOrNull())
+            cookies = cookie
+            if (_user.value == null) _user.value = store?.load()
+            return
+        }
+        val user = apiUser.getOrNull()
+        if (user != null) {
+            cookies = cookie
+            store?.save(user)
+            _user.value = user
+        } else {
+            // 接口明确返回无用户 → 真的没登录/已过期
+            cookies = null
+            _user.value = null
+        }
     }
 
     /** 登录网页里读到的用户信息(官网接口退役后的主要来源),保存并立即显示 */
@@ -77,19 +101,33 @@ object KungalAuth {
         store?.save(user)
     }
 
-    /** 会话失效(接口返回 401/登录过期)时调用:只清 Cookie,显示退回本地暂存 */
+    /** 会话失效(接口明确返回未授权)时调用:cookie 与用户状态同步清掉 */
     fun expire() {
         cookies = null
+        _user.value = null
     }
 
-    /** 退出登录:清掉本地 Cookie、暂存信息并通知服务器(尽力而为,失败不影响本地退出) */
+    /**
+     * 退出登录:清掉本地 Cookie、暂存信息并通知服务器。
+     *
+     * 只清 kungal.com 域的 cookie,不用 `removeAllCookies` ——
+     * 那会把同一 WebView 里其它站点的登录态一起清掉。
+     */
     suspend fun logout() {
         val c = cookies
         cookies = null
         _user.value = null
         store?.clear()
-        CookieManager.getInstance().removeAllCookies(null)
-        CookieManager.getInstance().flush()
+        runCatching {
+            val cm = CookieManager.getInstance()
+            cm.getCookie("https://www.kungal.com")?.split(';')?.forEach { pair ->
+                val name = pair.substringBefore('=').trim()
+                if (name.isNotEmpty()) {
+                    cm.setCookie("https://www.kungal.com", "$name=; Max-Age=0; Path=/")
+                }
+            }
+            cm.flush()
+        }
         if (!c.isNullOrBlank()) runCatching { KungalApi.logout(c) }
     }
 }

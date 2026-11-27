@@ -1,13 +1,10 @@
 package com.galstruo.app.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -25,15 +22,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import com.galstruo.app.data.library.SpoilerGate
 
 /**
- * 全局统一的"活泼"手感工具:
- * - pressScale:按压缩放(手指按下凹一下,松开弹回)
- * - staggeredIn:列表项交错入场(淡入+上滑,按位置错开)
- * - BounceIcon:选中弹跳图标(底部导航用)
+ * 全 App 的动效只有 **4 个**(见 docs/UI设计规范.md §9),其余全部删掉:
+ * 1. 行按压([pressScale],0.98,90ms 按下 / spring 抬起)
+ * 2. 顶栏 scrim + 标题淡入(滚动位移直驱,见 OverlayTopBar)
+ * 3. 筛选 chip 选中 100ms 变色
+ * 4. 收藏星标 180ms(仅收藏)
+ *
+ * 已删除:`staggeredIn` 交错入场。原因:每次筛选都会重放,滚到底部时连续触发重组,
+ * 既慢又抖 —— 而它并不能提供任何信息。列表的第一要求是"立刻出现"。
  */
 
-/** 界面动画总开关(设置里可关):pressScale / staggeredIn / BounceIcon / 页面切换动画全部联动 */
+/** 界面动画总开关(设置里可关):4 个动效全部退化到静止终态(不是"变快",是"不播") */
 val LocalMotionEnabled = staticCompositionLocalOf { true }
 
 /** 日文原名显示开关(设置里可开):开启后列表/卡片的主标题显示日文原名 */
@@ -42,17 +44,25 @@ val LocalShowJapaneseNames = staticCompositionLocalOf { false }
 /** NSFW 内容显示开关(设置里可开,默认关):关闭时列表过滤限制级内容 */
 val LocalShowNsfw = staticCompositionLocalOf { false }
 
+/** 剧透闸门(全局下发,页面内可覆盖) */
+val LocalSpoilerGate = staticCompositionLocalOf { SpoilerGate.SAFE }
+
 /**
- * 按压缩放:手指按下时组件轻微缩小,松开弹回。
- * 只处理视觉缩放,不消费事件,组件自带的点击/水波纹不受影响;列表滚动会自然取消。
+ * 按压缩放:手指按下轻微缩小,松开弹回。
+ *
+ * 只处理视觉缩放,不消费事件 —— 组件自带的点击/水波纹不受影响,列表滚动会自然取消。
+ * 用 0.98 而不是 0.96:高密度列表里 4% 收缩已经足够可感,6% 会让整行像果冻。
  */
-fun Modifier.pressScale(scale: Float = 0.96f): Modifier = composed {
-    // 动画总开关关闭时不做按压缩放
+fun Modifier.pressScale(scale: Float = 0.98f): Modifier = composed {
     if (!LocalMotionEnabled.current) return@composed this
     var pressed by remember { mutableStateOf(false) }
     val anim by animateFloatAsState(
         targetValue = if (pressed) scale else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        animationSpec = if (pressed) {
+            tween(90)
+        } else {
+            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh)
+        },
         label = "pressScale",
     )
     pointerInput(Unit) {
@@ -68,25 +78,12 @@ fun Modifier.pressScale(scale: Float = 0.96f): Modifier = composed {
     }
 }
 
-/** 列表项交错入场:淡入 + 轻微上滑,按 index 错开(最多错开前 12 项,后面的同时进入) */
-@Composable
-fun staggeredIn(index: Int, visible: Boolean, content: @Composable () -> Unit) {
-    // 动画总开关关闭时直接显示,不做入场动画
-    if (!LocalMotionEnabled.current) {
-        if (visible) content()
-        return
-    }
-    val delay = (index % 12) * 28
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(300, delayMillis = delay)) +
-            slideInVertically(tween(300, delayMillis = delay), initialOffsetY = { it / 5 }),
-    ) {
-        content()
-    }
-}
-
-/** 选中时弹跳的图标(底部导航):选中的瞬间缩小再弹回,像果冻 */
+/**
+ * 选中时轻微放大(底部导航用)。
+ *
+ * 原来的 0.7 → 1.18 → 1.0 三段弹跳改单段 1.0 → 1.08 —— 三段弹跳在每次切页时都重放,
+ * 切五个 tab 就是五次果冻,廉价感就来自这里。
+ */
 @Composable
 fun BounceIcon(
     selected: Boolean,
@@ -97,24 +94,17 @@ fun BounceIcon(
     selectedIcon: ImageVector? = null,
     tint: Color = Color.Unspecified,
 ) {
-    val draw = if (selected && selectedIcon != null) selectedIcon!! else icon
-    // 动画总开关关闭时直接显示静态图标
+    val draw = if (selected && selectedIcon != null) selectedIcon else icon
     if (!LocalMotionEnabled.current) {
         Icon(draw, contentDescription, modifier, tint = tint)
         return
     }
     val scale = remember { Animatable(1f) }
     LaunchedEffect(selected) {
-        if (selected) {
-            scale.snapTo(0.7f)
-            scale.animateTo(
-                1.18f,
-                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-            )
-            scale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
-        } else {
-            scale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
-        }
+        scale.animateTo(
+            if (selected) 1.08f else 1f,
+            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        )
     }
     Icon(
         draw,
@@ -125,4 +115,23 @@ fun BounceIcon(
         },
         tint = tint,
     )
+}
+
+/** 收藏星标:全 App 唯一允许的"性格"动作(180ms + 单程弹一下) */
+@Composable
+fun favoriteStarScale(favorited: Boolean): Float {
+    if (!LocalMotionEnabled.current) return 1f
+    val scale = remember { Animatable(1f) }
+    LaunchedEffect(favorited) {
+        if (favorited) {
+            scale.animateTo(
+                1.12f,
+                spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+            )
+            scale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+        } else {
+            scale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioNoBouncy))
+        }
+    }
+    return scale.value
 }

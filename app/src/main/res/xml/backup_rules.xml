@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  系统云备份规则(Android 11 / API 30 及以下)。
+
+  默认 allowBackup=true 会把 filesDir 与 SharedPreferences 全部上传到用户云盘。
+  本应用把 GitHub OAuth 令牌、WebDAV 密码、鲲galgame 会话都放在 DataStore 里,
+  若不排除,凭据会随系统备份离开设备 —— 与界面上「令牌只保存在本机」的承诺矛盾。
+
+  这里用**纯排除**写法(include 与 exclude 混用会被 lint 判为配置错误):
+  排除所有含凭据的文件,其余用户进度数据照常参与系统备份。
+-->
+<full-backup-content>
+    <!-- 设置:含 GitHub 令牌 / WebDAV 账号密码 / 代理地址 -->
+    <exclude domain="sharedpref" path="settings.preferences_pb" />
+    <!-- 鲲galgame 会话用户信息 -->
+    <exclude domain="sharedpref" path="kungal_user.preferences_pb" />
+    <!-- 下载记录:含本地路径与直链 -->
+    <exclude domain="file" path="download_records.json" />
+    <!-- 元数据缓存:可重新拉取,不必占用户云盘配额 -->
+    <exclude domain="file" path="ymgal_cache" />
+</full-backup-content>

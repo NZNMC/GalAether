@@ -183,14 +183,28 @@ object DownloadManager {
         scope.launch { run(record.id) }
     }
 
-    /** 取消下载并删除未完成的文件 */
+    /**
+     * 取消下载。
+     *
+     * **保留记录并标记为已取消**,不删除记录 —— 旧实现把文件和记录一起删掉,
+     * 于是「下载管理」页里条目彻底消失,用户误点一次取消后连"我曾经下过这个"
+     * 都看不到,只能重新去搜资源(合集动辄几个 GB)。
+     * 现在取消后该条目会留在列表里,可以重试或手动删除。
+     */
     fun cancel(id: String) {
         val task = _tasks.value[id]
         activeCalls.remove(id)?.cancel()
         task?.let {
-            fileOf(it).delete()
-            _records.value = _records.value.filterNot { r -> r.url == it.url }
-            saveRecords()
+            runCatching { fileOf(it).delete() }
+            // 记录改为 CANCELLED(不删),让用户能重试
+            val idx = _records.value.indexOfFirst { r -> r.url == it.url }
+            if (idx >= 0) {
+                val old = _records.value[idx]
+                val list = _records.value.toMutableList()
+                list[idx] = old.copy(state = "CANCELLED", archived = false)
+                _records.value = list
+                saveRecords()
+            }
         }
         _tasks.value = _tasks.value - id
     }

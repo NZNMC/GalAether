@@ -1,142 +1,131 @@
 package com.galstruo.app.ui.screens
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.galstruo.app.data.ListStyle
 import com.galstruo.app.data.UiSettings
+import com.galstruo.app.data.tags.RadarEngine
 import com.galstruo.app.data.ymgal.GameItem
 import com.galstruo.app.ui.category.CategoryViewModel
-import com.galstruo.app.ui.components.GameCard
-import com.galstruo.app.ui.components.GameRow
-import java.time.YearMonth
+import com.galstruo.app.ui.components.EmptyState
+import com.galstruo.app.ui.components.ErrorState
+import com.galstruo.app.ui.components.FilterChip
+import com.galstruo.app.ui.components.GameListRow
+import com.galstruo.app.ui.components.ListSkeleton
+import com.galstruo.app.ui.components.OverlayTopBar
+import com.galstruo.app.ui.components.RowDivider
+import com.galstruo.app.ui.components.bottomBarContentInset
+import com.galstruo.app.ui.components.overlayTopBarHeight
+import com.galstruo.app.ui.theme.Sp
 
-/** 分类浏览:按发行月份浏览游戏 */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * 分类浏览:按发行月份看月幕收录的作品。
+ *
+ * 结构极简 —— 一行横向月份 chip + 一个紧凑列表。
+ * 月份 chip 行落在 contentPadding 之内,不会被悬浮顶栏压住
+ * (这是 BUG-1 修好后所有列表页统一继承的行为)。
+ */
 @Composable
 fun CategoryScreen(
     onOpenGame: (GameItem) -> Unit,
     uiSettings: UiSettings,
-    categoryViewModel: CategoryViewModel = viewModel(),
+    vm: CategoryViewModel = viewModel(),
 ) {
-    val vm = categoryViewModel
-    // 未开启 NSFW 时过滤限制级作品
+    val listState = rememberLazyListState()
+    val collapse by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) 56f
+            else (listState.firstVisibleItemScrollOffset / 3f).coerceIn(0f, 56f)
+        }
+    }
     val games = if (uiSettings.showNsfw) vm.games else vm.games.filterNot { it.restricted }
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("分类浏览") })
-        Text(
-            "按发行月份浏览月幕收录的游戏",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp),
+
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(
+                top = overlayTopBarHeight() + Sp.filterBarHeight,
+                bottom = bottomBarContentInset(),
+            ),
+        ) {
+            when {
+                vm.loading -> item { ListSkeleton(rows = 8) }
+
+                vm.error != null -> item {
+                    ErrorState(message = vm.error.orEmpty(), onRetry = { vm.load(vm.selected) })
+                }
+
+                games.isEmpty() -> item {
+                    EmptyState(
+                        icon = Icons.Rounded.CalendarMonth,
+                        title = vm.selected.toString(),
+                        subtitle = if (uiSettings.showNsfw) {
+                            "这个月没有收录发行的游戏"
+                        } else {
+                            "这个月只有限制级作品,已按设置隐藏"
+                        },
+                    )
+                }
+
+                else -> items(games, key = { it.gameId }) { game ->
+                    val radar = RadarEngine.fromItem(game)
+                    GameListRow(
+                        item = game,
+                        onClick = { onOpenGame(game) },
+                        radar = radar.effective.toList(),
+                        showRadar = uiSettings.showRadarInList,
+                        showLibraryMeta = uiSettings.showLibraryMeta,
+                        showWarning = radar.hasWarning,
+                    )
+                    RowDivider()
+                }
+            }
+        }
+
+        // 悬浮顶栏
+        OverlayTopBar(
+            title = "分类浏览",
+            scrollOffset = collapse,
+            showTitle = false,
         )
-        // 月份选择:横向滑动,当月在前
+
+        // 月份 chip 行:吸在顶栏正下方
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
+            Modifier
                 .fillMaxWidth()
+                .padding(top = overlayTopBarHeight())
+                .height(Sp.filterBarHeight)
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = Sp.gutter),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Sp.base),
         ) {
             vm.months.forEach { month ->
-                MonthChip(
-                    label = "${month.year}年${month.monthValue}月",
+                FilterChip(
+                    label = month.toString(),
                     selected = month == vm.selected,
                     onClick = { vm.select(month) },
                 )
             }
         }
-        when {
-            vm.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-
-            vm.error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("加载失败", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        vm.error.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Button(onClick = { vm.load(vm.selected) }) { Text("重试") }
-                }
-            }
-
-            games.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    if (vm.games.isEmpty()) "这个月没有收录发行的游戏"
-                    else "这个月只有限制级作品,已按设置隐藏",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            else -> LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 24.dp),
-            ) {
-                items(games, key = { it.gameId }) { game ->
-                    // 列表样式:大卡片 / 紧凑行(设置里可切换)
-                    if (uiSettings.listStyle == ListStyle.COMPACT) {
-                        GameRow(
-                            game,
-                            onClick = { onOpenGame(game) },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                        )
-                    } else {
-                        GameCard(
-                            game,
-                            onClick = { onOpenGame(game) },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MonthChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.clickable(onClick = onClick),
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-        )
     }
 }

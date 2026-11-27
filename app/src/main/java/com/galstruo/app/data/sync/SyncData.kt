@@ -4,27 +4,98 @@ import com.galstruo.app.data.SettingsStore
 import com.galstruo.app.data.UiSettings
 import com.galstruo.app.data.download.DownloadManager
 import com.galstruo.app.data.download.DownloadRecord
+import com.galstruo.app.data.library.Attachment
+import com.galstruo.app.data.library.AttachmentStore
+import com.galstruo.app.data.library.LibraryEntry
+import com.galstruo.app.data.library.LibraryStore
+import com.galstruo.app.data.library.VetoStore
 import com.galstruo.app.data.local.FavoriteGame
 import com.galstruo.app.data.local.FavoriteStore
 import com.galstruo.app.data.local.HistoryEntry
 import com.galstruo.app.data.local.HistoryStore
 import com.galstruo.app.data.local.SearchHistoryStore
+import com.galstruo.app.data.series.SeriesGroup
+import com.galstruo.app.data.series.SeriesStore
 import com.google.gson.Gson
 
 /**
- * 备份 / 云同步的统一数据结构(手动备份文件与云端 Gist、WebDAV 共用)。
- * - version:格式版本,将来升级格式时用于兼容;
- * - updatedAt:最后修改时间戳,同步时用来判断"云端新还是本机新";
- * - settings:用户设置(其中 GitHub 令牌与 WebDAV 密码属于凭据,打包时会被清空,只留本机)。
+ * 备份 / 云同步的统一数据结构。
+ *
+ * ## 三个必须守住的契约
+ *
+ * 1. **`updatedAt` 默认 0,不是"现在"**。
+ *    旧实现写 `= System.currentTimeMillis()`,于是任何**缺这个字段的旧备份**
+ *    解析出来都变成"此刻更新",必然大于本机 `lastSyncAt` —— 云同步每次都会
+ *    判定"云端更新"然后覆盖本机。默认 0 表示"未知",由 [SyncManager] 决定如何对待。
+ *
+ * 2. **`version` 会被校验**。导入来自更新版本的备份时明确拒绝,
+ *    而不是拿旧代码去解析不懂的结构然后清空用户数据。
+ *
+ * 3. **settings 只带偏好,不带凭据与本机通道配置**(见 [UiSettings.forBackup])。
  */
 data class BackupData(
-    val version: Int = 1,
-    val updatedAt: Long = System.currentTimeMillis(),
+    val version: Int = CURRENT_VERSION,
+    /** 0 = 未知(缺字段的旧备份)。云同步把它当作"不比本机新" */
+    val updatedAt: Long = 0L,
     val favorites: List<FavoriteGame> = emptyList(),
     val history: List<HistoryEntry> = emptyList(),
     val searchHistory: List<String> = emptyList(),
     val downloadRecords: List<DownloadRecord> = emptyList(),
     val settings: UiSettings = UiSettings(),
+    // ---- v2 ----
+    val library: List<LibraryEntry> = emptyList(),
+    val attachments: List<Attachment> = emptyList(),
+    val series: List<SeriesGroup> = emptyList(),
+    val vetoTags: List<String> = emptyList(),
+) {
+    companion object {
+        /** 当前格式版本。新增字段时 +1,并在 [SyncData.apply] 里做兼容处理 */
+        const val CURRENT_VERSION = 2
+    }
+}
+
+/**
+ * 可安全进入备份/云端的设置子集 —— **白名单**,不是黑名单。
+ *
+ * 旧实现只清掉了 `githubToken` 与 `webdavPassword` 两个字段,
+ * 但 `UiSettings` 里还躺着这些东西,它们全都被写进了备份文件:
+ * - `webdavUser`(通常是注册邮箱)、`webdavUrl`(暴露用的哪家网盘/租户)
+ * - `proxyHost`(可能是自建代理的出口 IP)
+ * - `downloadUri`(本机 SAF 目录,可反推文件结构)
+ * - `githubUser` / `githubAvatar` / `gistId`
+ * - `onboardingDone`(跨设备同步会把新手引导翻回未完成)
+ *
+ * 白名单的好处:以后新增字段**默认不分享**,想分享必须显式加进来。
+ */
+fun UiSettings.forBackup(): UiSettings = UiSettings(
+    // 外观
+    themeMode = themeMode,
+    dynamicColor = dynamicColor,
+    seedHue = seedHue,
+    fontSize = fontSize,
+    listStyle = listStyle,
+    animationsEnabled = animationsEnabled,
+    // 内容
+    showNsfw = showNsfw,
+    spoilerGate = spoilerGate,
+    showRadarInList = showRadarInList,
+    showLibraryMeta = showLibraryMeta,
+    vetoEnabled = vetoEnabled,
+    hideLowHealth = hideLowHealth,
+    showRunnerHint = showRunnerHint,
+    showJapaneseNames = showJapaneseNames,
+    // 首页区块
+    showHomeResume = showHomeResume,
+    showHomeDaily = showHomeDaily,
+    showHomeHot = showHomeHot,
+    showHomeForYou = showHomeForYou,
+    showHomeLatest = showHomeLatest,
+    showHomeRecent = showHomeRecent,
+    skippedVersion = skippedVersion,
+    // 以下一律不进入备份:
+    // githubToken / githubUser / githubAvatar / githubClientId / gistId / githubSyncEnabled
+    // webdavUrl / webdavUser / webdavPassword / webdavEnabled
+    // proxyEnabled / proxyHost / proxyPort / downloadUri / onboardingDone / lastSyncAt
 )
 
 /** 打包与回写的公共逻辑(手动备份和云同步都用它) */
@@ -38,29 +109,149 @@ object SyncData {
     fun fromJson(json: String): BackupData? =
         runCatching { gson.fromJson(json, BackupData::class.java) }.getOrNull()
 
-    /** 收集本机全部数据,打包成一份备份。凭据(GitHub 令牌 / WebDAV 密码)永不写入备份 */
+    /** 版本兼容检查:返回 null 表示可用,否则是给用户看的拒绝理由 */
+    fun checkVersion(data: BackupData): String? =
+        if (data.version > BackupData.CURRENT_VERSION) {
+            "备份来自更新版本的 GalAether(v${data.version}),请先升级 App 再导入"
+        } else {
+            null
+        }
+
+    /**
+     * 收集本机全部数据。凭据与本机通道配置通过 [forBackup] 白名单排除。
+     * `updatedAt` 显式写当前时间 —— 这是**主动打包**时唯一该写时间的地方。
+     */
     fun build(local: UiSettings): BackupData = BackupData(
+        updatedAt = System.currentTimeMillis(),
         favorites = FavoriteStore.favorites.value,
         history = HistoryStore.history.value,
         searchHistory = SearchHistoryStore.keywords.value,
         downloadRecords = DownloadManager.records.value,
-        settings = local.copy(githubToken = "", webdavPassword = ""),
+        settings = local.forBackup(),
+        library = LibraryStore.entries.value,
+        attachments = AttachmentStore.all.value,
+        series = SeriesStore.manual.value.values.toList(),
+        vetoTags = VetoStore.tags.value.toList(),
     )
 
     /**
-     * 把备份数据写回本机(导入备份 / 从云端恢复共用),返回合并后的设置。
-     * 设置合并规则:凭据保留本机的(云端备份里本来就没有),其余全部换成备份里的。
+     * 把备份数据合并回本机,返回合并后的设置。
+     *
+     * ## 为什么是合并而不是替换
+     * 旧实现整体替换,于是「云端旧数据覆盖本机新数据」是必然会发生的。
+     * 现在按 gid / id 做**并集 + 新者优先**:
+     * - 同一个 gid,`updatedAt` 更新的赢;
+     * - 本机独有的条目保留;
+     * - 时长取两者较大值(时长只会变多,不该因同步缩水)。
+     *
+     * @param restorePreferences 是否同时套用备份里的设置。
+     *   手动导入备份时为 true;云同步时也允许,因为 [forBackup] 已经排除了
+     *   凭据与通道配置,覆盖偏好是跨设备同步的预期行为。
      */
-    suspend fun apply(data: BackupData, local: UiSettings, settings: SettingsStore): UiSettings {
-        FavoriteStore.replaceAll(data.favorites)
-        HistoryStore.replaceAll(data.history)
-        SearchHistoryStore.replaceAll(data.searchHistory)
-        DownloadManager.replaceRecords(data.downloadRecords)
+    suspend fun apply(
+        data: BackupData,
+        local: UiSettings,
+        settings: SettingsStore,
+        restorePreferences: Boolean = true,
+    ): UiSettings {
+        FavoriteStore.replaceAll(mergeFavorites(data.favorites, FavoriteStore.favorites.value))
+        HistoryStore.replaceAll(mergeHistory(data.history, HistoryStore.history.value))
+        SearchHistoryStore.replaceAll(
+            (data.searchHistory + SearchHistoryStore.keywords.value).distinct()
+        )
+        DownloadManager.replaceRecords(
+            (data.downloadRecords + DownloadManager.records.value).distinctBy { it.url }
+        )
+        LibraryStore.replaceAll(mergeLibrary(data.library, LibraryStore.entries.value))
+        AttachmentStore.replaceAll(
+            (data.attachments + AttachmentStore.all.value).distinctBy { it.id }
+        )
+        SeriesStore.replaceAll(
+            (data.series + SeriesStore.manual.value.values).distinctBy { it.key }
+        )
+        if (data.vetoTags.isNotEmpty()) {
+            VetoStore.replaceAll((data.vetoTags + VetoStore.tags.value).distinct())
+        }
+
+        if (!restorePreferences) return local
+
+        // 备份里的设置是白名单子集,凭据/通道/引导标记在这里**补回本机值**。
+        // 这样即便备份文件被人手工塞了 onboardingDone=false,也不会把引导翻回来。
         val merged = data.settings.copy(
             githubToken = local.githubToken,
+            githubUser = local.githubUser,
+            githubAvatar = local.githubAvatar,
+            githubClientId = local.githubClientId,
+            gistId = local.gistId,
+            githubSyncEnabled = local.githubSyncEnabled,
+            webdavEnabled = local.webdavEnabled,
+            webdavUrl = local.webdavUrl,
+            webdavUser = local.webdavUser,
             webdavPassword = local.webdavPassword,
+            proxyEnabled = local.proxyEnabled,
+            proxyHost = local.proxyHost,
+            proxyPort = local.proxyPort,
+            downloadUri = local.downloadUri,
+            onboardingDone = local.onboardingDone,
+            lastSyncAt = local.lastSyncAt,
         )
         settings.applyAll(merged)
         return merged
+    }
+
+    /** 收藏:同 gid 取 addedAt 更晚的那条;收藏时间保留较早的语义 */
+    private fun mergeFavorites(
+        remote: List<FavoriteGame>,
+        local: List<FavoriteGame>,
+    ): List<FavoriteGame> {
+        val byGid = mutableMapOf<Long, FavoriteGame>()
+        local.forEach { byGid[it.gid] = it }
+        remote.forEach { r ->
+            val l = byGid[r.gid]
+            byGid[r.gid] = if (l == null) r else if (r.addedAt >= l.addedAt) {
+                r.copy(addedAt = minOf(r.addedAt, l.addedAt))
+            } else {
+                l
+            }
+        }
+        return byGid.values.sortedByDescending { it.addedAt }
+    }
+
+    /** 历史:同 gid 取 viewedAt 更晚的那条 */
+    private fun mergeHistory(
+        remote: List<HistoryEntry>,
+        local: List<HistoryEntry>,
+    ): List<HistoryEntry> {
+        val byGid = mutableMapOf<Long, HistoryEntry>()
+        local.forEach { byGid[it.gid] = it }
+        remote.forEach { r ->
+            val l = byGid[r.gid]
+            if (l == null || r.viewedAt > l.viewedAt) byGid[r.gid] = r
+        }
+        return byGid.values.sortedByDescending { it.viewedAt }.take(50)
+    }
+
+    /** 库:同 gid 取 updatedAt 更新的那条;时长取较大值 */
+    private fun mergeLibrary(
+        remote: List<LibraryEntry>,
+        local: List<LibraryEntry>,
+    ): List<LibraryEntry> {
+        val byGid = mutableMapOf<Long, LibraryEntry>()
+        local.forEach { byGid[it.gid] = it }
+        remote.forEach { r ->
+            val l = byGid[r.gid]
+            byGid[r.gid] = when {
+                l == null -> r
+                r.updatedAt > l.updatedAt -> r.copy(
+                    playtimeMinutes = maxOf(r.playtimeMinutes, l.playtimeMinutes),
+                    finishedAt = if (r.finishedAt != 0L) r.finishedAt else l.finishedAt,
+                )
+                else -> l.copy(
+                    playtimeMinutes = maxOf(r.playtimeMinutes, l.playtimeMinutes),
+                    finishedAt = if (l.finishedAt != 0L) l.finishedAt else r.finishedAt,
+                )
+            }
+        }
+        return byGid.values.sortedByDescending { it.updatedAt }
     }
 }

@@ -168,14 +168,22 @@ fun DownloadsScreen() {
     }
 
     deleteTarget?.let { rec ->
-        val fileExists = remember(rec) { DownloadManager.recordFile(rec).exists() }
+        // 每次弹窗都重新查一次磁盘,不用 remember(rec) 缓存 ——
+        // 用户可能刚用文件管理器删掉了文件,而 rec 对象没变。
+        val fileExists = remember(rec, deleteTarget) { DownloadManager.recordFile(rec).exists() }
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text("删除这条记录?") },
             text = {
+                // 注意 if/else 的优先级:以前这样写会让 else 分支拼接两段、
+                // if 分支只拼一段,文件存在时第二句提示就丢了
+                val existsLine = if (fileExists) {
+                    "将同时删除应用目录里的下载文件。"
+                } else {
+                    "文件已不在应用目录中。"
+                }
                 Text(
-                    "${rec.fileName}\n\n" +
-                        if (fileExists) "将同时删除应用目录里的下载文件。" else "文件已不在应用目录中。" +
+                    "${rec.fileName}\n\n$existsLine\n" +
                         "已复制到下载目录 / 已解压到模拟器目录的文件不受影响。"
                 )
             },
@@ -435,8 +443,8 @@ private fun openDownloadsFolder(context: Context) {
 }
 
 private fun formatSize(bytes: Long): String = when {
-    bytes >= 1L shl 30 -> String.format("%.2f GB", bytes / 1073741824.0)
-    bytes >= 1L shl 20 -> String.format("%.1f MB", bytes / 1048576.0)
-    bytes >= 1L shl 10 -> String.format("%.0f KB", bytes / 1024.0)
+    bytes >= 1L shl 30 -> String.format(java.util.Locale.ROOT, "%.2f GB", bytes / 1073741824.0)
+    bytes >= 1L shl 20 -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / 1048576.0)
+    bytes >= 1L shl 10 -> String.format(java.util.Locale.ROOT, "%.0f KB", bytes / 1024.0)
     else -> "$bytes B"
 }

@@ -1,5 +1,7 @@
 package com.galstruo.app.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,53 +10,77 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.galstruo.app.data.ListStyle
 import com.galstruo.app.data.UiSettings
 import com.galstruo.app.data.local.SearchHistoryStore
+import com.galstruo.app.data.tags.RadarEngine
 import com.galstruo.app.data.ymgal.GameItem
 import com.galstruo.app.ui.components.EmptyState
 import com.galstruo.app.ui.components.ErrorState
-import com.galstruo.app.ui.components.GameCard
-import com.galstruo.app.ui.components.GameRow
-import com.galstruo.app.ui.components.LoadingState
+import com.galstruo.app.ui.components.FilterChip
+import com.galstruo.app.ui.components.GameListRow
+import com.galstruo.app.ui.components.InlineLoading
+import com.galstruo.app.ui.components.ListSkeleton
+import com.galstruo.app.ui.components.OverlayTopBar
+import com.galstruo.app.ui.components.OverlayTopBarWithBackNav
+import com.galstruo.app.ui.components.RowDivider
+import com.galstruo.app.ui.components.bottomBarContentInset
+import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.search.SearchViewModel
+import com.galstruo.app.ui.theme.AppText
+import com.galstruo.app.ui.theme.Radius
+import com.galstruo.app.ui.theme.Sp
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/**
+ * 搜索页。
+ *
+ * 搜索框放在悬浮顶栏里(与返回键同一行):进这一页唯一的目的就是输入,
+ * 不该让输入框随内容滚走。
+ *
+ * 筛选只保留三个高频项:全部 / 官方中文 / 排序(显示当前值)。
+ * 月幕接口没有服务端筛选,全部本地算。
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(
     onBack: () -> Unit,
@@ -62,199 +88,234 @@ fun SearchScreen(
     uiSettings: UiSettings,
     searchViewModel: SearchViewModel = viewModel(),
 ) {
+    var sortMenuOpen by remember { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = remember { FocusRequester() }
+    // 输入框内容同时存进 ViewModel(用于搜索)与 rememberSaveable(进程重建后恢复)。
+    // 只用 ViewModel 的话,进程被系统回收再回来时输入框会清空。
+    var query by rememberSaveable { mutableStateOf(searchViewModel.keyword) }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val history by SearchHistoryStore.keywords.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = {
-                OutlinedTextField(
-                    value = searchViewModel.keyword,
-                    onValueChange = searchViewModel::onKeywordChange,
-                    placeholder = { Text("搜索游戏名(中文/日文)") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(32.dp),
-                    trailingIcon = {
-                        IconButton(onClick = searchViewModel::search) {
-                            Icon(Icons.Rounded.Search, contentDescription = "搜索")
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { searchViewModel.search() }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回")
-                }
-            },
-        )
-        if (searchViewModel.allResults.isNotEmpty()) {
-            FilterSortRow(
-                onlyChinese = searchViewModel.onlyChinese,
-                sort = searchViewModel.sort,
-                onToggleChinese = searchViewModel::toggleOnlyChinese,
-                onSortChange = searchViewModel::selectSort,
-            )
-        }
+
+    Box(Modifier.fillMaxSize()) {
         when {
-            searchViewModel.loading -> LoadingState()
+            searchViewModel.loading -> Column(Modifier.padding(top = overlayTopBarHeight())) {
+                ListSkeleton(rows = 8)
+            }
 
-            searchViewModel.error != null && searchViewModel.results.isEmpty() -> ErrorState(
-                message = searchViewModel.error.orEmpty(),
-                onRetry = searchViewModel::search,
-            )
+            searchViewModel.error != null && searchViewModel.allResults.isEmpty() -> Box(
+                Modifier.padding(top = overlayTopBarHeight()),
+            ) {
+                ErrorState(
+                    title = "没有结果",
+                    message = searchViewModel.error.orEmpty(),
+                    onRetry = searchViewModel::search,
+                )
+            }
 
-            searchViewModel.results.isEmpty() -> {
-                if (searchViewModel.allResults.isNotEmpty()) {
-                    // 有原始结果但被筛选条件过滤掉了
-                    EmptyState(
-                        icon = Icons.Rounded.Search,
-                        title = "筛选条件下没有结果",
-                        subtitle = "试试放宽筛选条件",
-                    )
-                } else if (history.isEmpty()) {
+            searchViewModel.allResults.isEmpty() -> {
+                if (history.isEmpty()) {
                     EmptyState(
                         icon = Icons.Rounded.Search,
                         title = "输入关键词开始搜索",
-                        subtitle = "支持中文/日文游戏名",
+                        subtitle = "支持中文名、日文原名与常用外号(如「罚抄」)",
+                        modifier = Modifier.padding(top = overlayTopBarHeight()),
                     )
                 } else {
-                    Column(
-                        Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(16.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.padding(top = overlayTopBarHeight() + Sp.base)) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Sp.gutter),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text(
                                 "搜索历史",
-                                style = MaterialTheme.typography.titleSmall,
+                                style = AppText.section,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f),
                             )
-                            TextButton(onClick = { SearchHistoryStore.clear() }) { Text("清空") }
+                            TextButton(onClick = { SearchHistoryStore.clear() }) {
+                                Text("清空", style = AppText.chip)
+                            }
                         }
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(Sp.base))
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Sp.gutter),
+                            horizontalArrangement = Arrangement.spacedBy(Sp.base),
+                            verticalArrangement = Arrangement.spacedBy(Sp.base),
                         ) {
                             history.forEach { kw ->
-                                Surface(
-                                    onClick = {
-                                        searchViewModel.onKeywordChange(kw)
-                                        searchViewModel.search()
-                                    },
-                                    shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                ) {
-                                    Text(
-                                        kw,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                    )
-                                }
+                                FilterChip(kw, selected = false, onClick = {
+                                    query = kw
+                                    searchViewModel.onKeywordChange(kw)
+                                    searchViewModel.search()
+                                    keyboard?.hide()
+                                })
                             }
                         }
                     }
                 }
             }
 
-            else -> LazyColumn(
-                contentPadding = PaddingValues(vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                items(searchViewModel.results, key = { it.gameId }) { game ->
-                    // 列表样式:大卡片 / 紧凑行(设置里可切换)
-                    if (uiSettings.listStyle == ListStyle.COMPACT) {
-                        GameRow(
-                            game,
-                            onClick = { onOpenGame(game) },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                        )
-                    } else {
-                        GameCard(
-                            game,
-                            onClick = { onOpenGame(game) },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                        )
+            else -> {
+                // 筛选 + 排序
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = overlayTopBarHeight())
+                        .height(Sp.filterBarHeight)
+                        .padding(horizontal = Sp.gutter),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Sp.base),
+                ) {
+                    FilterChip("全部", !searchViewModel.onlyChinese) {
+                        if (searchViewModel.onlyChinese) searchViewModel.toggleOnlyChinese()
                     }
-                }
-                item {
-                    when {
-                        searchViewModel.loadingMore -> Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            contentAlignment = Alignment.Center,
+                    FilterChip("官方中文", searchViewModel.onlyChinese) {
+                        if (!searchViewModel.onlyChinese) searchViewModel.toggleOnlyChinese()
+                    }
+                    Box {
+                        FilterChip(
+                            sortLabel(searchViewModel.sort),
+                            selected = searchViewModel.sort != SearchViewModel.SortOption.DEFAULT,
+                            onClick = { sortMenuOpen = true },
+                        )
+                        DropdownMenu(
+                            expanded = sortMenuOpen,
+                            onDismissRequest = { sortMenuOpen = false },
                         ) {
-                            CircularProgressIndicator()
+                            listOf(
+                                SearchViewModel.SortOption.DEFAULT to "相关度",
+                                SearchViewModel.SortOption.NEWEST to "最新发行",
+                                SearchViewModel.SortOption.OLDEST to "最早发行",
+                                SearchViewModel.SortOption.TOP_RATED to "评分最高",
+                            ).forEach { (opt, label) ->
+                                DropdownMenuItem(
+                                    text = { Text(label, style = AppText.body) },
+                                    onClick = {
+                                        searchViewModel.selectSort(opt)
+                                        sortMenuOpen = false
+                                    },
+                                )
+                            }
                         }
-
-                        searchViewModel.hasNext -> LaunchedEffect(Unit) { searchViewModel.loadMore() }
                     }
                 }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        top = overlayTopBarHeight() + Sp.filterBarHeight,
+                        bottom = bottomBarContentInset(),
+                    ),
+                ) {
+                    items(searchViewModel.results, key = { it.gameId }) { game ->
+                        val radar = RadarEngine.fromItem(game)
+                        GameListRow(
+                            item = game,
+                            onClick = { onOpenGame(game) },
+                            radar = radar.effective.toList(),
+                            showRadar = uiSettings.showRadarInList,
+                            showLibraryMeta = uiSettings.showLibraryMeta,
+                            showWarning = radar.hasWarning,
+                        )
+                        RowDivider()
+                    }
+                    item {
+                        if (searchViewModel.loadingMore) {
+                            InlineLoading()
+                        } else if (searchViewModel.hasNext) {
+                            // key 必须是"已加载条数",不能是 Unit —— 否则只在第一次滚到底时触发,
+                            // 之后这个 item 已在组合中、LaunchedEffect 不会再启动,
+                            // 用户永远看不到第 3 页。
+                            LaunchedEffect(searchViewModel.allResults.size) {
+                                searchViewModel.loadMore()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 顶栏:返回键 + 搜索框嵌在同一行
+        Box(Modifier.fillMaxWidth()) {
+            OverlayTopBar(
+                title = "",
+                showTitle = false,
+                navigationIcon = { OverlayTopBarWithBackNav(onBack) },
+            )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+                    )
+                    .height(Sp.topBarHeight)
+                    .padding(start = 48.dp, end = Sp.gutter),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = {
+                        query = it
+                        searchViewModel.onKeywordChange(it)
+                    },
+                    placeholder = { Text("搜索游戏名(中文/日文)", style = AppText.meta) },
+                    singleLine = true,
+                    textStyle = AppText.body,
+                    shape = Radius.chipShape,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        searchViewModel.search()
+                        keyboard?.hide()
+                    }),
+                    trailingIcon = {
+                        Row {
+                            if (query.isNotBlank()) {
+                                IconButton(onClick = {
+                                    query = ""
+                                    searchViewModel.onKeywordChange("")
+                                }) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = "清空",
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                            IconButton(onClick = {
+                                searchViewModel.search()
+                                keyboard?.hide()
+                            }) {
+                                Icon(
+                                    Icons.Rounded.Search,
+                                    contentDescription = "搜索",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .focusRequester(focus),
+                )
             }
         }
     }
 }
 
-/** 筛选(官方中文)+ 排序 chips,只在本页使用(月幕接口不支持服务端筛选) */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun FilterSortRow(
-    onlyChinese: Boolean,
-    sort: SearchViewModel.SortOption,
-    onToggleChinese: () -> Unit,
-    onSortChange: (SearchViewModel.SortOption) -> Unit,
-) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "筛选",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(end = 8.dp),
-            )
-            FilterChip(
-                selected = !onlyChinese,
-                onClick = { if (onlyChinese) onToggleChinese() },
-                label = { Text("全部") },
-                modifier = Modifier.padding(end = 8.dp),
-            )
-            FilterChip(
-                selected = onlyChinese,
-                onClick = { if (!onlyChinese) onToggleChinese() },
-                label = { Text("官方中文") },
-            )
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-        ) {
-            Text(
-                "排序",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(end = 8.dp),
-            )
-            val options = listOf(
-                SearchViewModel.SortOption.DEFAULT to "相关度",
-                SearchViewModel.SortOption.NEWEST to "最新发行",
-                SearchViewModel.SortOption.OLDEST to "最早发行",
-                SearchViewModel.SortOption.TOP_RATED to "评分最高",
-            )
-            options.forEach { (option, label) ->
-                FilterChip(
-                    selected = sort == option,
-                    onClick = { onSortChange(option) },
-                    label = { Text(label) },
-                    modifier = Modifier.padding(end = 8.dp),
-                )
-            }
-        }
-    }
+private fun sortLabel(opt: SearchViewModel.SortOption): String = when (opt) {
+    SearchViewModel.SortOption.DEFAULT -> "相关度"
+    SearchViewModel.SortOption.NEWEST -> "最新"
+    SearchViewModel.SortOption.OLDEST -> "最早"
+    SearchViewModel.SortOption.TOP_RATED -> "评分"
 }

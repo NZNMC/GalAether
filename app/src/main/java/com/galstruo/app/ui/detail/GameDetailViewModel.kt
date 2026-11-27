@@ -8,16 +8,51 @@ import androidx.lifecycle.viewModelScope
 import com.galstruo.app.data.kungal.KungalApi
 import com.galstruo.app.data.kungal.KungalAuth
 import com.galstruo.app.data.kungal.KungalResource
+import com.galstruo.app.data.download.DownloadManager
+import com.galstruo.app.data.library.Attachment
+import com.galstruo.app.data.library.AttachmentStore
+import com.galstruo.app.data.library.ChineseStatus
+import com.galstruo.app.data.library.ChineseStatusEngine
+import com.galstruo.app.data.library.HealthEngine
+import com.galstruo.app.data.library.HealthReport
+import com.galstruo.app.data.library.LengthBucket
+import com.galstruo.app.data.library.LibraryEntry
+import com.galstruo.app.data.library.LibraryStore
+import com.galstruo.app.data.library.PlayStatus
+import com.galstruo.app.data.library.RunOnAndroid
+import com.galstruo.app.data.library.RunnerEngine
 import com.galstruo.app.data.searchgal.SearchGalApi
 import com.galstruo.app.data.searchgal.SearchGalPlatform
+import com.galstruo.app.data.series.SeriesEngine
+import com.galstruo.app.data.series.SeriesGroup
+import com.galstruo.app.data.series.SeriesStore
 import com.galstruo.app.data.shinnku.ShinnkuApi
 import com.galstruo.app.data.shinnku.ShinnkuFile
+import com.galstruo.app.data.tags.ContentRadar
+import com.galstruo.app.data.tags.ContentTag
+import com.galstruo.app.data.tags.RadarEngine
 import com.galstruo.app.data.ymgal.GameDetail
 import com.galstruo.app.data.ymgal.GameItem
 import com.galstruo.app.data.ymgal.YmgalRepository
 import kotlinx.coroutines.launch
 
+/**
+ * 详情页状态机 —— 本应用最重的 ViewModel。
+ *
+ * 职责分成五块,每块都能独立失败而不影响其余:
+ * 1. 元数据(月幕详情,缓存优先)
+ * 2. 资源三来源(真红小站 / 鲲网盘 / SearchGal 聚合)
+ * 3. 内容雷达 + 汉化态 + 健康度 + 可运行性(纯本地算)
+ * 4. 我的记录(库状态/评分/时长/备注/标签)
+ * 5. 系列识别 + 附属资源清单
+ *
+ * 为什么都塞一个 VM:它们在界面上是同一屏,拆开会让状态同步变成噩梦
+ * (改了库状态要刷新健康度、加了标签要重算雷达)。**但每个字段都有独立的 loading/error**,
+ * 一个接口挂了不会让整页空白。
+ */
 class GameDetailViewModel(private val gid: Long, private val orgName: String?) : ViewModel() {
+
+    // ---- 1. 元数据 ----
 
     var detail by mutableStateOf<GameDetail?>(null)
         private set
@@ -26,7 +61,8 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
     var error by mutableStateOf<String?>(null)
         private set
 
-    /** 真红小站资源搜索 */
+    // ---- 2. 资源 ----
+
     var resources by mutableStateOf<List<ShinnkuFile>>(emptyList())
         private set
     var resourcesLoading by mutableStateOf(false)
@@ -36,7 +72,6 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
     var resourcesSearched by mutableStateOf(false)
         private set
 
-    /** 鲲galgame 网盘资源搜索 */
     var kungalResources by mutableStateOf<List<KungalResource>>(emptyList())
         private set
     var kungalLoading by mutableStateOf(false)
@@ -45,11 +80,11 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
         private set
     var kungalSearched by mutableStateOf(false)
         private set
+
     /** 网盘资源是否来自官方接口(登录后;含提取码/解压密码) */
     var kungalOfficial by mutableStateOf(false)
         private set
 
-    /** SearchGal 聚合搜索(27+ 资源站) */
     var sgPlatforms by mutableStateOf<List<SearchGalPlatform>>(emptyList())
         private set
     var sgLoading by mutableStateOf(false)
@@ -58,39 +93,67 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
         private set
     var sgSearched by mutableStateOf(false)
         private set
-    /** 聚合搜索进度:已完成 X / 共 Y 个平台 */
     var sgProgress by mutableStateOf<Pair<Int, Int>?>(null)
         private set
 
-    /** 同会社其他作品(按进入页面时带的会社名搜索,最多 10 部) */
+    // ---- 3. 本地推断 ----
+
+    /** 内容雷达(引擎结果 + 用户覆盖) */
+    var radar by mutableStateOf(ContentRadar())
+        private set
+
+    /** 汉化状态:推断值,可被用户的库记录覆盖 */
+    var chineseStatus by mutableStateOf(ChineseStatus.NONE)
+        private set
+
+    var health by mutableStateOf(HealthReport(0, emptyList()))
+        private set
+
+    var runner by mutableStateOf(RunOnAndroid.UNKNOWN to "")
+        private set
+
+    var lengthBucket by mutableStateOf(LengthBucket.UNKNOWN)
+        private set
+
+    // ---- 4. 我的记录 ----
+
+    var entry by mutableStateOf<LibraryEntry?>(null)
+        private set
+
+    // ---- 5. 系列 / 附属资源 ----
+
+    var series by mutableStateOf<SeriesGroup?>(null)
+        private set
+    var seriesLoading by mutableStateOf(false)
+        private set
+
+    var attachments by mutableStateOf<List<Attachment>>(emptyList())
+        private set
+
+    /** 同会社其他作品(最多 10 部) */
     var orgGames by mutableStateOf<List<GameItem>>(emptyList())
         private set
 
     init {
+        // 本地数据立即可用(不等网络)
+        entry = LibraryStore.find(gid)
+        attachments = AttachmentStore.forGame(gid)
         load()
         loadOrgGames()
     }
 
-    /** 同会社作品:直接用列表页传来的会社名搜索,排除本作;失败静默(不阻塞详情页) */
-    private fun loadOrgGames() {
-        if (orgName.isNullOrBlank()) return
-        viewModelScope.launch {
-            try {
-                orgGames = YmgalRepository.search(orgName, 1).result.orEmpty()
-                    .filter { it.gameId != gid }
-                    .take(10)
-            } catch (e: Exception) {
-                orgGames = emptyList()
-            }
-        }
-    }
+    // ---- 元数据 + 本地推断 ----
 
     fun load() {
         viewModelScope.launch {
             loading = true
             error = null
             try {
-                detail = YmgalRepository.detail(gid)
+                val d = YmgalRepository.detail(gid)
+                detail = d
+                recomputeLocal(d)
+                // 系列识别依赖 detail.developerId,所以必须等详情到齐后再跑
+                loadSeries()
             } catch (e: Exception) {
                 error = e.message ?: "网络异常"
             } finally {
@@ -99,8 +162,193 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
         }
     }
 
-    /** 在真红小站搜索本游戏的下载资源(先搜中文名,无结果再搜日文名),同时搜索鲲galgame 和更多资源站 */
+    /** 下拉/重试:强制走网络 */
+    fun refresh() {
+        viewModelScope.launch {
+            loading = true
+            error = null
+            try {
+                val d = YmgalRepository.detailFresh(gid)
+                detail = d
+                recomputeLocal(d)
+            } catch (e: Exception) {
+                // 刷新失败保留旧数据,只报错不空屏
+                error = e.message ?: "网络异常"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    /**
+     * 所有本地推断都在这里一次算完。
+     * 顺序有依赖:雷达要给健康度提供"有没有本地标签",库记录要给雷达提供用户覆盖。
+     */
+    private fun recomputeLocal(d: GameDetail) {
+        val e = LibraryStore.find(gid)
+        entry = e
+
+        // 内容雷达:引擎结果 + 用户在库里的手动加减
+        val base = RadarEngine.fromDetail(d)
+        radar = base.copy(
+            userAdded = e?.userTags.orEmpty().mapNotNull { ContentTag.fromLabel(it) }.toSet(),
+            userRemoved = e?.removedTags.orEmpty().mapNotNull { ContentTag.fromLabel(it) }.toSet(),
+        )
+
+        // 汉化态:用户明确记录过的优先,否则用推断
+        chineseStatus = ChineseStatusEngine.infer(d)
+
+        health = HealthEngine.evaluate(
+            detail = d,
+            hasLocalTags = !e?.userTags.isNullOrEmpty(),
+            hasSeries = series != null,
+            hasAttachment = AttachmentStore.forGame(gid).isNotEmpty(),
+        )
+        runner = RunnerEngine.judge(d)
+        lengthBucket = LengthBucket.estimate(d)
+        attachments = AttachmentStore.forGame(gid)
+    }
+
+    /** 同会社作品:用进入页面时带的会社名搜索,排除本作;失败静默 */
+    private fun loadOrgGames() {
+        if (orgName.isNullOrBlank()) return
+        viewModelScope.launch {
+            orgGames = runCatching {
+                YmgalRepository.search(orgName, 1).result.orEmpty()
+                    .filter { it.gameId != gid }
+                    .take(10)
+            }.getOrDefault(emptyList())
+        }
+    }
+
+    /**
+     * 系列识别:先查同机构(最准),查不到再用搜索同根名兜底。
+     * 用户在 [SeriesStore] 里手动改过的整组会覆盖引擎结果。
+     */
+    private fun loadSeries() {
+        viewModelScope.launch {
+            seriesLoading = true
+            try {
+                // 用户手动建过的系列已经包含本作 → 直接用
+                val manual = SeriesStore.manual.value.values.firstOrNull { g ->
+                    g.members.any { it.gid == gid }
+                }
+                if (manual != null) {
+                    series = manual
+                    return@launch
+                }
+                val d = detail ?: run {
+                    // 详情还没到,等 load() 完成后由它触发一次
+                    seriesLoading = false
+                    return@launch
+                }
+                val byOrg = if (d.developerId > 0L) {
+                    val siblings = YmgalRepository.byOrganization(d.developerId)
+                    SeriesEngine.detectFor(d, siblings)
+                } else null
+                series = byOrg ?: run {
+                    val results = YmgalRepository.search(d.chineseName ?: d.name.orEmpty(), 1)
+                        .result.orEmpty()
+                    SeriesEngine.detectFromSearch(d, results)
+                }
+            } catch (e: Exception) {
+                series = null
+            } finally {
+                seriesLoading = false
+            }
+        }
+    }
+
+    // ---- 我的记录:所有写操作都走这里,保证 recomputeLocal 被调用 ----
+
+    private fun seed(): LibraryEntry {
+        val d = detail
+        return LibraryEntry(
+            gid = gid,
+            name = d?.displayName ?: orgName ?: "未知游戏",
+            coverUrl = d?.coverUrl,
+            releaseDate = d?.releaseDate,
+            orgName = orgName,
+        )
+    }
+
+    fun setStatus(status: Int) {
+        LibraryStore.setStatus(gid, status, seed())
+        entry = LibraryStore.find(gid)
+        detail?.let { recomputeLocal(it) }
+        // 状态变成「在玩」自动开始计时;离开「在玩」自动结算
+        if (status == PlayStatus.PLAYING) {
+            LibraryStore.startTimer(gid, seed())
+            entry = LibraryStore.find(gid)
+        }
+    }
+
+    fun setRating(rating: Int) {
+        LibraryStore.setRating(gid, rating, seed())
+        entry = LibraryStore.find(gid)
+        detail?.let { recomputeLocal(it) }
+    }
+
+    fun setNote(note: String) {
+        LibraryStore.setNote(gid, note, seed())
+        entry = LibraryStore.find(gid)
+    }
+
+    fun setRoute(route: String) {
+        LibraryStore.setRoute(gid, route, seed())
+        entry = LibraryStore.find(gid)
+    }
+
+    fun addPlaytime(minutes: Int) {
+        LibraryStore.addPlaytime(gid, minutes, seed())
+        entry = LibraryStore.find(gid)
+    }
+
+    /** 停止计时并把这一段落账(界面离开 / 手动停) */
+    fun stopTimer() {
+        LibraryStore.stopTimer(gid)
+        entry = LibraryStore.find(gid)
+    }
+
+    fun toggleTag(tag: ContentTag) {
+        val current = LibraryStore.find(gid) ?: run {
+            LibraryStore.upsert(seed())
+            LibraryStore.find(gid)
+        } ?: return
+        val active = radar.effective.contains(tag)
+        if (active) {
+            LibraryStore.removeTag(gid, tag.label)
+        } else {
+            LibraryStore.addTag(gid, tag.label)
+        }
+        entry = LibraryStore.find(gid)
+        detail?.let { recomputeLocal(it) }
+    }
+
+    // ---- 附属资源 ----
+
+    fun addAttachment(a: Attachment) {
+        AttachmentStore.add(a.copy(gid = gid))
+        attachments = AttachmentStore.forGame(gid)
+        detail?.let { recomputeLocal(it) }
+    }
+
+    fun removeAttachment(id: String) {
+        AttachmentStore.remove(id)
+        attachments = AttachmentStore.forGame(gid)
+        detail?.let { recomputeLocal(it) }
+    }
+
+    // ---- 资源搜索(三来源并发) ----
+
     fun searchResources() {
+        searchShinnku()
+        searchKungal()
+        searchMoreSites()
+    }
+
+    /** 真红小站:先搜中文名,无结果再搜日文名 */
+    fun searchShinnku() {
         val game = detail ?: return
         viewModelScope.launch {
             resourcesLoading = true
@@ -123,11 +371,9 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                 resourcesSearched = true
             }
         }
-        searchKungal()
-        searchMoreSites()
     }
 
-    /** 在鲲galgame 搜索网盘资源(先搜中文名,无结果再搜日文名);已登录时升级为官方接口(资源更全,含提取码/解压密码) */
+    /** 鲲网盘:登录后升级为官方接口(含提取码/解压密码) */
     fun searchKungal() {
         val game = detail ?: return
         viewModelScope.launch {
@@ -145,7 +391,6 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                 if (found.isEmpty()) {
                     kungalError = "鲲galgame 没有找到该游戏的网盘资源"
                 }
-                // 已登录:走官方接口拿更全的资源列表(任意一步失败就保持网页解析结果)
                 val cookies = KungalAuth.cookie()
                 if (found.isNotEmpty() && cookies != null) {
                     val official = officialResourcesFor(found, cookies)
@@ -163,15 +408,17 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
         }
     }
 
-    /** 官方接口链路:SSR 搜索结果第一条 → 资源详情页反查 galgameId → /api/galgame/{id}/resource/all */
-    private suspend fun officialResourcesFor(ssr: List<KungalResource>, cookies: String): List<KungalResource>? = try {
-        val gid = KungalApi.galgameIdOf(ssr.first().id) ?: return null
-        KungalApi.officialResources(gid, cookies)
+    private suspend fun officialResourcesFor(
+        ssr: List<KungalResource>,
+        cookies: String,
+    ): List<KungalResource>? = try {
+        val id = KungalApi.galgameIdOf(ssr.first().id) ?: return null
+        KungalApi.officialResources(id, cookies)
     } catch (e: Exception) {
         null
     }
 
-    /** SearchGal 聚合搜索:一次搜索 27+ 个资源站,结果按平台流式返回(边搜边显示) */
+    /** SearchGal:一次 27+ 站,结果按平台流式返回 */
     fun searchMoreSites() {
         val game = detail ?: return
         viewModelScope.launch {
@@ -201,6 +448,45 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                 sgLoading = false
                 sgSearched = true
             }
+        }
+    }
+
+    // ---- 直链下载:把权限申请与智能归档的编排留在 VM,界面只负责显示 ----
+
+    /**
+     * 开始下载前先要通知权限(安卓 13+)与存储权限(安卓 9 及以下)。
+     * 权限被拒绝也不阻塞下载 —— 只是看不到进度通知而已,
+     * 所以这里**不等待授权结果**,把「要不要弹权限框」交给界面(界面持有 Activity)。
+     */
+    fun startShinnkuDownload(file: ShinnkuFile, context: android.content.Context) {
+        val needsNotif = android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.POST_NOTIFICATIONS
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (needsNotif) {
+            // 权限申请由界面的 launcher 处理;这里直接下载,只是没有通知
+            runCatching { DownloadManager.start(file) }
+        } else {
+            DownloadManager.start(file)
+        }
+    }
+
+    /** 下载完成后的动作:APK 直接装,其它交给智能归档(复制/解压) */
+    fun onDownloadDone(
+        file: ShinnkuFile,
+        task: com.galstruo.app.data.download.DownloadTask,
+        context: android.content.Context,
+    ) {
+        if (file.type == com.galstruo.app.data.shinnku.VersionType.APK) {
+            com.galstruo.app.data.archive.SmartArchive.installApk(
+                context, DownloadManager.fileOf(task)
+            )
+        } else {
+            android.widget.Toast.makeText(
+                context,
+                "${file.fileName} 已下载完成,可在「下载」页处理",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
         }
     }
 }

@@ -42,7 +42,6 @@ class SearchViewModel : ViewModel() {
     fun onKeywordChange(text: String) {
         keyword = text
     }
-
     fun search() {
         val kw = keyword.trim()
         if (kw.isEmpty()) return

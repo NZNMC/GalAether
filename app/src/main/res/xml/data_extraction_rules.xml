@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  系统云备份规则(Android 12 / API 31+)。
+
+  策略与 backup_rules.xml 一致:用**纯排除**写法把含凭据的文件挡掉
+  (include 与 exclude 混用会被 lint 判为配置错误),其余进度数据照常备份:
+  游戏库 / 附属资源 / 系列 / 收藏 / 历史 / 搜索历史 / 否决标签都会随系统备份迁移。
+
+  换机直传(device-transfer)同样排除凭据:新设备需要重新授权一次。
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- 设置:含 GitHub 令牌 / WebDAV 账号密码 / 代理地址 -->
+        <exclude domain="sharedpref" path="settings.preferences_pb" />
+        <!-- 鲲galgame 会话用户信息 -->
+        <exclude domain="sharedpref" path="kungal_user.preferences_pb" />
+        <!-- 下载记录:含本地路径与直链 -->
+        <exclude domain="file" path="download_records.json" />
+        <!-- 元数据缓存:可重新拉取,不必占用户云盘配额 -->
+        <exclude domain="file" path="ymgal_cache" />
+    </cloud-backup>
+
+    <device-transfer>
+        <exclude domain="sharedpref" path="settings.preferences_pb" />
+        <exclude domain="sharedpref" path="kungal_user.preferences_pb" />
+        <exclude domain="file" path="download_records.json" />
+        <exclude domain="file" path="ymgal_cache" />
+    </device-transfer>
+</data-extraction-rules>

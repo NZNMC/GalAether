@@ -14,3 +14,5 @@ token.json
 # 安装包太大,不进代码仓库
 releases/
 .ymgal_dev.html
+# 本地交接文档:含 GitHub OAuth Client Secret 与个人邮箱,绝不进仓库
+HANDOFF.md

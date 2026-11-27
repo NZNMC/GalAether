@@ -2,33 +2,38 @@ package com.galstruo.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
-import android.webkit.CookieManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,8 +41,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -47,29 +54,43 @@ import com.galstruo.app.BuildConfig
 import com.galstruo.app.data.SettingsStore
 import com.galstruo.app.data.UiSettings
 import com.galstruo.app.data.kungal.KungalAuth
+import com.galstruo.app.data.library.LibraryStore
 import com.galstruo.app.data.local.BackupManager
 import com.galstruo.app.ui.components.HistoryIcon
-import com.galstruo.app.ui.components.pressScale
+import com.galstruo.app.ui.components.OverlayTopBar
+import com.galstruo.app.ui.components.RowDivider
+import com.galstruo.app.ui.components.SectionHeader
+import com.galstruo.app.ui.components.bottomBarContentInset
+import com.galstruo.app.ui.components.overlayTopBarHeight
+import com.galstruo.app.ui.theme.AppText
+import com.galstruo.app.ui.theme.Sp
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * 「我的」页。
+ *
+ * 保持紧凑行节奏:每项 68dp,左 32dp 圆形图标 + 主标题 + 一行说明,右侧可带操作。
+ * 不用 M3 的 ListItem —— 它默认 72~88dp 且自带 padding,与本 App 的 68dp 节拍冲突。
+ */
 @Composable
 fun ProfileScreen(
     settings: SettingsStore,
     onOpenThemeSettings: () -> Unit,
     onOpenHistory: () -> Unit,
+    onOpenStats: () -> Unit,
+    onOpenLibrary: () -> Unit,
     onOpenKungalLogin: () -> Unit,
     uiSettings: UiSettings,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val user by KungalAuth.user.collectAsStateWithLifecycle()
+    val library by LibraryStore.entries.collectAsStateWithLifecycle()
     var showLogoutConfirm by remember { mutableStateOf(false) }
     var ghMenuOpen by remember { mutableStateOf(false) }
     var showGhLogout by remember { mutableStateOf(false) }
-
-    // 数据备份:导出到下载目录 / 从备份文件导入(系统文件选择器)
     var backupBusy by remember { mutableStateOf(false) }
+
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -82,152 +103,170 @@ fun ProfileScreen(
         }
     }
 
-    // 每次进入「我的」页都刷新登录状态(WebView 的 Cookie 重启后仍在,这里恢复)
     LaunchedEffect(Unit) { KungalAuth.refresh() }
 
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("我的") })
-        if (user == null) {
-            ListItem(
-                headlineContent = { Text("鲲galgame 账号") },
-                supportingContent = { Text("登录后网盘资源更全,含提取码/解压密码") },
-                leadingContent = { Icon(Icons.Rounded.AccountCircle, contentDescription = null) },
-                modifier = Modifier
-                    .pressScale()
-                    .clickable { onOpenKungalLogin() },
-            )
-        } else {
-            ListItem(
-                headlineContent = { Text(user?.name.orEmpty()) },
-                supportingContent = {
-                    Text(
-                        "萌汁 ${user?.moemoepoint ?: 0} · ${
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            contentPadding = PaddingValues(
+                top = overlayTopBarHeight(),
+                bottom = bottomBarContentInset(),
+            ),
+        ) {
+            // ---- 账号区 ----
+            item {
+                if (user == null) {
+                    ProfileRow(
+                        icon = Icons.Rounded.AccountCircle,
+                        title = "鲲galgame 账号",
+                        subtitle = "登录后网盘资源更全,含提取码/解压密码",
+                        onClick = onOpenKungalLogin,
+                    )
+                } else {
+                    ProfileRow(
+                        icon = Icons.Rounded.AccountCircle,
+                        title = user?.name.orEmpty(),
+                        subtitle = "萌汁 ${user?.moemoepoint ?: 0} · ${
                             if (user?.isCheckIn == true) "今日已签到" else "今日未签到"
                         }",
-                    )
-                },
-                leadingContent = {
-                    if (user?.avatar?.isNotBlank() == true) {
-                        AsyncImage(
-                            model = user?.avatar,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape),
-                        )
-                    } else {
-                        Icon(
-                            Icons.Rounded.AccountCircle,
-                            contentDescription = null,
-                            modifier = Modifier.size(40.dp),
-                        )
-                    }
-                },
-                trailingContent = {
-                    TextButton(onClick = { showLogoutConfirm = true }) { Text("退出登录") }
-                },
-            )
-        }
-        // GitHub 账号:登录云同步后显示头像与昵称,点击弹出小菜单(打开同步设置 / 退出登录)
-        if (uiSettings.githubUser.isNotBlank()) {
-            Box {
-                ListItem(
-                    headlineContent = { Text(uiSettings.githubUser) },
-                    supportingContent = { Text("已登录 GitHub · 数据自动备份到云端") },
-                    leadingContent = {
-                        if (uiSettings.githubAvatar.isNotBlank()) {
-                            AsyncImage(
-                                model = uiSettings.githubAvatar,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape),
-                            )
-                        } else {
-                            Icon(
-                                Icons.Rounded.AccountCircle,
-                                contentDescription = null,
-                                modifier = Modifier.size(40.dp),
-                            )
-                        }
-                    },
-                    modifier = Modifier
-                        .pressScale()
-                        .clickable { ghMenuOpen = true },
-                )
-                DropdownMenu(
-                    expanded = ghMenuOpen,
-                    onDismissRequest = { ghMenuOpen = false },
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("打开同步设置") },
-                        onClick = {
-                            ghMenuOpen = false
-                            onOpenThemeSettings()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("退出登录") },
-                        onClick = {
-                            ghMenuOpen = false
-                            showGhLogout = true
+                        avatarUrl = user?.avatar,
+                        onClick = onOpenKungalLogin,
+                        trailing = {
+                            TextButton(onClick = { showLogoutConfirm = true }) {
+                                Text("退出", style = AppText.chip)
+                            }
                         },
                     )
                 }
             }
-        }
-        ListItem(
-            headlineContent = { Text("设置") },
-            supportingContent = { Text("主题 · 深色模式 · 内容 · 数据与存储 · 网络代理") },
-            leadingContent = { Icon(Icons.Rounded.Settings, contentDescription = null) },
-            modifier = Modifier
-                .pressScale()
-                .clickable { onOpenThemeSettings() },
-        )
-        ListItem(
-            headlineContent = { Text("浏览历史") },
-            supportingContent = { Text("打开过的游戏自动记录") },
-            leadingContent = { Icon(HistoryIcon, contentDescription = null) },
-            modifier = Modifier
-                .pressScale()
-                .clickable { onOpenHistory() },
-        )
-        ListItem(
-            headlineContent = { Text("数据备份") },
-            supportingContent = { Text("导出备份到下载目录 / 从备份文件恢复收藏与记录") },
-            leadingContent = { Icon(Icons.Rounded.Share, contentDescription = null) },
-            modifier = Modifier
-                .pressScale()
-                .clickable {
-                    if (backupBusy) return@clickable
-                    scope.launch {
-                        backupBusy = true
-                        Toast.makeText(context, BackupManager.export(context), Toast.LENGTH_LONG).show()
-                        backupBusy = false
+            if (uiSettings.githubUser.isNotBlank()) {
+                item {
+                    Box {
+                        ProfileRow(
+                            icon = Icons.Rounded.AccountCircle,
+                            title = uiSettings.githubUser,
+                            subtitle = "已登录 GitHub · 数据自动备份到云端",
+                            avatarUrl = uiSettings.githubAvatar.ifBlank { null },
+                            onClick = { ghMenuOpen = true },
+                        )
+                        DropdownMenu(
+                            expanded = ghMenuOpen,
+                            onDismissRequest = { ghMenuOpen = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("打开同步设置", style = AppText.body) },
+                                onClick = {
+                                    ghMenuOpen = false
+                                    onOpenThemeSettings()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("退出登录", style = AppText.body) },
+                                onClick = {
+                                    ghMenuOpen = false
+                                    showGhLogout = true
+                                },
+                            )
+                        }
                     }
-                },
-            trailingContent = {
-                TextButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/*", "*/*")) }) {
-                    Text("导入")
                 }
-            },
-        )
-        ListItem(
-            headlineContent = { Text("关于") },
-            supportingContent = {
-                Text("GalAether ${BuildConfig.VERSION_NAME} · 包名 ${BuildConfig.APPLICATION_ID} · 点击查看项目主页")
-            },
-            leadingContent = { Icon(Icons.Rounded.Info, contentDescription = null) },
-            modifier = Modifier
-                .pressScale()
-                .clickable {
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/NZNMC/GalAether"))
-                    )
-                },
-        )
+            }
+            item { RowDivider() }
+
+            // ---- 数据 ----
+            item { Spacer(Modifier.height(Sp.base)) }
+            item { SectionHeader("我的数据") }
+            item {
+                ProfileRow(
+                    icon = Icons.Rounded.Star,
+                    title = "游戏库",
+                    subtitle = "${library.size} 部在库 · 管理进度与评分",
+                    onClick = onOpenLibrary,
+                )
+            }
+            item {
+                ProfileRow(
+                    icon = Icons.Rounded.Insights,
+                    title = "数据统计",
+                    subtitle = "总时长 · 状态分布 · 评分分布 · 月度完成",
+                    onClick = onOpenStats,
+                )
+            }
+            item {
+                ProfileRow(
+                    icon = HistoryIcon,
+                    title = "浏览历史",
+                    subtitle = "打开过的游戏自动记录",
+                    onClick = onOpenHistory,
+                )
+            }
+            item {
+                ProfileRow(
+                    icon = Icons.Rounded.Share,
+                    title = "数据备份",
+                    subtitle = if (backupBusy) "正在处理…" else "导出到下载目录 / 从备份文件恢复",
+                    onClick = {
+                        if (backupBusy) return@ProfileRow
+                        scope.launch {
+                            backupBusy = true
+                            Toast.makeText(
+                                context,
+                                BackupManager.export(context),
+                                Toast.LENGTH_LONG,
+                            ).show()
+                            backupBusy = false
+                        }
+                    },
+                    trailing = {
+                        TextButton(
+                            enabled = !backupBusy,
+                            onClick = {
+                                importLauncher.launch(
+                                    arrayOf("application/json", "text/*", "*/*")
+                                )
+                            },
+                        ) { Text("导入", style = AppText.chip) }
+                    },
+                )
+            }
+            item { RowDivider() }
+
+            // ---- 设置 ----
+            item { Spacer(Modifier.height(Sp.base)) }
+            item { SectionHeader("设置") }
+            item {
+                ProfileRow(
+                    icon = Icons.Rounded.Settings,
+                    title = "设置",
+                    subtitle = "主题 · 剧透闸门 · 内容雷达 · 否决标签 · 网络代理 · 云同步",
+                    onClick = onOpenThemeSettings,
+                )
+            }
+            item { RowDivider() }
+
+            // ---- 关于 ----
+            item { Spacer(Modifier.height(Sp.base)) }
+            item {
+                ProfileRow(
+                    icon = Icons.Rounded.Info,
+                    title = "关于 GalAether",
+                    subtitle = "版本 ${BuildConfig.VERSION_NAME} · 包名 ${BuildConfig.APPLICATION_ID}",
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://github.com/NZNMC/GalAether"),
+                                )
+                            )
+                        }.onFailure {
+                            Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
+            }
+        }
+
+        OverlayTopBar(title = "我的", showTitle = true)
     }
 
     if (showLogoutConfirm) {
@@ -251,7 +290,7 @@ fun ProfileScreen(
         AlertDialog(
             onDismissRequest = { showGhLogout = false },
             title = { Text("退出 GitHub 登录") },
-            text = { Text("退出后不再自动同步到 GitHub,云端备份会保留,重新登录即可找回。") },
+            text = { Text("退出后不再自动同步到 GitHub。云端备份会保留,重新登录即可找回。") },
             confirmButton = {
                 TextButton(onClick = {
                     showGhLogout = false
@@ -265,5 +304,72 @@ fun ProfileScreen(
                 TextButton(onClick = { showGhLogout = false }) { Text("取消") }
             },
         )
+    }
+}
+
+/** 「我的」页的一行:左 32dp 图标位 + 标题 + 说明 + 右侧操作,高 68dp */
+@Composable
+private fun ProfileRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    avatarUrl: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(Sp.rowHeight)
+            .clickable(onClick = onClick)
+            .padding(horizontal = Sp.gutter),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!avatarUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = avatarUrl,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape),
+                )
+            } else {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(Sp.item))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = AppText.rowTitle,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(Sp.tight))
+            Text(
+                subtitle,
+                style = AppText.meta,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(Sp.base))
+            trailing()
+        }
     }
 }

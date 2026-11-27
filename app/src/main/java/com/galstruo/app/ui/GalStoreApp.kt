@@ -6,19 +6,19 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -62,18 +62,24 @@ import com.galstruo.app.ui.components.DownloadIcon
 import com.galstruo.app.ui.components.LocalMotionEnabled
 import com.galstruo.app.ui.components.LocalShowJapaneseNames
 import com.galstruo.app.ui.components.LocalShowNsfw
+import com.galstruo.app.ui.components.LocalSpoilerGate
 import com.galstruo.app.ui.components.pressScale
 import com.galstruo.app.ui.onboarding.OnboardingScreen
 import com.galstruo.app.ui.screens.CategoryScreen
+import com.galstruo.app.ui.screens.DiscoverScreen
 import com.galstruo.app.ui.screens.DownloadsScreen
-import com.galstruo.app.ui.screens.FavoritesScreen
 import com.galstruo.app.ui.screens.GameDetailScreen
 import com.galstruo.app.ui.screens.HistoryScreen
 import com.galstruo.app.ui.screens.HomeScreen
 import com.galstruo.app.ui.screens.KungalLoginScreen
+import com.galstruo.app.ui.screens.LibraryScreen
 import com.galstruo.app.ui.screens.ProfileScreen
 import com.galstruo.app.ui.screens.SearchScreen
+import com.galstruo.app.ui.screens.StatsScreen
 import com.galstruo.app.ui.screens.ThemeSettingsScreen
+import com.galstruo.app.ui.theme.AppText
+import com.galstruo.app.ui.theme.Radius
+import com.galstruo.app.ui.theme.Sp
 import kotlinx.coroutines.launch
 
 private data class BottomItem(
@@ -86,9 +92,9 @@ private data class BottomItem(
 
 private val bottomItems = listOf(
     BottomItem("home", "首页", Icons.Rounded.Home),
-    BottomItem("category", "分类", Icons.AutoMirrored.Rounded.List),
+    BottomItem("discover", "发现", Icons.AutoMirrored.Rounded.List),
     BottomItem("downloads", "下载", DownloadIcon),
-    BottomItem("favorites", "收藏", Icons.Rounded.Favorite, Icons.Filled.Favorite),
+    BottomItem("library", "游戏库", Icons.Rounded.Favorite, Icons.Filled.Favorite),
     BottomItem("profile", "我的", Icons.Rounded.Person),
 )
 
@@ -109,12 +115,13 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
         FontSize.LARGE -> 1.15f
         FontSize.NORMAL -> 1f
     }
-    // 全局 UI 参数下发:动画总开关、字体缩放、日文原名显示、NSFW 开关
+    // 全局 UI 参数下发:动画开关、字体缩放、日文原名、NSFW、剧透闸门
     CompositionLocalProvider(
         LocalMotionEnabled provides motion,
         LocalDensity provides LocalDensity.current.let { Density(it.density, fontScale = fontScale) },
         LocalShowJapaneseNames provides uiSettings.showJapaneseNames,
         LocalShowNsfw provides uiSettings.showNsfw,
+        LocalSpoilerGate provides uiSettings.spoilerGate,
     ) {
         // 首次启动:先展示新手引导,完成后才进入主界面
         if (!uiSettings.onboardingDone) {
@@ -126,167 +133,202 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
         }
         Box(Modifier.fillMaxSize()) {
             Scaffold(
+                // 关键:只让 Scaffold 负责**底部**系统栏 inset。
+                // 顶部状态栏由各页面自己的顶栏消费(OverlayTopBar 会读 statusBars)。
+                // 旧代码用默认 contentWindowInsets(= systemBars)又把 innerPadding 整块
+                // 加到 NavHost 上,导致每个页面顶部被补了两次状态栏高度 ——
+                // 这就是「顶栏下面一大片空白」和「顶栏盖住内容」两个 bug 的共同根因。
+                contentWindowInsets = WindowInsets.navigationBars,
                 bottomBar = {
-                    // 搜索页与详情页全屏展示,不显示底部导航
                     if (currentRoute in bottomRoutes) {
-                        // 悬浮胶囊底栏:整个一条胶囊(圆角=高度一半),内容全部收在胶囊内不会溢出
-                        Box(Modifier.navigationBarsPadding()) {
-                            Surface(
-                                shape = RoundedCornerShape(percent = 50),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                tonalElevation = 3.dp,
-                                shadowElevation = 10.dp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 12.dp),
-                            ) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(64.dp)
-                                .padding(horizontal = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            bottomItems.forEach { item ->
-                                val selected = currentRoute == item.route
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(24.dp))
-                                        .background(
-                                            if (selected) MaterialTheme.colorScheme.primaryContainer
-                                            else Color.Transparent,
-                                            RoundedCornerShape(24.dp),
-                                        )
-                                        .pressScale()
-                                        .clickable {
-                                            navController.navigate(item.route) {
-                                                popUpTo(navController.graph.findStartDestination().id) {
-                                                    saveState = true
-                                                }
-                                                launchSingleTop = true
-                                                restoreState = true
-                                            }
-                                        }
-                                        .padding(vertical = 8.dp),
-                                ) {
-                                    BounceIcon(
-                                        selected = selected,
-                                        icon = item.icon,
-                                        contentDescription = item.label,
-                                        modifier = Modifier.size(24.dp),
-                                        selectedIcon = item.selectedIcon,
-                                        tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        item.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                        FloatingBottomBar(
+                            currentRoute = currentRoute,
+                            onNavigate = { route ->
+                                navController.navigate(route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                            }
-                        }
+                            },
+                        )
+                    }
+                },
+            ) { innerPadding ->
+                NavHost(
+                    navController = navController,
+                    startDestination = "home",
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                    // 页面切换只做 fade:三合一(位移+缩放+透明度)在 300ms 里同时变三样,
+                    // 是廉价 PPT 转场的典型特征,而且拖慢了一级页面的出现速度。
+                    enterTransition = { if (motion) fadeIn(tween(150)) else EnterTransition.None },
+                    exitTransition = { if (motion) fadeOut(tween(100)) else ExitTransition.None },
+                    popEnterTransition = { if (motion) fadeIn(tween(150)) else EnterTransition.None },
+                    popExitTransition = { if (motion) fadeOut(tween(100)) else ExitTransition.None },
+                ) {
+                    composable("home") {
+                        HomeScreen(
+                            onOpenSearch = { navController.navigate("search") },
+                            onOpenGame = { navController.navigate(openGameRoute(it)) },
+                            onOpenKungalLogin = { navController.navigate("kungalLogin") },
+                            onOpenLibrary = { navController.navigate("library") },
+                            onOpenStats = { navController.navigate("stats") },
+                            uiSettings = uiSettings,
+                        )
+                    }
+                    composable("discover") {
+                        DiscoverScreen(
+                            onOpenGame = { navController.navigate(openGameRoute(it)) },
+                            onOpenSearch = { navController.navigate("search") },
+                            uiSettings = uiSettings,
+                        )
+                    }
+                    composable("downloads") { DownloadsScreen() }
+                    composable("library") {
+                        LibraryScreen(
+                            onOpenGame = { gid -> navController.navigate("game/$gid") },
+                            onOpenStats = { navController.navigate("stats") },
+                            uiSettings = uiSettings,
+                        )
+                    }
+                    composable("history") {
+                        HistoryScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenGame = { gid -> navController.navigate("game/$gid") },
+                        )
+                    }
+                    composable("stats") {
+                        StatsScreen(onBack = { navController.popBackStack() })
+                    }
+                    composable("profile") {
+                        ProfileScreen(
+                            settings = settings,
+                            onOpenThemeSettings = { navController.navigate("theme") },
+                            onOpenHistory = { navController.navigate("history") },
+                            onOpenStats = { navController.navigate("stats") },
+                            onOpenLibrary = { navController.navigate("library") },
+                            onOpenKungalLogin = { navController.navigate("kungalLogin") },
+                            uiSettings = uiSettings,
+                        )
+                    }
+                    composable("kungalLogin") {
+                        KungalLoginScreen(onBack = { navController.popBackStack() })
+                    }
+                    composable("theme") {
+                        ThemeSettingsScreen(
+                            settings = settings,
+                            uiSettings = uiSettings,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable("search") {
+                        SearchScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenGame = { navController.navigate(openGameRoute(it)) },
+                            uiSettings = uiSettings,
+                        )
+                    }
+                    composable(
+                        route = "game/{gid}?orgName={orgName}",
+                        arguments = listOf(
+                            navArgument("gid") { type = NavType.LongType },
+                            navArgument("orgName") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                        ),
+                    ) { entry ->
+                        GameDetailScreen(
+                            gid = entry.arguments?.getLong("gid") ?: 0L,
+                            orgName = entry.arguments?.getString("orgName"),
+                            onBack = { navController.popBackStack() },
+                            onOpenGame = { navController.navigate(openGameRoute(it)) },
+                            uiSettings = uiSettings,
+                        )
                     }
                 }
             }
-        },
-    ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = "home",
-            modifier = Modifier.padding(innerPadding),
-            // 页面切换动画:进入=淡入+上滑+轻微放大,返回=淡入,退出=淡出+下滑;动画开关关闭时直接切换
-            enterTransition = {
-                if (motion) {
-                    fadeIn(tween(220)) +
-                        slideInVertically(tween(300), initialOffsetY = { it / 12 }) +
-                        scaleIn(tween(300), initialScale = 0.95f)
-                } else EnterTransition.None
-            },
-            exitTransition = { if (motion) fadeOut(tween(150)) else ExitTransition.None },
-            popEnterTransition = { if (motion) fadeIn(tween(220)) else EnterTransition.None },
-            popExitTransition = {
-                if (motion) {
-                    fadeOut(tween(180)) + slideOutVertically(tween(260), targetOffsetY = { it / 12 })
-                } else ExitTransition.None
-            },
-        ) {
-            composable("home") {
-                HomeScreen(
-                    onOpenSearch = { navController.navigate("search") },
-                    onOpenGame = { navController.navigate(openGameRoute(it)) },
-                    onOpenKungalLogin = { navController.navigate("kungalLogin") },
-                    uiSettings = uiSettings,
-                )
-            }
-            composable("category") {
-                CategoryScreen(
-                    onOpenGame = { navController.navigate(openGameRoute(it)) },
-                    uiSettings = uiSettings,
-                )
-            }
-            composable("downloads") { DownloadsScreen() }
-            composable("favorites") {
-                FavoritesScreen(onOpenGame = { gid -> navController.navigate("game/$gid") })
-            }
-            composable("history") {
-                HistoryScreen(
-                    onBack = { navController.popBackStack() },
-                    onOpenGame = { gid -> navController.navigate("game/$gid") },
-                )
-            }
-            composable("profile") {
-                ProfileScreen(
-                    settings = settings,
-                    onOpenThemeSettings = { navController.navigate("theme") },
-                    onOpenHistory = { navController.navigate("history") },
-                    onOpenKungalLogin = { navController.navigate("kungalLogin") },
-                    uiSettings = uiSettings,
-                )
-            }
-            composable("kungalLogin") {
-                KungalLoginScreen(onBack = { navController.popBackStack() })
-            }
-            composable("theme") {
-                ThemeSettingsScreen(
-                    settings = settings,
-                    uiSettings = uiSettings,
-                    onBack = { navController.popBackStack() },
-                )
-            }
-            composable("search") {
-                SearchScreen(
-                    onBack = { navController.popBackStack() },
-                    onOpenGame = { navController.navigate(openGameRoute(it)) },
-                    uiSettings = uiSettings,
-                )
-            }
-            composable(
-                route = "game/{gid}?orgName={orgName}",
-                arguments = listOf(
-                    navArgument("gid") { type = NavType.LongType },
-                    navArgument("orgName") {
-                        type = NavType.StringType
-                        nullable = true
-                        defaultValue = null
-                    },
-                ),
-            ) { entry ->
-                GameDetailScreen(
-                    gid = entry.arguments?.getLong("gid") ?: 0L,
-                    orgName = entry.arguments?.getString("orgName"),
-                    onBack = { navController.popBackStack() },
-                    onOpenGame = { navController.navigate(openGameRoute(it)) },
-                )
-            }
-            }
         }
+    }
+}
+
+/**
+ * 悬浮胶囊底栏。
+ *
+ * 全 App **唯一**允许的 pill 形状与唯一允许的阴影(elevation 6dp) —— 别的元素都不许浮。
+ * 图标 24dp,label 11sp Medium;选中态用 primaryContainer 底 + 加粗 label。
+ */
+@Composable
+private fun FloatingBottomBar(
+    currentRoute: String?,
+    onNavigate: (String) -> Unit,
+) {
+    Box(Modifier.navigationBarsPadding()) {
+        Surface(
+            shape = RoundedCornerShape(percent = 50),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            tonalElevation = 0.dp,
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = Sp.wide, end = Sp.wide, top = Sp.snug, bottom = Sp.item),
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .padding(horizontal = Sp.snug),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                bottomItems.forEach { item ->
+                    val selected = currentRoute == item.route
+                    val interaction = androidx.compose.runtime.remember { MutableInteractionSource() }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(Radius.posterShape)
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primaryContainer
+                                else Color.Transparent,
+                                Radius.posterShape,
+                            )
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                            ) { onNavigate(item.route) }
+                            .padding(vertical = Sp.base),
+                    ) {
+                        BounceIcon(
+                            selected = selected,
+                            icon = item.icon,
+                            contentDescription = item.label,
+                            modifier = Modifier.size(24.dp),
+                            selectedIcon = item.selectedIcon,
+                            tint = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            item.label,
+                            style = AppText.navLabel,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                }
+            }
         }
     }
 }

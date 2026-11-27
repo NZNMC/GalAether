@@ -76,12 +76,17 @@ import com.galstruo.app.data.download.DownloadManager
 import com.galstruo.app.data.emulator.Emulator
 import com.galstruo.app.data.emulator.EmulatorRepository
 import com.galstruo.app.data.local.FavoriteStore
+import com.galstruo.app.data.library.SpoilerGate
+import com.galstruo.app.data.library.VetoStore
 import com.galstruo.app.data.network.NetConfig
+import com.galstruo.app.data.tags.ContentTag
+import com.galstruo.app.data.tags.TagGroup
 import com.galstruo.app.data.sync.GitHubSync
 import com.galstruo.app.data.sync.SyncManager
 import com.galstruo.app.data.sync.WebDavSync
 import com.galstruo.app.data.update.UpdateChecker
 import com.galstruo.app.ui.components.ColorWheel
+import com.galstruo.app.ui.components.FilterChip
 import com.galstruo.app.ui.theme.m3RoleColor
 import com.galstruo.app.ui.components.pressScale
 import kotlinx.coroutines.Dispatchers
@@ -91,7 +96,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class, coil.annotation.ExperimentalCoilApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    coil.annotation.ExperimentalCoilApi::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+)
 @Composable
 fun ThemeSettingsScreen(
     settings: SettingsStore,
@@ -239,6 +248,7 @@ fun ThemeSettingsScreen(
     var webdavUser by remember(uiSettings.webdavUser) { mutableStateOf(uiSettings.webdavUser) }
     var webdavPassword by remember(uiSettings.webdavPassword) { mutableStateOf(uiSettings.webdavPassword) }
     var webdavTesting by remember { mutableStateOf(false) }
+    var pullConfirm by remember { mutableStateOf(false) }
 
     // WebDAV 输入框边输边存(省掉"保存"按钮,改完即生效)
     fun saveWebdavFields() {
@@ -478,12 +488,133 @@ fun ThemeSettingsScreen(
                     ) {
                         Text(
                             when (style) {
-                                ListStyle.CARD -> "大卡片"
-                                ListStyle.COMPACT -> "紧凑"
+                                ListStyle.ROW -> "紧凑行"
+                                ListStyle.GRID -> "海报网格"
                             }
                         )
                     }
                 }
+            }
+            Spacer(Modifier.height(20.dp))
+            Text(
+                "内容与剧透",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.align(Alignment.Start),
+            )
+            Spacer(Modifier.height(12.dp))
+            // 剧透闸门:三档。这是本应用最核心的"防剧透"开关,
+            // 作用在详情页简介与攻略条目上,不是简单隐藏,而是按级别截断
+            Text(
+                "剧透闸门",
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.align(Alignment.Start),
+            )
+            Text(
+                SpoilerGate.entries.firstOrNull { it == uiSettings.spoilerGate }?.description.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.Start),
+            )
+            Spacer(Modifier.height(8.dp))
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                SpoilerGate.entries.forEachIndexed { index, gate ->
+                    SegmentedButton(
+                        selected = uiSettings.spoilerGate == gate,
+                        onClick = { scope.launch { settings.setSpoilerGate(gate) } },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = SpoilerGate.entries.size,
+                        ),
+                    ) { Text(gate.label) }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("列表显示题材标签", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "在列表行里显示内容雷达识别出的标签(只显示前 2 个)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = uiSettings.showRadarInList,
+                    onCheckedChange = { scope.launch { settings.setShowRadarInList(it) } },
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("列表显示我的进度", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "显示已记录时长与我的评分;关闭后行内更紧凑",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = uiSettings.showLibraryMeta,
+                    onCheckedChange = { scope.launch { settings.setShowLibraryMeta(it) } },
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("显示限制级内容", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "关闭后,列表与搜索里会隐藏 18+ 作品",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = uiSettings.showNsfw,
+                    onCheckedChange = { scope.launch { settings.setShowNsfw(it) } },
+                )
+            }
+
+            // 否决标签:勾上的标签会把对应游戏从「发现」与推荐里永久排除。
+            // 这是纯爱党/雷点敏感用户最需要的硬过滤 —— 只要设一次,以后都不会再遇到
+            Spacer(Modifier.height(20.dp))
+            Text(
+                "一票否决标签",
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.align(Alignment.Start),
+            )
+            Text(
+                "勾选的标签会把带该标签的作品从「发现」「今日推荐」「猜你喜欢」中永久排除。" +
+                    "标签由简介关键词推断,可能误判 —— 详情页里可以逐个纠正。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.Start),
+            )
+            Spacer(Modifier.height(8.dp))
+            val vetoed by com.galstruo.app.data.library.VetoStore.tags.collectAsStateWithLifecycle()
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                com.galstruo.app.data.tags.ContentTag.entries
+                    .filter { it.group == com.galstruo.app.data.tags.TagGroup.WARNING }
+                    .forEach { tag ->
+                        val on = vetoed.contains(tag.label)
+                        FilterChip(
+                            label = tag.label,
+                            selected = on,
+                            onClick = { com.galstruo.app.data.library.VetoStore.toggle(tag.label) },
+                        )
+                    }
             }
             Spacer(Modifier.height(20.dp))
             Text(
@@ -612,7 +743,6 @@ fun ThemeSettingsScreen(
                             Text(
                                 emulator.name,
                                 style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.SemiBold,
                             )
                             if (installedEmulators[emulator.name] == true) {
                                 Spacer(Modifier.width(8.dp))
@@ -891,12 +1021,12 @@ fun ThemeSettingsScreen(
                     },
                     enabled = !syncStatus.syncing,
                 ) { Text(if (syncStatus.syncing) "同步中…" else "立即同步") }
+                // 必须二次确认:这一步会把云端快照合并回本机,
+                // 设置项会被云端值覆盖。旧版本没有确认框也没有 enabled 判断,
+                // 手滑一次就能把本机全部进度与配置改掉。
                 TextButton(
-                    onClick = {
-                        scope.launch {
-                            Toast.makeText(context, SyncManager.pullNow(), Toast.LENGTH_LONG).show()
-                        }
-                    },
+                    onClick = { pullConfirm = true },
+                    enabled = !syncStatus.syncing,
                 ) { Text("从云端恢复") }
             }
             Spacer(Modifier.height(20.dp))
@@ -1126,6 +1256,34 @@ fun ThemeSettingsScreen(
             },
         )
     }
+    // 从云端恢复的二次确认
+    if (pullConfirm) {
+        AlertDialog(
+            onDismissRequest = { pullConfirm = false },
+            title = { Text("用云端数据恢复本机?") },
+            text = {
+                Text(
+                    "云端的收藏、历史、游戏库(状态/评分/时长/备注)、附属资源与设置会合并回本机。\n\n" +
+                        "合并规则:同一条记录以更新的一方为准,本机独有的条目会保留,时长取较大值。" +
+                        "但**设置项(主题、字号、剧透闸门、首页区块等)会被云端值覆盖**。\n\n" +
+                        "建议先点「立即同步」把本机数据推上去,再做恢复。"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pullConfirm = false
+                    scope.launch {
+                        Toast.makeText(context, SyncManager.pullNow(), Toast.LENGTH_LONG).show()
+                    }
+                }) {
+                    Text("确认恢复", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pullConfirm = false }) { Text("取消") }
+            },
+        )
+    }
     // GitHub 设备码登录弹窗
     if (showGitLogin) {
         GitHubLoginDialog(
@@ -1250,8 +1408,9 @@ private fun GitHubLoginDialog(onDismiss: () -> Unit, settings: SettingsStore) {
                         Spacer(Modifier.height(16.dp))
                         Text(
                             f.userCode,
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
+                            // 设备码是用户要照着抄的:用 statNumber(等宽数字 + Medium),
+                            // 不用 Bold —— 本 App 的字体族没有真 Bold,会被映射成 Medium
+                            style = com.galstruo.app.ui.theme.AppText.statNumber,
                             textAlign = TextAlign.Center,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -1298,8 +1457,8 @@ private fun plainNotes(md: String): String = md
     .replace(Regex("""(?m)^[-*]\s+"""), "· ")
 
 private fun formatSize(bytes: Long): String = when {
-    bytes >= 1L shl 30 -> String.format("%.2f GB", bytes / 1073741824.0)
-    bytes >= 1L shl 20 -> String.format("%.1f MB", bytes / 1048576.0)
-    bytes >= 1L shl 10 -> String.format("%.0f KB", bytes / 1024.0)
+    bytes >= 1L shl 30 -> String.format(java.util.Locale.ROOT, "%.2f GB", bytes / 1073741824.0)
+    bytes >= 1L shl 20 -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / 1048576.0)
+    bytes >= 1L shl 10 -> String.format(java.util.Locale.ROOT, "%.0f KB", bytes / 1024.0)
     else -> "$bytes B"
 }

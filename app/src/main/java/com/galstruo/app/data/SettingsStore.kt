@@ -8,8 +8,11 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.galstruo.app.data.library.SpoilerGate
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
 
@@ -19,8 +22,15 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 /** 字体大小:小 / 标准 / 大 */
 enum class FontSize { SMALL, NORMAL, LARGE }
 
-/** 列表样式:大卡片(默认)/ 紧凑列表 */
-enum class ListStyle { CARD, COMPACT }
+/**
+ * 列表形态:
+ * - [ROW] 紧凑行(默认,68dp,一屏 8~9 条,密度优先)
+ * - [GRID] 2 列海报网格(想看封面时用,一屏 4 条)
+ *
+ * 旧的 CARD(全宽大卡片,一屏 3 条)已删除 —— 它是信息密度最大的敌人,
+ * 见 docs/UI设计规范.md 反模式 #8。存量数据里的 "CARD" 会被映射成 [ROW]。
+ */
+enum class ListStyle { ROW, GRID }
 
 /** 用户界面设置(存于本地,重启不丢失) */
 data class UiSettings(
@@ -34,7 +44,7 @@ data class UiSettings(
     val downloadUri: String = "",       // 自选下载目录(系统文件夹选择器返回的 uri 字符串)
     val onboardingDone: Boolean = false, // 新手引导是否已完成(首次启动展示一次)
     val fontSize: FontSize = FontSize.NORMAL,  // 字体大小
-    val listStyle: ListStyle = ListStyle.CARD, // 列表样式
+    val listStyle: ListStyle = ListStyle.ROW,  // 列表形态
     val animationsEnabled: Boolean = true,     // 界面动画开关
     val showHomeDaily: Boolean = true,   // 首页区块:今日推荐
     val showHomeHot: Boolean = true,     // 首页区块:热门经典
@@ -43,7 +53,24 @@ data class UiSettings(
     val showHomeRecent: Boolean = true,  // 首页区块:最近浏览
     val showJapaneseNames: Boolean = false, // 列表显示日文原名
     val skippedVersion: String = "",     // 已选择跳过的更新版本(不重复提示)
-    // 云同步(GitHub 设备码授权 + WebDAV)
+
+    // ---- 新增:内容雷达 / 剧透 / 密度 ----
+    /** 剧透闸门(安全/轻微/全开) */
+    val spoilerGate: SpoilerGate = SpoilerGate.SAFE,
+    /** 列表行内是否显示内容雷达标签(最多 2 个纯文本) */
+    val showRadarInList: Boolean = true,
+    /** 列表行内是否显示个人评分/时长 */
+    val showLibraryMeta: Boolean = true,
+    /** 是否启用一票否决过滤(需先在库里勾选要否决的标签) */
+    val vetoEnabled: Boolean = true,
+    /** 是否在推荐/随机流里隐藏健康度过低的条目 */
+    val hideLowHealth: Boolean = true,
+    /** 是否显示「手机能不能跑」徽章 */
+    val showRunnerHint: Boolean = true,
+    /** 首页「继续游玩」卡片 */
+    val showHomeResume: Boolean = true,
+
+    // ---- 云同步(GitHub 设备码授权 + WebDAV) ----
     val githubToken: String = "",        // GitHub OAuth 令牌(只存本机,不上云)
     val githubUser: String = "",         // GitHub 用户名(登录后显示)
     val githubAvatar: String = "",       // GitHub 头像地址(「我的」页显示)
@@ -59,10 +86,25 @@ data class UiSettings(
 
 class SettingsStore(private val context: Context) {
 
-    val uiSettings: Flow<UiSettings> = context.dataStore.data.map { p ->
+    /**
+     * 用户设置流。
+     *
+     * `.catch` 是 DataStore 的**强制契约**:磁盘读失败时 `data` 流会抛 IOException,
+     * 不处理的话流会终止 → `MainActivity` 里的 `uiSettings` 永远为 null → 永久空屏,
+     * 用户只能清应用数据才能恢复。这里降级为默认设置,App 仍然可用。
+     */
+    val uiSettings: Flow<UiSettings> = context.dataStore.data
+        .catch { e ->
+            if (e is IOException) {
+                com.galstruo.app.core.AppLog.e("读取设置失败,使用默认值", e)
+                emit(androidx.datastore.preferences.core.emptyPreferences())
+            } else {
+                throw e
+            }
+        }
+        .map { p ->
         UiSettings(
-            themeMode = runCatching { ThemeMode.valueOf(p[KEY_THEME_MODE] ?: "") }
-                .getOrDefault(ThemeMode.SYSTEM),
+            themeMode = enumOr(p[KEY_THEME_MODE], ThemeMode.SYSTEM),
             dynamicColor = p[KEY_DYNAMIC_COLOR] ?: true,
             seedHue = p[KEY_SEED_HUE] ?: -1,
             showNsfw = p[KEY_SHOW_NSFW] ?: false,
@@ -71,10 +113,10 @@ class SettingsStore(private val context: Context) {
             proxyPort = p[KEY_PROXY_PORT] ?: 7890,
             downloadUri = p[KEY_DOWNLOAD_URI] ?: "",
             onboardingDone = p[KEY_ONBOARDING_DONE] ?: false,
-            fontSize = runCatching { FontSize.valueOf(p[KEY_FONT_SIZE] ?: "") }
-                .getOrDefault(FontSize.NORMAL),
-            listStyle = runCatching { ListStyle.valueOf(p[KEY_LIST_STYLE] ?: "") }
-                .getOrDefault(ListStyle.CARD),
+            fontSize = enumOr(p[KEY_FONT_SIZE], FontSize.NORMAL),
+            // 存量数据兼容:旧版本存的是 "CARD",映射成 ROW(见 ListStyle 注释)
+            listStyle = enumOr<ListStyle>(p[KEY_LIST_STYLE], ListStyle.ROW)
+                .let { if (it.name == "CARD") ListStyle.ROW else it },
             animationsEnabled = p[KEY_ANIMATIONS_ENABLED] ?: true,
             showHomeDaily = p[KEY_SHOW_HOME_DAILY] ?: true,
             showHomeHot = p[KEY_SHOW_HOME_HOT] ?: true,
@@ -83,6 +125,13 @@ class SettingsStore(private val context: Context) {
             showHomeRecent = p[KEY_SHOW_HOME_RECENT] ?: true,
             showJapaneseNames = p[KEY_SHOW_JP_NAMES] ?: false,
             skippedVersion = p[KEY_SKIPPED_VERSION] ?: "",
+            spoilerGate = SpoilerGate.fromName(p[KEY_SPOILER_GATE]),
+            showRadarInList = p[KEY_RADAR_IN_LIST] ?: true,
+            showLibraryMeta = p[KEY_LIBRARY_META] ?: true,
+            vetoEnabled = p[KEY_VETO_ENABLED] ?: true,
+            hideLowHealth = p[KEY_HIDE_LOW_HEALTH] ?: true,
+            showRunnerHint = p[KEY_RUNNER_HINT] ?: true,
+            showHomeResume = p[KEY_HOME_RESUME] ?: true,
             githubToken = p[KEY_GH_TOKEN] ?: "",
             githubUser = p[KEY_GH_USER] ?: "",
             githubAvatar = p[KEY_GH_AVATAR] ?: "",
@@ -96,6 +145,10 @@ class SettingsStore(private val context: Context) {
             lastSyncAt = p[KEY_LAST_SYNC_AT] ?: 0,
         )
     }
+
+    /** 枚举读取:值非法(旧版本改名/手改坏了)时回退默认,不抛异常 */
+    private inline fun <reified T : Enum<T>> enumOr(raw: String?, default: T): T =
+        runCatching { enumValueOf<T>(raw.orEmpty()) }.getOrDefault(default)
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[KEY_THEME_MODE] = mode.name }
@@ -176,6 +229,36 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[KEY_SKIPPED_VERSION] = version }
     }
 
+    // ---- 新增设置项 ----
+
+    suspend fun setSpoilerGate(gate: SpoilerGate) {
+        context.dataStore.edit { it[KEY_SPOILER_GATE] = gate.name }
+    }
+
+    suspend fun setShowRadarInList(on: Boolean) {
+        context.dataStore.edit { it[KEY_RADAR_IN_LIST] = on }
+    }
+
+    suspend fun setShowLibraryMeta(on: Boolean) {
+        context.dataStore.edit { it[KEY_LIBRARY_META] = on }
+    }
+
+    suspend fun setVetoEnabled(on: Boolean) {
+        context.dataStore.edit { it[KEY_VETO_ENABLED] = on }
+    }
+
+    suspend fun setHideLowHealth(on: Boolean) {
+        context.dataStore.edit { it[KEY_HIDE_LOW_HEALTH] = on }
+    }
+
+    suspend fun setShowRunnerHint(on: Boolean) {
+        context.dataStore.edit { it[KEY_RUNNER_HINT] = on }
+    }
+
+    suspend fun setShowHomeResume(on: Boolean) {
+        context.dataStore.edit { it[KEY_HOME_RESUME] = on }
+    }
+
     // ---- 云同步相关 ----
 
     /** GitHub 登录成功后保存令牌、用户名与头像(登录后默认打开自动同步) */
@@ -251,6 +334,13 @@ class SettingsStore(private val context: Context) {
             it[KEY_SHOW_HOME_RECENT] = s.showHomeRecent
             it[KEY_SHOW_JP_NAMES] = s.showJapaneseNames
             it[KEY_SKIPPED_VERSION] = s.skippedVersion
+            it[KEY_SPOILER_GATE] = s.spoilerGate.name
+            it[KEY_RADAR_IN_LIST] = s.showRadarInList
+            it[KEY_LIBRARY_META] = s.showLibraryMeta
+            it[KEY_VETO_ENABLED] = s.vetoEnabled
+            it[KEY_HIDE_LOW_HEALTH] = s.hideLowHealth
+            it[KEY_RUNNER_HINT] = s.showRunnerHint
+            it[KEY_HOME_RESUME] = s.showHomeResume
             it[KEY_GH_TOKEN] = s.githubToken
             it[KEY_GH_USER] = s.githubUser
             it[KEY_GH_AVATAR] = s.githubAvatar
@@ -290,6 +380,13 @@ class SettingsStore(private val context: Context) {
         val KEY_SHOW_HOME_RECENT = booleanPreferencesKey("show_home_recent")
         val KEY_SHOW_JP_NAMES = booleanPreferencesKey("show_japanese_names")
         val KEY_SKIPPED_VERSION = stringPreferencesKey("skipped_version")
+        val KEY_SPOILER_GATE = stringPreferencesKey("spoiler_gate")
+        val KEY_RADAR_IN_LIST = booleanPreferencesKey("radar_in_list")
+        val KEY_LIBRARY_META = booleanPreferencesKey("library_meta")
+        val KEY_VETO_ENABLED = booleanPreferencesKey("veto_enabled")
+        val KEY_HIDE_LOW_HEALTH = booleanPreferencesKey("hide_low_health")
+        val KEY_RUNNER_HINT = booleanPreferencesKey("runner_hint")
+        val KEY_HOME_RESUME = booleanPreferencesKey("home_resume")
         val KEY_GH_TOKEN = stringPreferencesKey("github_token")
         val KEY_GH_USER = stringPreferencesKey("github_user")
         val KEY_GH_AVATAR = stringPreferencesKey("github_avatar")

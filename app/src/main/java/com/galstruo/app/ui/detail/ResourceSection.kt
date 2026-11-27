@@ -1,0 +1,809 @@
+package com.galstruo.app.ui.detail
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.galstruo.app.data.download.DownloadManager
+import com.galstruo.app.data.download.DownloadState
+import com.galstruo.app.data.download.DownloadTask
+import com.galstruo.app.data.kungal.KungalApi
+import com.galstruo.app.data.kungal.KungalResource
+import com.galstruo.app.data.library.Attachment
+import com.galstruo.app.data.library.AttachmentKind
+import com.galstruo.app.data.library.AttachmentStore
+import com.galstruo.app.data.searchgal.SearchGalItem
+import com.galstruo.app.data.searchgal.SearchGalPlatform
+import com.galstruo.app.data.shinnku.ShinnkuFile
+import com.galstruo.app.data.shinnku.VersionType
+import com.galstruo.app.ui.components.Badge
+import com.galstruo.app.ui.components.BadgeTone
+import com.galstruo.app.ui.components.FilterChip
+import com.galstruo.app.ui.components.SectionHeader
+import com.galstruo.app.ui.theme.AppText
+import com.galstruo.app.ui.theme.Radius
+import com.galstruo.app.ui.theme.Sp
+
+/**
+ * 资源区:三个来源 + 附属资源清单。
+ *
+ * ## 为什么三个来源放在一张卡里用 tab 切
+ * 「资源散在 8 个站」是这个领域的第一个痛点。用户不该为了同一部游戏
+ * 在三个入口之间来回翻。tab 让三种来源并存但只占一屏。
+ *
+ * ## 一键复制
+ * 网盘资源最常见的真实动作是「复制链接 → 打开网盘 App → 粘贴 → 输提取码」。
+ * 所以每条链接都把**链接 + 提取码 + 解压码**合成一段可一键复制的文本,
+ * 而不是让用户分别复制三段。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ResourceSection(
+    vm: GameDetailViewModel,
+    tasks: Map<String, DownloadTask>,
+) {
+    var tab by rememberSaveable { mutableStateOf(0) }
+    var typeFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var linksFor by remember { mutableStateOf<KungalResource?>(null) }
+    var showAdd by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxWidth()) {
+        SectionHeader("资源") {
+            Button(
+                onClick = { vm.searchResources() },
+                shape = Radius.chipShape,
+            ) {
+                Text(
+                    if (vm.resourcesSearched || vm.kungalSearched || vm.sgSearched) {
+                        "重新搜索"
+                    } else {
+                        "查找资源"
+                    },
+                    style = AppText.button,
+                )
+            }
+        }
+        Spacer(Modifier.height(Sp.base))
+
+        // ---- 来源 tab ----
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Sp.gutter),
+            horizontalArrangement = Arrangement.spacedBy(Sp.base),
+        ) {
+            listOf("直链下载", "网盘", "更多站").forEachIndexed { i, label ->
+                FilterChip(label, tab == i) { tab = i }
+            }
+        }
+        Spacer(Modifier.height(Sp.base))
+
+        when (tab) {
+            0 -> ShinnkuTab(vm, tasks, typeFilter) { typeFilter = it }
+            1 -> KungalTab(vm) { linksFor = it }
+            else -> SearchGalTab(vm)
+        }
+
+        // ---- 附属资源清单 ----
+        Spacer(Modifier.height(Sp.item))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Sp.gutter),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "补丁 / 存档 / 攻略",
+                style = AppText.section,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { showAdd = true }) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(Sp.tight))
+                Text("添加", style = AppText.chip)
+            }
+        }
+        if (vm.attachments.isEmpty()) {
+            Text(
+                "还没记录附属资源。把找到的汉化补丁、全 CG 存档、攻略链接加到这里,下次一眼就能找到 —— 而且会记下它适用于哪个版本",
+                style = AppText.statLabel,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = Sp.gutter),
+            )
+        } else {
+            FlowRow(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Sp.gutter),
+                horizontalArrangement = Arrangement.spacedBy(Sp.tight),
+                verticalArrangement = Arrangement.spacedBy(Sp.tight),
+            ) {
+                vm.attachments.forEach { a ->
+                    AttachmentChip(a, onRemove = { vm.removeAttachment(a.id) })
+                }
+            }
+        }
+        Spacer(Modifier.height(Sp.section))
+    }
+
+    // ---- 网盘链接弹窗 ----
+    linksFor?.let { res ->
+        NetdiskLinksDialog(res = res, onDismiss = { linksFor = null })
+    }
+    // ---- 添加附属资源弹窗 ----
+    if (showAdd) {
+        AddAttachmentDialog(
+            onDismiss = { showAdd = false },
+            onConfirm = { a ->
+                vm.addAttachment(a)
+                showAdd = false
+            },
+        )
+    }
+}
+
+/** tab 0:真红小站直链(支持真实下载 + 断点续传) */
+@Composable
+private fun ShinnkuTab(
+    vm: GameDetailViewModel,
+    tasks: Map<String, DownloadTask>,
+    typeFilter: String?,
+    onFilter: (String?) -> Unit,
+) {
+    val resources = vm.resources
+    when {
+        vm.resourcesLoading -> RowInProgress("正在搜索真红小站…")
+
+        resources.isEmpty() && vm.resourcesSearched -> HintText(
+            vm.resourcesError ?: "没有找到该游戏的直链资源",
+        )
+
+        resources.isEmpty() -> HintText("点右上角「查找资源」,会同时搜索直链、网盘与 27+ 个资源站")
+
+        else -> {
+            // 版本筛选
+            val types = remember(resources) {
+                resources.map { it.type }.distinct().sortedBy { it.ordinal }
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Sp.gutter),
+                horizontalArrangement = Arrangement.spacedBy(Sp.base),
+            ) {
+                FilterChip("全部", typeFilter == null) { onFilter(null) }
+                types.forEach { t ->
+                    FilterChip(t.label, typeFilter == t.name) { onFilter(t.name) }
+                }
+            }
+            Spacer(Modifier.height(Sp.base))
+            val shown = if (typeFilter == null) resources
+            else resources.filter { it.type.name == typeFilter }
+            Column(Modifier.padding(horizontal = Sp.gutter)) {
+                shown.forEach { file ->
+                    // 任务表的 key 是 record.id(= url.hashCode().toString()),**不是 url**。
+                    // 旧实现用 file.downloadUrl() 查表恒为 null,于是按钮永远停在「下载」,
+                    // 点了没反应、进度条也不动。同时用传入的 tasks(可观察的 map)而不是
+                    // DownloadManager.tasks.value(非观察读取,进度更新不触发重组)。
+                    val id = file.downloadUrl().hashCode().toString()
+                    ShinnkuRow(file, vm, tasks[id])
+                }
+            }
+        }
+    }
+}
+
+/** 一条直链资源:文件名 + 类型/大小 + 下载按钮(带进度) */
+@Composable
+private fun ShinnkuRow(file: ShinnkuFile, vm: GameDetailViewModel, task: DownloadTask?) {
+    val context = LocalContext.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = Sp.base),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                file.fileName,
+                style = AppText.rowTitle,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(Sp.tight))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Badge(file.type.label, BadgeTone.Neutral)
+                Spacer(Modifier.width(Sp.tight))
+                Text(
+                    formatSize(file.fileSize),
+                    style = AppText.meta,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (task != null && (task.state == DownloadState.DOWNLOADING || task.state == DownloadState.QUEUED)) {
+                Spacer(Modifier.height(Sp.base))
+                LinearProgressIndicator(
+                    progress = { task.progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "${(task.progress * 100).toInt()}%",
+                    style = AppText.statLabel,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            if (task?.state == DownloadState.ERROR) {
+                Text(
+                    task.error.orEmpty(),
+                    style = AppText.statLabel,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                )
+            }
+        }
+        Spacer(Modifier.width(Sp.base))
+        when {
+            task == null -> Button(
+                onClick = { vm.startShinnkuDownload(file, context) },
+                shape = Radius.chipShape,
+            ) {
+                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(Sp.tight))
+                Text("下载", style = AppText.button)
+            }
+
+            task.state == DownloadState.DONE -> Button(
+                onClick = { vm.onDownloadDone(file, task, context) },
+                shape = Radius.chipShape,
+            ) { Text(if (file.type == VersionType.APK) "安装" else "已完成", style = AppText.button) }
+
+            task.state == DownloadState.ERROR -> Button(
+                onClick = { DownloadManager.retry(task.id) },
+                shape = Radius.chipShape,
+            ) { Text("重试", style = AppText.button) }
+
+            else -> IconButton(onClick = { DownloadManager.cancel(task.id) }) {
+                Icon(Icons.Rounded.Close, contentDescription = "取消下载")
+            }
+        }
+    }
+}
+
+/** tab 1:鲲网盘资源(只复制/唤起,不直接下载) */
+@Composable
+private fun KungalTab(vm: GameDetailViewModel, onViewLinks: (KungalResource) -> Unit) {
+    val resources = vm.kungalResources
+    when {
+        vm.kungalLoading -> RowInProgress("正在搜索鲲galgame…")
+
+        resources.isEmpty() && vm.kungalSearched -> HintText(
+            vm.kungalError ?: "鲲galgame 没有找到网盘资源",
+        )
+
+        resources.isEmpty() -> HintText("点右上角「查找资源」,会同时搜索直链、网盘与 27+ 个资源站")
+
+        else -> Column(Modifier.padding(horizontal = Sp.gutter)) {
+            Text(
+                if (vm.kungalOfficial) {
+                    "找到 ${resources.size} 个资源(官方接口,含提取码/解压密码)"
+                } else {
+                    "找到 ${resources.size} 个资源。登录鲲galgame 账号可拿到更全的官方数据(含提取码),在「我的」页登录"
+                },
+                style = AppText.statLabel,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(Sp.base))
+            resources.forEach { res ->
+                KungalRow(res, onViewLinks = { onViewLinks(res) })
+            }
+        }
+    }
+}
+
+/** 一条网盘资源:标题 + 来源/大小 + 提取码 + 「复制全部」 */
+@Composable
+private fun KungalRow(res: KungalResource, onViewLinks: () -> Unit) {
+    val context = LocalContext.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = Sp.base),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                res.title,
+                style = AppText.rowTitle,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(Sp.tight))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (res.official) {
+                    Badge("官方", BadgeTone.Tertiary)
+                    Spacer(Modifier.width(Sp.tight))
+                }
+                if (res.size.isNotBlank()) {
+                    Text(
+                        res.size,
+                        style = AppText.meta,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (res.code.isNotBlank() || res.password.isNotBlank()) {
+                Spacer(Modifier.height(Sp.tight))
+                Text(
+                    buildString {
+                        if (res.code.isNotBlank()) append("提取码 ${res.code}")
+                        if (res.code.isNotBlank() && res.password.isNotBlank()) append(" · ")
+                        if (res.password.isNotBlank()) append("解压码 ${res.password}")
+                    },
+                    style = AppText.meta,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        Spacer(Modifier.width(Sp.base))
+        Button(onClick = onViewLinks, shape = Radius.chipShape) {
+            Text("链接", style = AppText.button)
+        }
+    }
+}
+
+/**
+ * 网盘链接弹窗:**一键复制 链接 + 提取码 + 解压码**。
+ *
+ * 这是本页被用得最多的按钮。真实操作链路是
+ * 「复制 → 打开网盘 App → 粘贴 → 输提取码」,
+ * 所以把三段合成一段文本,一次复制就够;同时保留「只复制链接」给习惯分开输的人。
+ */
+@Composable
+private fun NetdiskLinksDialog(res: KungalResource, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var links by remember { mutableStateOf<List<String>>(res.links) }
+    var loading by remember { mutableStateOf(res.links.isEmpty()) }
+
+    androidx.compose.runtime.LaunchedEffect(res.id) {
+        if (res.links.isEmpty()) {
+            links = runCatching { KungalApi.resourceLinks(res.id) }.getOrDefault(emptyList())
+            loading = false
+        }
+    }
+
+    fun copyAll(link: String) {
+        val text = buildString {
+            append(link)
+            if (res.code.isNotBlank()) append("  提取码:${res.code}")
+            if (res.password.isNotBlank()) append("  解压密码:${res.password}")
+        }
+        copyToClipboard(context, text)
+        Toast.makeText(context, "已复制链接与提取码", Toast.LENGTH_SHORT).show()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(res.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column {
+                if (res.code.isNotBlank() || res.password.isNotBlank()) {
+                    Text(
+                        buildString {
+                            if (res.code.isNotBlank()) append("提取码:${res.code}")
+                            if (res.code.isNotBlank() && res.password.isNotBlank()) append("    ")
+                            if (res.password.isNotBlank()) append("解压密码:${res.password}")
+                        },
+                        style = AppText.metaNumber,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.height(Sp.base))
+                }
+                when {
+                    loading -> RowInProgress("正在获取链接…")
+                    links.isEmpty() -> Text(
+                        "公开页面里没有提取到链接,请在浏览器打开资源页查看",
+                        style = AppText.meta,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    else -> links.forEach { link ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = Sp.tight),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                link,
+                                style = AppText.meta,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(onClick = { copyAll(link) }) {
+                                Icon(
+                                    Icons.Rounded.ContentCopy,
+                                    contentDescription = "复制链接与提取码",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            IconButton(onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+                                }.onFailure {
+                                    Toast.makeText(context, "无法打开链接", Toast.LENGTH_SHORT).show()
+                                }
+                            }) {
+                                Icon(
+                                    Icons.Rounded.OpenInNew,
+                                    contentDescription = "打开",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (links.isNotEmpty()) {
+                TextButton(onClick = { copyAll(links.first()) }) { Text("复制第一个") }
+            } else {
+                TextButton(onClick = onDismiss) { Text("关闭") }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                runCatching {
+                    context.startActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://www.kungal.com/galgame/resource/${res.id}"),
+                        )
+                    )
+                }
+                onDismiss()
+            }) { Text("打开资源页") }
+        },
+    )
+}
+
+/** tab 2:SearchGal 聚合(27+ 站) */
+@Composable
+private fun SearchGalTab(vm: GameDetailViewModel) {
+    val context = LocalContext.current
+    when {
+        vm.sgLoading && vm.sgPlatforms.isEmpty() -> {
+            val progress = vm.sgProgress
+            Column(Modifier.padding(horizontal = Sp.gutter)) {
+                RowInProgress(
+                    if (progress != null) "已搜索 ${progress.first}/${progress.second} 个站…"
+                    else "正在搜索 27+ 个资源站…"
+                )
+                if (progress != null && progress.second > 0) {
+                    LinearProgressIndicator(
+                        progress = { progress.first.toFloat() / progress.second },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(2.dp)),
+                    )
+                }
+            }
+        }
+
+        vm.sgPlatforms.isEmpty() && vm.sgSearched -> HintText(vm.sgError ?: "没有找到资源")
+        vm.sgPlatforms.isEmpty() -> HintText("点右上角「查找资源」,会同时搜索直链、网盘与 27+ 个资源站")
+
+        else -> Column(Modifier.padding(horizontal = Sp.gutter)) {
+            Text(
+                "在 ${vm.sgPlatforms.size} 个资源站找到结果(发布页链接)",
+                style = AppText.statLabel,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            vm.sgPlatforms.forEach { platform ->
+                Spacer(Modifier.height(Sp.base))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        platform.name,
+                        style = AppText.rowTitle,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.width(Sp.tight))
+                    platform.tags.forEach { tag ->
+                        Badge(tagLabel(tag), BadgeTone.Neutral)
+                        Spacer(Modifier.width(Sp.tight))
+                    }
+                }
+                platform.items.forEach { item ->
+                    SearchGalRow(item)
+                }
+            }
+        }
+    }
+}
+
+/** 一条聚合结果:名称 + 打开/复制 */
+@Composable
+private fun SearchGalRow(item: SearchGalItem) {
+    val context = LocalContext.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = Sp.snug),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            item.name,
+            style = AppText.meta,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = { copyToClipboard(context, item.url) }) {
+            Icon(
+                Icons.Rounded.ContentCopy,
+                contentDescription = "复制链接",
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        IconButton(onClick = {
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url)))
+            }.onFailure { Toast.makeText(context, "无法打开链接", Toast.LENGTH_SHORT).show() }
+        }) {
+            Icon(
+                Icons.Rounded.OpenInNew,
+                contentDescription = "打开",
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+/** 附属资源徽章:显示类型 + 标题,长按可删 */
+@Composable
+private fun AttachmentChip(a: Attachment, onRemove: () -> Unit) {
+    val context = LocalContext.current
+    Row(
+        Modifier
+            .height(Sp.chipHeight)
+            .clip(Radius.chipShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable {
+                if (a.url.isNotBlank()) {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(a.url)))
+                    }.onFailure {
+                        Toast.makeText(context, "无法打开链接", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .padding(start = 10.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            a.kindEnum.label,
+            style = AppText.badge,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.width(Sp.tight))
+        Text(
+            a.title,
+            style = AppText.chip,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(120.dp),
+        )
+        if (a.targetVersion.isNotBlank()) {
+            Spacer(Modifier.width(Sp.tight))
+            Text(
+                "v${a.targetVersion}",
+                style = AppText.statLabel,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        IconButton(onClick = onRemove, modifier = Modifier.size(24.dp)) {
+            Icon(
+                Icons.Rounded.Close,
+                contentDescription = "删除",
+                modifier = Modifier.size(12.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** 添加附属资源的弹窗:类型 + 标题 + 链接 + 适用版本 + 剧透级别 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddAttachmentDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (Attachment) -> Unit,
+) {
+    var kind by remember { mutableStateOf(AttachmentKind.CHINESE_PATCH) }
+    var title by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    var targetVersion by remember { mutableStateOf("") }
+    var spoiler by remember { mutableStateOf(0) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("添加附属资源") },
+        text = {
+            Column {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Sp.tight),
+                    verticalArrangement = Arrangement.spacedBy(Sp.tight),
+                ) {
+                    AttachmentKind.entries.forEach { k ->
+                        FilterChip(k.label, kind == k) { kind = k }
+                    }
+                }
+                Spacer(Modifier.height(Sp.base))
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    placeholder = { Text("标题,例如「汉化补丁 v1.2」", style = AppText.meta) },
+                    singleLine = true,
+                    textStyle = AppText.meta,
+                    shape = Radius.chipShape,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(Sp.base))
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    placeholder = { Text("链接(可留空)", style = AppText.meta) },
+                    singleLine = true,
+                    textStyle = AppText.meta,
+                    shape = Radius.chipShape,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(Sp.base))
+                OutlinedTextField(
+                    value = targetVersion,
+                    onValueChange = { targetVersion = it },
+                    placeholder = { Text("适用本体版本(如 1.02)", style = AppText.meta) },
+                    singleLine = true,
+                    textStyle = AppText.meta,
+                    shape = Radius.chipShape,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (kind == AttachmentKind.GUIDE) {
+                    Spacer(Modifier.height(Sp.base))
+                    Text("攻略会含剧透,选一个级别:", style = AppText.statLabel)
+                    Spacer(Modifier.height(Sp.tight))
+                    Row(horizontalArrangement = Arrangement.spacedBy(Sp.base)) {
+                        listOf(0 to "无剧透", 1 to "轻微", 2 to "严重").forEach { (lvl, label) ->
+                            FilterChip(label, spoiler == lvl) { spoiler = lvl }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = title.isNotBlank(),
+                onClick = {
+                    onConfirm(
+                        Attachment(
+                            kind = kind.name,
+                            title = title.trim(),
+                            url = url.trim(),
+                            targetVersion = targetVersion.trim(),
+                            spoilerLevel = spoiler,
+                        )
+                    )
+                },
+            ) { Text("添加") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}
+
+// ---- 小工具 ----
+
+@Composable
+private fun RowInProgress(label: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Sp.gutter, vertical = Sp.base),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+        Spacer(Modifier.width(Sp.base))
+        Text(label, style = AppText.meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun HintText(text: String) {
+    Text(
+        text,
+        style = AppText.statLabel,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = Sp.gutter, vertical = Sp.base),
+    )
+}
+
+/** 复制到剪贴板(统一入口,避免每处重复拿 ClipboardManager) */
+internal fun copyToClipboard(context: Context, text: String) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newPlainText("GalAether", text))
+}
+
+/** SearchGal 平台标签转中文 */
+private fun tagLabel(tag: String): String = when (tag) {
+    "NoReq" -> "免登录"
+    "Login" -> "需登录"
+    "LoginPay" -> "需登录付费"
+    "magic" -> "魔法"
+    "SuDrive" -> "快速网盘"
+    "MixDrive" -> "混合网盘"
+    else -> tag
+}
+
+internal fun formatSize(bytes: Long): String = when {
+    bytes >= 1L shl 30 -> String.format(java.util.Locale.ROOT, "%.2f GB", bytes / 1073741824.0)
+    bytes >= 1L shl 20 -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / 1048576.0)
+    bytes >= 1L shl 10 -> String.format(java.util.Locale.ROOT, "%.0f KB", bytes / 1024.0)
+    else -> "$bytes B"
+}

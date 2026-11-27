@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -542,9 +543,27 @@ fun KungalLoginScreen(onBack: () -> Unit) {
             },
         )
         Box(Modifier.fillMaxSize()) {
+            // WebView 必须显式 destroy():只靠 GC 回收对象会泄漏底层 Chromium 渲染进程。
+            // 反复进出登录页(登录失败重试几次)内存会持续上涨,低端机上可能 OOM。
+            val webViewRef = remember { mutableStateOf<WebView?>(null) }
+            DisposableEffect(Unit) {
+                onDispose {
+                    webViewRef.value?.let { wv ->
+                        runCatching {
+                            wv.stopLoading()
+                            wv.webChromeClient = null
+                            wv.webViewClient = WebViewClient()
+                            (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+                            wv.destroy()
+                        }
+                    }
+                    webViewRef.value = null
+                }
+            }
             AndroidView(
                 factory = { ctx ->
                     WebView(ctx).apply {
+                        webViewRef.value = this
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         // 登录走 account.nextmoe.com 统一登录,跨域跳转需要允许第三方 Cookie
@@ -581,6 +600,12 @@ fun KungalLoginScreen(onBack: () -> Unit) {
                             flush()
                         }
                         loadUrl(buildAuthorizeUrl(verifier, state))
+                    }
+                },
+                onRelease = { wv ->
+                    runCatching {
+                        wv.stopLoading()
+                        wv.destroy()
                     }
                 },
                 modifier = Modifier.fillMaxSize(),

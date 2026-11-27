@@ -39,9 +39,14 @@ object HistoryStore {
         saveList(FILE, emptyList<HistoryEntry>())
     }
 
-    /** 整体替换(导入备份时用) */
+    /**
+     * 整体替换(导入备份 / 云端恢复时用)。
+     *
+     * 必须走 `take(MAX)` —— 浏览历史的上限 50 条是这个 Store 的不变式,
+     * 任何绕过它的写入口都会让文件无限增长(恢复一份大备份之后尤其明显)。
+     */
     fun replaceAll(list: List<HistoryEntry>) {
-        _history.value = list
-        saveList(FILE, list)
+        _history.value = list.take(MAX)
+        saveList(FILE, _history.value)
     }
 }

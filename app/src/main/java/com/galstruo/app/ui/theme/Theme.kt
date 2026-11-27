@@ -13,14 +13,97 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
-/** Pixel 风格圆角:整体比 Material 默认值更圆润 */
+/** iOS 风格圆角:比 Material 默认值更大、更统一 */
 private val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(32.dp),
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(26.dp),
 )
+
+/**
+ * iOS 的中性灰阶。
+ *
+ * 为什么要单独定一套:Material 3 的 background/surface 是从种子色经 HCT 推导出来的,
+ * 深色底是"带主题色相的近黑"(例如 0x1C1617 那种),不是纯灰。玻璃或半透明叠上去时,
+ * 这点色相会被放大成一层浑色 —— 也就是你说的"发脏"。
+ * iOS 的中性面是**真正的中性灰**(几乎无色相),所以玻璃压上去干净。
+ *
+ * 只换中性角色(background/surface/outline 这些),primary/secondary/tertiary
+ * 仍由用户色相决定 —— 保留"换主色"的能力。
+ */
+private object IosSurface {
+    // 深色:从最低到最高,层级越高越亮(iOS 的 elevated 观感)
+    val darkLowest = Color(0xFF0F1012)
+    val darkLow = Color(0xFF161719)
+    val darkContainer = Color(0xFF1C1D20)
+    val darkHigh = Color(0xFF222326)
+    val darkHighest = Color(0xFF292A2E)
+    val darkInverse = Color(0xFFE9E9EC)
+    val darkOutline = Color(0xFF54565C)
+    val darkOutlineVariant = Color(0xFF3A3E42)
+
+    // 浅色:纯白到浅灰
+    val lightLowest = Color(0xFFFFFFFF)
+    val lightLow = Color(0xFFF7F7F9)
+    val lightContainer = Color(0xFFF2F2F5)
+    val lightHigh = Color(0xFFECECEF)
+    val lightHighest = Color(0xFFE5E5EA)
+    val lightInverse = Color(0xFF1C1D20)
+    val lightOutline = Color(0xFF8E8E93)
+    val lightOutlineVariant = Color(0xFFD5D5DA)
+}
+
+/**
+ * 把 Material 3 配色里的**中性角色**替换成 iOS 灰阶,
+ * primary/secondary/tertiary 等强调色原样保留。
+ */
+private fun iosify(base: ColorScheme, dark: Boolean): ColorScheme {
+    val onNeutral = if (dark) Color(0xFFF2F2F5) else Color(0xFF1C1D20)
+    val onNeutralVariant = if (dark) Color(0xFFB8B8BE) else Color(0xFF6E6E73)
+    return if (dark) {
+        base.copy(
+            background = IosSurface.darkLowest,
+            onBackground = onNeutral,
+            surface = IosSurface.darkLowest,
+            onSurface = onNeutral,
+            surfaceVariant = IosSurface.darkHigh,
+            onSurfaceVariant = onNeutralVariant,
+            inverseSurface = IosSurface.darkInverse,
+            inverseOnSurface = Color(0xFF1C1D20),
+            outline = IosSurface.darkOutline,
+            outlineVariant = IosSurface.darkOutlineVariant,
+            surfaceBright = Color(0xFF2E2F33),
+            surfaceDim = Color(0xFF0A0B0C),
+            surfaceContainerLowest = Color(0xFF0A0B0C),
+            surfaceContainerLow = IosSurface.darkLow,
+            surfaceContainer = IosSurface.darkContainer,
+            surfaceContainerHigh = IosSurface.darkHigh,
+            surfaceContainerHighest = IosSurface.darkHighest,
+        )
+    } else {
+        base.copy(
+            background = IosSurface.lightLow,
+            onBackground = onNeutral,
+            surface = IosSurface.lightLow,
+            onSurface = onNeutral,
+            surfaceVariant = IosSurface.lightHigh,
+            onSurfaceVariant = onNeutralVariant,
+            inverseSurface = IosSurface.lightInverse,
+            inverseOnSurface = Color(0xFFF2F2F5),
+            outline = IosSurface.lightOutline,
+            outlineVariant = IosSurface.lightOutlineVariant,
+            surfaceBright = IosSurface.lightLowest,
+            surfaceDim = Color(0xFFDEDEE3),
+            surfaceContainerLowest = IosSurface.lightLowest,
+            surfaceContainerLow = IosSurface.lightLow,
+            surfaceContainer = IosSurface.lightContainer,
+            surfaceContainerHigh = IosSurface.lightHigh,
+            surfaceContainerHighest = IosSurface.lightHighest,
+        )
+    }
+}
 
 @Composable
 fun GalStoreTheme(
@@ -43,7 +126,8 @@ fun GalStoreTheme(
         buildScheme(hue, darkTheme)
     }
     MaterialTheme(
-        colorScheme = base,
+        // 中性面统一换成 iOS 灰阶,强调色仍来自上面算出的 base
+        colorScheme = iosify(base, darkTheme),
         typography = Typography,
         shapes = AppShapes,
         content = content,
