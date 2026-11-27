@@ -1,6 +1,6 @@
 # GalAether
 
-安卓 Galgame 资源商店 App(个人自用项目)。
+安卓 Galgame 资源商店 App(个人自用项目 vibe coding！！！)。
 
 > 新版本通过 [Releases](../../releases) 发布(含 APK),应用内「检查更新」即从此处获取。
 
