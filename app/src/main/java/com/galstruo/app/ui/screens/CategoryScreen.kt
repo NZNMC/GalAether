@@ -33,7 +33,7 @@ import com.galstruo.app.ui.components.GameListRow
 import com.galstruo.app.ui.components.ListSkeleton
 import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.RowDivider
-import com.galstruo.app.ui.components.bottomBarContentInset
+import com.galstruo.app.ui.components.contentBottomInset
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.theme.Sp
 
@@ -64,7 +64,7 @@ fun CategoryScreen(
             state = listState,
             contentPadding = PaddingValues(
                 top = overlayTopBarHeight() + Sp.filterBarHeight,
-                bottom = bottomBarContentInset(),
+                bottom = contentBottomInset(),
             ),
         ) {
             when {

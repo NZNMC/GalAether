@@ -46,7 +46,7 @@ import com.galstruo.app.ui.components.GameListRow
 import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.RowDivider
 import com.galstruo.app.ui.components.TopBarAction
-import com.galstruo.app.ui.components.bottomBarContentInset
+import com.galstruo.app.ui.components.contentBottomInset
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Sp
@@ -81,7 +81,7 @@ private enum class LibrarySort(val label: String) {
  */
 @Composable
 fun LibraryScreen(
-    onOpenGame: (Long) -> Unit,
+    onOpenGame: (Long, String?) -> Unit,
     onOpenStats: () -> Unit,
     uiSettings: UiSettings,
 ) {
@@ -125,7 +125,7 @@ fun LibraryScreen(
     }
 
     val topInset = overlayTopBarHeight() + Sp.filterBarHeight
-    val bottomInset = bottomBarContentInset()
+    val bottomInset = contentBottomInset()
 
     Box(Modifier.fillMaxSize()) {
         when {
@@ -152,7 +152,7 @@ fun LibraryScreen(
                 gridItems(shown, key = { it.gid }) { e ->
                     GameGridCell(
                         item = e.toGameItem(),
-                        onClick = { onOpenGame(e.gid) },
+                        onClick = { onOpenGame(e.gid, e.orgName) },
                         entry = e,
                     )
                 }
@@ -166,7 +166,7 @@ fun LibraryScreen(
                 items(shown, key = { it.gid }) { e ->
                     GameListRow(
                         item = e.toGameItem(),
-                        onClick = { onOpenGame(e.gid) },
+                        onClick = { onOpenGame(e.gid, e.orgName) },
                         entry = e,
                     )
                     RowDivider()

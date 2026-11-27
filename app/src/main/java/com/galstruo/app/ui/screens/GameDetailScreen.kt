@@ -42,7 +42,7 @@ import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.TopBarAction
 import com.galstruo.app.ui.components.favoriteStarScale
 import com.galstruo.app.ui.components.overlayTopBarHeight
-import com.galstruo.app.ui.components.screenBottomInset
+import com.galstruo.app.ui.components.contentBottomInset
 import com.galstruo.app.ui.detail.GameDetailViewModel
 import com.galstruo.app.ui.detail.HeroSection
 import com.galstruo.app.ui.detail.InfoSection
@@ -138,7 +138,7 @@ fun GameDetailScreen(
                 state = listState,
                 contentPadding = PaddingValues(
                     top = overlayTopBarHeight(),
-                    bottom = screenBottomInset(),
+                    bottom = contentBottomInset(),
                 ),
             ) {
                 item { HeroSection(detail) }

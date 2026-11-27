@@ -85,6 +85,10 @@ import com.galstruo.app.data.sync.GitHubSync
 import com.galstruo.app.data.sync.SyncManager
 import com.galstruo.app.data.sync.WebDavSync
 import com.galstruo.app.data.update.UpdateChecker
+import com.galstruo.app.ui.components.OverlayTopBar
+import com.galstruo.app.ui.components.OverlayTopBarWithBackNav
+import com.galstruo.app.ui.components.overlayTopBarHeight
+import com.galstruo.app.ui.theme.Sp
 import com.galstruo.app.ui.components.ColorWheel
 import com.galstruo.app.ui.components.FilterChip
 import com.galstruo.app.ui.theme.m3RoleColor
@@ -265,20 +269,13 @@ fun ThemeSettingsScreen(
         }
         else -> "登录 GitHub 或配置 WebDAV 后自动同步"
     }
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text("设置") },
-            navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回")
-                }
-            },
-        )
+    Box(Modifier.fillMaxSize()) {
         Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
+                .padding(top = overlayTopBarHeight())
+                .padding(horizontal = Sp.gutter),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
@@ -1097,6 +1094,13 @@ fun ThemeSettingsScreen(
             }
             Spacer(Modifier.height(32.dp))
         }
+        // 悬浮顶栏:与其他页面同一个组件,保证返回键位置与视觉一致。
+        // 放在滚动 Column 之后,所以内容会从它底下滚过去。
+        OverlayTopBar(
+            title = "设置",
+            showTitle = true,
+            navigationIcon = { OverlayTopBarWithBackNav(onBack) },
+        )
     }
     // 发现新版本弹窗(下载带进度,失败可用浏览器兜底)
     updateInfo?.let { info ->

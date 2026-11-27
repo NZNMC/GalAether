@@ -64,7 +64,7 @@ import com.galstruo.app.ui.components.ListSkeleton
 import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.OverlayTopBarWithBackNav
 import com.galstruo.app.ui.components.RowDivider
-import com.galstruo.app.ui.components.bottomBarContentInset
+import com.galstruo.app.ui.components.contentBottomInset
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.search.SearchViewModel
 import com.galstruo.app.ui.theme.AppText
@@ -208,7 +208,7 @@ fun SearchScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         top = overlayTopBarHeight() + Sp.filterBarHeight,
-                        bottom = bottomBarContentInset(),
+                        bottom = contentBottomInset(),
                     ),
                 ) {
                     items(searchViewModel.results, key = { it.gameId }) { game ->

@@ -61,7 +61,7 @@ import com.galstruo.app.ui.components.RowDivider
 import com.galstruo.app.ui.components.SectionGap
 import com.galstruo.app.ui.components.SectionHeader
 import com.galstruo.app.ui.components.TopBarAction
-import com.galstruo.app.ui.components.bottomBarContentInset
+import com.galstruo.app.ui.components.contentBottomInset
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.home.HomeViewModel
 import com.galstruo.app.ui.theme.AppText
@@ -126,7 +126,7 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 top = overlayTopBarHeight(),
-                bottom = bottomBarContentInset(),
+                bottom = contentBottomInset(),
             ),
         ) {
             // ---- 页面大字标题 ----

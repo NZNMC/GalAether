@@ -37,6 +37,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.galstruo.app.data.kungal.KungalApi
+import com.galstruo.app.ui.components.OverlayTopBar
+import com.galstruo.app.ui.components.OverlayTopBarWithBackNav
+import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.data.kungal.KungalAuth
 import com.galstruo.app.data.kungal.KungalUser
 import com.google.gson.GsonBuilder
@@ -533,16 +536,14 @@ fun KungalLoginScreen(onBack: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text(if (success) "登录成功" else "登录鲲galgame") },
-            navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回")
-                }
-            },
-        )
-        Box(Modifier.fillMaxSize()) {
+    // WebView 要占满整屏(它是网页,越宽越好),所以这里不用 contentPadding 让位,
+    // 而是把 WebView 放进 Box 底部、顶部留出顶栏高度。状态行叠在 WebView 上。
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(top = overlayTopBarHeight()),
+        ) {
             // WebView 必须显式 destroy():只靠 GC 回收对象会泄漏底层 Chromium 渲染进程。
             // 反复进出登录页(登录失败重试几次)内存会持续上涨,低端机上可能 OOM。
             val webViewRef = remember { mutableStateOf<WebView?>(null) }
@@ -654,5 +655,12 @@ fun KungalLoginScreen(onBack: () -> Unit) {
                 }
             }
         }
+
+        // 悬浮顶栏放最后 = 画在最上层,不会被 WebView 盖住
+        OverlayTopBar(
+            title = if (success) "登录成功" else "登录鲲galgame",
+            showTitle = true,
+            navigationIcon = { OverlayTopBarWithBackNav(onBack) },
+        )
     }
 }

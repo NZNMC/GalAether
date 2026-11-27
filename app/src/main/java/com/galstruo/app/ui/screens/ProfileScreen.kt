@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Settings
@@ -60,7 +61,7 @@ import com.galstruo.app.ui.components.HistoryIcon
 import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.RowDivider
 import com.galstruo.app.ui.components.SectionHeader
-import com.galstruo.app.ui.components.bottomBarContentInset
+import com.galstruo.app.ui.components.contentBottomInset
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Sp
@@ -79,6 +80,7 @@ fun ProfileScreen(
     onOpenHistory: () -> Unit,
     onOpenStats: () -> Unit,
     onOpenLibrary: () -> Unit,
+    onOpenFavorites: () -> Unit,
     onOpenKungalLogin: () -> Unit,
     uiSettings: UiSettings,
 ) {
@@ -86,6 +88,9 @@ fun ProfileScreen(
     val scope = rememberCoroutineScope()
     val user by KungalAuth.user.collectAsStateWithLifecycle()
     val library by LibraryStore.entries.collectAsStateWithLifecycle()
+    val favorites by com.galstruo.app.data.local.FavoriteStore.favorites
+        .collectAsStateWithLifecycle()
+    val favCount = favorites.size
     var showLogoutConfirm by remember { mutableStateOf(false) }
     var ghMenuOpen by remember { mutableStateOf(false) }
     var showGhLogout by remember { mutableStateOf(false) }
@@ -109,7 +114,7 @@ fun ProfileScreen(
         LazyColumn(
             contentPadding = PaddingValues(
                 top = overlayTopBarHeight(),
-                bottom = bottomBarContentInset(),
+                bottom = contentBottomInset(),
             ),
         ) {
             // ---- 账号区 ----
@@ -181,6 +186,14 @@ fun ProfileScreen(
                     title = "游戏库",
                     subtitle = "${library.size} 部在库 · 管理进度与评分",
                     onClick = onOpenLibrary,
+                )
+            }
+            item {
+                ProfileRow(
+                    icon = Icons.Rounded.FavoriteBorder,
+                    title = "收藏夹",
+                    subtitle = "$favCount 部想玩的 · 还没开始的先存这里",
+                    onClick = onOpenFavorites,
                 )
             }
             item {

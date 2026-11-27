@@ -47,7 +47,7 @@ import com.galstruo.app.ui.components.FilterBar
 import com.galstruo.app.ui.components.FilterChipSpec
 import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.RowDivider
-import com.galstruo.app.ui.components.bottomBarContentInset
+import com.galstruo.app.ui.components.contentBottomInset
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Radius
@@ -97,7 +97,7 @@ fun FavoritesScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     top = overlayTopBarHeight() + Sp.filterBarHeight,
-                    bottom = bottomBarContentInset(),
+                    bottom = contentBottomInset(),
                 ),
             ) {
                 items(shown, key = { it.gid }) { fav ->

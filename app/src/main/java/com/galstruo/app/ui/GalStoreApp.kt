@@ -68,6 +68,7 @@ import com.galstruo.app.ui.onboarding.OnboardingScreen
 import com.galstruo.app.ui.screens.CategoryScreen
 import com.galstruo.app.ui.screens.DiscoverScreen
 import com.galstruo.app.ui.screens.DownloadsScreen
+import com.galstruo.app.ui.screens.FavoritesScreen
 import com.galstruo.app.ui.screens.GameDetailScreen
 import com.galstruo.app.ui.screens.HistoryScreen
 import com.galstruo.app.ui.screens.HomeScreen
@@ -102,6 +103,17 @@ private val bottomRoutes = bottomItems.map { it.route }.toSet()
 
 private fun openGameRoute(game: GameItem): String =
     "game/${game.gameId}?orgName=${Uri.encode(game.orgName.orEmpty())}"
+
+/**
+ * 按 gid 打开详情页的路由。
+ *
+ * 列表页(库/历史/收藏)手里只有 gid,但**详情页的「同会社作品」依赖 orgName 参数**
+ * 才能发起会社搜索。旧代码直接拼 `"game/$gid"` 丢掉这个参数,
+ * 于是从库里点进去看不到同会社作品,从首页点进去却能看到 —— 行为不一致。
+ * 这里允许传入已知的 orgName,拿不到时留空(详情页会自己从 detail 里补)。
+ */
+private fun gameRoute(gid: Long, orgName: String? = null): String =
+    "game/$gid?orgName=${Uri.encode(orgName.orEmpty())}"
 
 @Composable
 fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
@@ -183,13 +195,14 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                         DiscoverScreen(
                             onOpenGame = { navController.navigate(openGameRoute(it)) },
                             onOpenSearch = { navController.navigate("search") },
+                            onOpenCategory = { navController.navigate("category") },
                             uiSettings = uiSettings,
                         )
                     }
                     composable("downloads") { DownloadsScreen() }
                     composable("library") {
                         LibraryScreen(
-                            onOpenGame = { gid -> navController.navigate("game/$gid") },
+                            onOpenGame = { gid, org -> navController.navigate(gameRoute(gid, org)) },
                             onOpenStats = { navController.navigate("stats") },
                             uiSettings = uiSettings,
                         )
@@ -197,7 +210,19 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                     composable("history") {
                         HistoryScreen(
                             onBack = { navController.popBackStack() },
-                            onOpenGame = { gid -> navController.navigate("game/$gid") },
+                            onOpenGame = { gid -> navController.navigate(gameRoute(gid)) },
+                        )
+                    }
+                    composable("category") {
+                        CategoryScreen(
+                            onOpenGame = { navController.navigate(openGameRoute(it)) },
+                            uiSettings = uiSettings,
+                        )
+                    }
+                    composable("favorites") {
+                        FavoritesScreen(
+                            onOpenGame = { navController.navigate(openGameRoute(it)) },
+                            uiSettings = uiSettings,
                         )
                     }
                     composable("stats") {
@@ -210,6 +235,7 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             onOpenHistory = { navController.navigate("history") },
                             onOpenStats = { navController.navigate("stats") },
                             onOpenLibrary = { navController.navigate("library") },
+                            onOpenFavorites = { navController.navigate("favorites") },
                             onOpenKungalLogin = { navController.navigate("kungalLogin") },
                             uiSettings = uiSettings,
                         )

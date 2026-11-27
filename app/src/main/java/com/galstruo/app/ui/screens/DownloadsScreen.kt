@@ -59,6 +59,11 @@ import com.galstruo.app.data.download.DownloadRecord
 import com.galstruo.app.data.download.DownloadState
 import com.galstruo.app.data.download.DownloadTask
 import com.galstruo.app.ui.components.DownloadIcon
+import com.galstruo.app.ui.components.EmptyState
+import com.galstruo.app.ui.components.OverlayTopBar
+import com.galstruo.app.ui.components.contentBottomInset
+import com.galstruo.app.ui.components.overlayTopBarHeight
+import com.galstruo.app.ui.theme.Sp
 import com.galstruo.app.ui.components.pressScale
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -94,32 +99,22 @@ fun DownloadsScreen() {
     ) }
     val shownDone = doneRecords.filter { doneFilter == null || it.typeLabel == doneFilter }
 
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("下载管理") })
+    Box(Modifier.fillMaxSize()) {
         if (active.isEmpty() && errorRecords.isEmpty() && doneRecords.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        DownloadIcon,
-                        contentDescription = null,
-                        modifier = Modifier.size(64.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Text("还没有下载记录", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "去游戏详情页的「下载资源」区,\n点「下载」后就会出现在这里",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            EmptyState(
+                icon = DownloadIcon,
+                title = "还没有下载记录",
+                subtitle = "去游戏详情页的「下载资源」区,点「下载」后就会出现在这里",
+                modifier = Modifier.padding(top = overlayTopBarHeight()),
+            )
         } else {
             LazyColumn(
                 Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(
+                    top = overlayTopBarHeight(),
+                    bottom = contentBottomInset(),
+                ),
+                verticalArrangement = Arrangement.spacedBy(Sp.item),
             ) {
                 if (active.isNotEmpty()) {
                     item { SectionTitle("下载中 · ${active.size}") }
@@ -165,6 +160,8 @@ fun DownloadsScreen() {
                 }
             }
         }
+
+        OverlayTopBar(title = "下载管理", showTitle = true)
     }
 
     deleteTarget?.let { rec ->

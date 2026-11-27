@@ -45,7 +45,7 @@ import com.galstruo.app.ui.components.EmptyState
 import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.RowDivider
 import com.galstruo.app.ui.components.TopBarAction
-import com.galstruo.app.ui.components.bottomBarContentInset
+import com.galstruo.app.ui.components.contentBottomInset
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Radius
@@ -88,7 +88,7 @@ fun HistoryScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     top = overlayTopBarHeight() + Sp.base,
-                    bottom = bottomBarContentInset(),
+                    bottom = contentBottomInset(),
                 ),
             ) {
                 items(history, key = { it.gid }) { entry ->

@@ -53,7 +53,7 @@ import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.RowDivider
 import com.galstruo.app.ui.components.SectionGap
 import com.galstruo.app.ui.components.SectionHeader
-import com.galstruo.app.ui.components.bottomBarContentInset
+import com.galstruo.app.ui.components.contentBottomInset
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.discover.DiscoverViewModel
 import com.galstruo.app.ui.theme.AppText
@@ -74,6 +74,7 @@ import com.galstruo.app.ui.theme.Sp
 fun DiscoverScreen(
     onOpenGame: (GameItem) -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenCategory: () -> Unit,
     uiSettings: UiSettings,
     discoverViewModel: DiscoverViewModel = viewModel(),
 ) {
@@ -94,14 +95,19 @@ fun DiscoverScreen(
             state = listState,
             contentPadding = PaddingValues(
                 top = overlayTopBarHeight(),
-                bottom = bottomBarContentInset(),
+                bottom = contentBottomInset(),
             ),
         ) {
             // ---- 本月新作 ----
             item {
                 SectionHeader("本月新作") {
-                    TextButton(onClick = { discoverViewModel.reloadMonth(uiSettings.showNsfw) }) {
-                        Text("刷新", style = AppText.chip)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = onOpenCategory) {
+                            Text("按月浏览", style = AppText.chip)
+                        }
+                        TextButton(onClick = { discoverViewModel.reloadMonth(uiSettings.showNsfw) }) {
+                            Text("刷新", style = AppText.chip)
+                        }
                     }
                 }
             }
