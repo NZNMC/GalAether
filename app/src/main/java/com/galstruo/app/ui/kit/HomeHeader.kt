@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -81,7 +82,11 @@ fun HomeHeader(
     Row(
         modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 16.dp),
+            // 上边距从 6dp 提到 14dp：
+            // 状态栏 inset 由列表的 contentPadding 消费掉之后，
+            // 这里再留 14dp 才能让标题与状态栏之间有一个呼吸的空隙。
+            // 6dp 时视觉上标题像是"贴着时钟"。
+            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -147,10 +152,15 @@ fun KungalAvatar(
         else -> null                   // 未登录
     }
 
+    // 外层**不能** clip：
+    // 状态点 align 到右下角后会**超出** 40dp 的圆边界，如果外层有 clip(CircleShape)，
+    // 超出部分会被裁掉 —— 用户看到的就是"点被套进头像里面"。
+    //
+    // 正确做法：外层只负责尺寸和点击，裁切交给内层的头像图单独做。
+    // 这样头像本身仍是圆的，而状态点可以骑在右下角的弧线上。
     Box(
         modifier
             .size(40.dp)
-            .clip(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -200,13 +210,19 @@ fun KungalAvatar(
         )
 
         // 状态点
+        //
+        // 关键：align(BottomEnd) 会把点完全约束在 40dp 圆内，
+        // 视觉上就是"嵌在头像里的一个洞"。要让它骑在弧线上必须用 offset 主动外推。
+        // 推 3dp 后，11dp 的点约有 1/3 落在圆的边界外 —— 这才是标准的位置。
         if (dotColor != null && alpha > 0.5f) {
             Box(
                 Modifier
                     .align(Alignment.BottomEnd)
+                    .offset(x = 3.dp, y = 3.dp)
                     .size(11.dp)
                     .clip(CircleShape)
                     .background(dotColor)
+                    // 2dp 描边用页面底色，让点与头像之间有一圈"切割"
                     .border(2.dp, MaterialTheme.colorScheme.surfaceContainerLowest, CircleShape),
             )
         }

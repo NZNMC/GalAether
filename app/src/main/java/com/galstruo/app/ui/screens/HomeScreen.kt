@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -87,6 +90,14 @@ fun HomeScreen(
     onOpenKungalLogin: () -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenStats: () -> Unit,
+    /**
+     * 打开某个频道的完整列表。
+     *
+     * 参数是 (channelKey, channelTitle) —— 首页每个频道的「全部」按钮都会调它。
+     * 之前所有频道都复用 onOpenSearch，导致点「全部」跳到搜索页，
+     * 语义完全不对（搜索是"我要找某个东西"，这里是"我想看这个频道的更多"）。
+     */
+    onOpenChannel: (key: String, title: String) -> Unit,
     uiSettings: UiSettings,
     homeViewModel: HomeViewModel = viewModel(),
 ) {
@@ -133,7 +144,13 @@ fun HomeScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = navBarTotalHeight),
+            contentPadding = PaddingValues(
+                // 状态栏高度必须由列表自己让出来。
+                // 删掉固定顶栏后，Scaffold 的 contentWindowInsets 只负责底部导航栏，
+                // 状态栏这一段没人消费 → 标题和头像会顶到刘海/时钟下面。
+                top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+                bottom = navBarTotalHeight,
+            ),
         ) {
             // ============ 第 0 项：大标题 + 头像（会滚走）============
             item(key = "header") {
@@ -206,8 +223,12 @@ fun HomeScreen(
                                 homeViewModel.daily.forEach { game ->
                                     item(key = "d_${game.gameId}") {
                                         GameHeroCard(
-                                            title = game.mainName.orEmpty(),
-                                            coverUrl = game.mainImg,
+                                            title = game.displayName,
+                                            // 必须用 coverUrl 而不是 mainImg：
+                                            // mainImg 是接口原始值，可能是相对路径（如 "abc/def.png"），
+                                            // 直接丢给 Coil 会加载失败 → 卡片是空的、取色也拿不到。
+                                            // coverUrl 这个 getter 会补上 cdn.ymgal.games 域名。
+                                            coverUrl = game.coverUrl,
                                             intro = buildIntro(game),
                                             duration = durationOf(game.gameId, libMap),
                                             tagLabel = tagLabelOf(game),
@@ -227,7 +248,10 @@ fun HomeScreen(
                                 title = channel.title,
                                 badge = channel.badge,
                                 action = "全部",
-                                onAction = onOpenSearch,
+                                // 每个频道的「全部」跳到自己对应的列表页，
+                                // 而不是全部跳搜索 —— 搜索是"我要找某个东西"，
+                                // 而这里是"我想看这个频道的更多"，语义完全不同。
+                                onAction = { onOpenChannel(channel.key, channel.title) },
                             )
                         }
                         item(key = "ch_${channel.key}_list") {

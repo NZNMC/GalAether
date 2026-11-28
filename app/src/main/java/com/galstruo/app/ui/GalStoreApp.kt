@@ -75,6 +75,8 @@ import com.galstruo.app.ui.screens.FavoritesScreen
 import com.galstruo.app.ui.screens.GameDetailScreen
 import com.galstruo.app.ui.screens.HistoryScreen
 import com.galstruo.app.ui.screens.HomeScreen
+import com.galstruo.app.ui.screens.ChannelScreen
+import com.galstruo.app.ui.home.HomeViewModel
 import com.galstruo.app.ui.screens.KungalLoginScreen
 import com.galstruo.app.ui.screens.LibraryScreen
 import com.galstruo.app.ui.screens.ProfileScreen
@@ -198,6 +200,15 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             onOpenKungalLogin = { navController.navigate("kungalLogin") },
                             onOpenLibrary = { navController.navigate("library") },
                             onOpenStats = { navController.navigate("stats") },
+                            // 频道「全部」→ 带 key 和标题进频道页。
+                            // 用 key 而不是把整个列表塞进路由：列表几十条，
+                            // 封面 URL 拼进去会把路由撑爆，而且 Compose Navigation
+                            // 的字符串参数长度有限制。
+                            onOpenChannel = { key, title ->
+                                navController.navigate(
+                                    "channel/" + Uri.encode(key) + "?title=" + Uri.encode(title)
+                                )
+                            },
                             uiSettings = uiSettings,
                         )
                     }
@@ -258,6 +269,31 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             settings = settings,
                             uiSettings = uiSettings,
                             onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(
+                        route = "channel/{key}?title={title}",
+                        arguments = listOf(
+                            navArgument("key") { type = NavType.StringType },
+                            navArgument("title") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                        ),
+                    ) { entry ->
+                        ChannelScreen(
+                            channelKey = entry.arguments?.getString("key").orEmpty(),
+                            channelTitle = entry.arguments?.getString("title")?.let {
+                                Uri.decode(it)
+                            }.orEmpty().ifBlank { "频道" },
+                            onBack = { navController.popBackStack() },
+                            onOpenGame = { navController.navigate(openGameRoute(it)) },
+                            uiSettings = uiSettings,
+                            // 复用同一个 HomeViewModel 实例：
+                            // 数据已经在首页加载好了，进频道页不该再请求一次。
+                            // 传 null 会让它新建一个空 VM → 进去是空的。
+                            homeViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
                         )
                     }
                     composable("search") {

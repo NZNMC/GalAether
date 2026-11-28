@@ -62,7 +62,13 @@ object HomeChannelBuilder {
         if (latest.isEmpty()) return emptyList()
 
         // ---- 1. 转成算法候选 ----
+        val gameByGid = latest.associateBy { it.gameId }
+
         val pool = latest.map { it.toCandidate(library[it.gameId], showNsfw) }
+
+        //
+        // 为什么要这张表：频道的算法候选（ChannelCandidate）是给算法用的扁平对象，
+        // （路由要 orgName、详情页要 releaseDate 等）。
 
         // ---- 2. 逐个频道算 ----
         val out = mutableListOf<HomeChannel>()
@@ -73,7 +79,7 @@ object HomeChannelBuilder {
         addIfNotEmpty(
             out, "foryou", "猜你喜欢", "算法",
             HomeChannels.forYou(pool, history, owned, count = 12),
-            library,
+            library, gameByGid,
         )
 
         // 热门经典
@@ -81,19 +87,19 @@ object HomeChannelBuilder {
         addIfNotEmpty(
             out, "classics", "热门经典", "算法",
             HomeChannels.classics(pool, currentYear = year, count = 12),
-            library,
+            library, gameByGid,
         )
 
         // 时长分档
         addIfNotEmpty(
             out, "short", "一晚就能通关", null,
             HomeChannels.byDuration(pool, HomeChannels.DurationBucket.SHORT, count = 12),
-            library,
+            library, gameByGid,
         )
         addIfNotEmpty(
             out, "long", "值得通宵的长篇", null,
             HomeChannels.byDuration(pool, HomeChannels.DurationBucket.LONG, count = 12),
-            library,
+            library, gameByGid,
         )
 
         // 情绪 / 题材
@@ -101,47 +107,47 @@ object HomeChannelBuilder {
         addIfNotEmpty(
             out, "purelove", "纯爱至上", null,
             HomeChannels.byTag(pool, "PURE_LOVE", excludeWarnings = true, count = 12),
-            library,
+            library, gameByGid,
         )
         // 催泪：这里**不**排除警告 —— 「催泪」本来就该带致郁标注，那是它的价值
         addIfNotEmpty(
             out, "tearjerker", "催泪预警", "有雷点标注",
             HomeChannels.byTag(pool, "NAKI", excludeWarnings = false, count = 12),
-            library,
+            library, gameByGid,
         )
         addIfNotEmpty(
             out, "mystery", "悬疑 · 推理", null,
             HomeChannels.byTag(pool, "MYSTERY", excludeWarnings = false, count = 12),
-            library,
+            library, gameByGid,
         )
         addIfNotEmpty(
             out, "school", "学园日常", null,
             HomeChannels.byTag(pool, "SCHOOL", excludeWarnings = false, count = 12),
-            library,
+            library, gameByGid,
         )
 
         // 尺度 / 语言 / 门槛
         addIfNotEmpty(
             out, "allages", "全年龄 · 安心玩", null,
             HomeChannels.allAges(pool, count = 12),
-            library,
+            library, gameByGid,
         )
         addIfNotEmpty(
             out, "localized", "已汉化 · 开箱即玩", null,
             HomeChannels.localized(pool, count = 12),
-            library,
+            library, gameByGid,
         )
         addIfNotEmpty(
             out, "beginner", "第一次玩从这里开始", null,
             HomeChannels.beginnerFriendly(pool, count = 12),
-            library,
+            library, gameByGid,
         )
 
         // 最近收录
         addIfNotEmpty(
             out, "recent", "最近收录", null,
             HomeChannels.recentlyAdded(pool, System.currentTimeMillis(), count = 12),
-            library,
+            library, gameByGid,
         )
 
         return out
@@ -155,6 +161,7 @@ object HomeChannelBuilder {
         badge: String?,
         result: List<ChannelCandidate>,
         library: Map<Long, LibraryEntry>,
+        gameByGid: Map<Long, GameItem>,
     ) {
         if (result.isEmpty()) return   // 空频道不渲染，绝不凑数
 
@@ -163,7 +170,7 @@ object HomeChannelBuilder {
         if (unique.isEmpty()) return
 
         val slides = unique
-            .map { it.toItemData(library[it.gid]) }
+            .map { it.toItemData(library[it.gid], gameByGid[it.gid]) }
             .chunked(SLIDES_PER_GROUP)
             .take(MAX_GROUPS)
 
@@ -281,7 +288,7 @@ object HomeChannelBuilder {
      * 标签最多给 3 个：时长 + 2 个标签，或 3 个标签。
      * 超过 3 个在 296dp 宽的卡片里会换行，破坏 3 条定高节奏。
      */
-    private fun ChannelCandidate.toItemData(entry: LibraryEntry?): GameItemData {
+    private fun ChannelCandidate.toItemData(entry: LibraryEntry?, payload: GameItem?): GameItemData {
         val pills = mutableListOf<GameItemTag>()
 
         // 时长排最前 —— 它是「要花多久」这个最实用的事实
@@ -326,7 +333,7 @@ object HomeChannelBuilder {
             intro = intro.take(60).replace("\n", " "),
             duration = dur.orEmpty(),
             tags = pills,
-            payload = null,
+            payload = payload,
         )
     }
 }
