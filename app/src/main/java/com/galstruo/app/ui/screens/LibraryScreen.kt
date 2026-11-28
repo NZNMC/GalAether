@@ -38,6 +38,7 @@ import com.galstruo.app.data.library.LibraryStore
 import com.galstruo.app.data.library.PlayStatus
 import com.galstruo.app.data.series.releaseSortKey
 import com.galstruo.app.data.ymgal.GameItem
+import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.components.EmptyState
 import com.galstruo.app.ui.components.FilterBar
 import com.galstruo.app.ui.components.FilterChipSpec
@@ -127,7 +128,7 @@ fun LibraryScreen(
     val topInset = overlayTopBarHeight() + Sp.filterBarHeight
     val bottomInset = contentBottomInset()
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(pageBackground)) {
         when {
             entries.isEmpty() -> EmptyState(
                 icon = Icons.Rounded.Favorite,

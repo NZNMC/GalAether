@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.galstruo.app.ui.components.pageBackground
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -110,7 +111,7 @@ fun ProfileScreen(
 
     LaunchedEffect(Unit) { KungalAuth.refresh() }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(pageBackground)) {
         LazyColumn(
             contentPadding = PaddingValues(
                 top = overlayTopBarHeight(),

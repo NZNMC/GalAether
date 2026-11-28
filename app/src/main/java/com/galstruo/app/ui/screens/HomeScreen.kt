@@ -24,7 +24,6 @@ import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -52,7 +51,14 @@ import com.galstruo.app.data.local.HistoryStore
 import com.galstruo.app.data.popular.PopularGames
 import com.galstruo.app.data.tags.RadarEngine
 import com.galstruo.app.data.ymgal.GameItem
+import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.components.EmptyState
+import com.galstruo.app.ui.components.PlayLoadingIndicator
+import com.galstruo.app.ui.components.GroupGap
+import com.galstruo.app.ui.components.PanelDivider
+import com.galstruo.app.ui.components.pageBackground
+import com.galstruo.app.ui.components.GroupedSection
+import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.components.ErrorState
 import com.galstruo.app.ui.components.GameListRow
 import com.galstruo.app.ui.components.ListSkeleton
@@ -60,6 +66,7 @@ import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.RowDivider
 import com.galstruo.app.ui.components.SectionGap
 import com.galstruo.app.ui.components.SectionHeader
+import com.galstruo.app.ui.components.SectionAction
 import com.galstruo.app.ui.components.TopBarAction
 import com.galstruo.app.ui.components.contentBottomInset
 import com.galstruo.app.ui.components.overlayTopBarHeight
@@ -120,7 +127,7 @@ fun HomeScreen(
     }
     val titleScale = 1f - 0.17f * (collapse / 56f)
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(pageBackground)) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -150,17 +157,17 @@ fun HomeScreen(
             // ---- 继续游玩 ----
             if (uiSettings.showHomeResume && resume.isNotEmpty()) {
                 item {
-                    SectionHeader("继续游玩") {
-                        TextButton(onClick = onOpenLibrary) {
-                            Text("全部", style = AppText.chip)
+                    GroupedSection(
+                        title = "继续游玩",
+                        action = { SectionAction("全部") { onOpenLibrary() } },
+                    ) {
+                        resume.forEachIndexed { i, e ->
+                            if (i > 0) PanelDivider()
+                            ResumeRow(e, onClick = { onOpenGame(e.toGameItem()) })
                         }
                     }
                 }
-                item { Spacer(Modifier.height(Sp.base)) }
-                items(resume, key = { "resume_${it.gid}" }) { e ->
-                    ResumeRow(e, onClick = { onOpenGame(e.toGameItem()) })
-                }
-                item { SectionGap() }
+                item { GroupGap() }
             }
 
             when {
@@ -177,42 +184,84 @@ fun HomeScreen(
                     // ---- 今日推荐 ----
                     if (uiSettings.showHomeDaily) {
                         item {
-                            SectionHeader("今日推荐") {
-                                TextButton(onClick = {
-                                    homeViewModel.rerollDaily(uiSettings.showNsfw)
-                                }) { Text("换一批", style = AppText.chip) }
+                            GroupedSection(
+                                title = "今日推荐",
+                                subtitle = "每天换一批",
+                                action = {
+                                    SectionAction("换一批") {
+                                        homeViewModel.rerollDaily(uiSettings.showNsfw)
+                                    }
+                                },
+                            ) {
+                                when {
+                                    homeViewModel.daily.isEmpty() && homeViewModel.dailyLoading ->
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .height(180.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) { PlayLoadingIndicator() }
+
+                                    homeViewModel.daily.isEmpty() -> Text(
+                                        "今天手气不太好,一部都没选出来,点「换一批」再试",
+                                        style = AppText.meta,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(Sp.item),
+                                    )
+
+                                    else -> LazyRow(
+                                        contentPadding = PaddingValues(Sp.item),
+                                        horizontalArrangement = Arrangement.spacedBy(Sp.item),
+                                    ) {
+                                        items(homeViewModel.daily, key = { it.gameId }) { game ->
+                                            PosterCard(
+                                                game = game,
+                                                entry = libMap[game.gameId],
+                                                onClick = { onOpenGame(game) },
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
+                        item { GroupGap() }
+                    }
+
+                    // ---- 最近浏览 ----
+                    if (uiSettings.showHomeRecent && recent.isNotEmpty()) {
                         item {
-                            when {
-                                homeViewModel.daily.isEmpty() && homeViewModel.dailyLoading -> Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(180.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(20.dp),
-                                        strokeWidth = 2.dp,
-                                    )
-                                }
-
-                                homeViewModel.daily.isEmpty() -> Text(
-                                    "今天手气不太好,一部都没选出来,点「换一批」再试",
-                                    style = AppText.meta,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = Sp.gutter),
-                                )
-
-                                else -> LazyRow(
-                                    contentPadding = PaddingValues(
-                                        start = Sp.gutter,
-                                        end = Sp.gutter,
-                                        top = Sp.base,
-                                    ),
+                            GroupedSection(title = "最近浏览") {
+                                LazyRow(
+                                    contentPadding = PaddingValues(Sp.item),
                                     horizontalArrangement = Arrangement.spacedBy(Sp.item),
                                 ) {
-                                    items(homeViewModel.daily, key = { it.gameId }) { game ->
+                                    items(recent.take(10), key = { "h_${it.gid}" }) { entry ->
+                                        val game = GameItem(
+                                            gid = entry.gid,
+                                            mainName = entry.name,
+                                            mainImg = entry.coverUrl,
+                                        )
+                                        PosterCard(
+                                            game = game,
+                                            entry = libMap[entry.gid],
+                                            onClick = { onOpenGame(game) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        item { GroupGap() }
+                    }
+
+                    // ---- 猜你喜欢 ----
+                    if (uiSettings.showHomeForYou && homeViewModel.forYou.isNotEmpty()) {
+                        item {
+                            GroupedSection(title = "猜你喜欢", subtitle = "基于你的收藏与游玩记录") {
+                                LazyRow(
+                                    contentPadding = PaddingValues(Sp.item),
+                                    horizontalArrangement = Arrangement.spacedBy(Sp.item),
+                                ) {
+                                    items(homeViewModel.forYou, key = { "fy_${it.gameId}" }) { game ->
                                         PosterCard(
                                             game = game,
                                             entry = libMap[game.gameId],
@@ -222,93 +271,46 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        item { SectionGap() }
-                    }
-
-                    // ---- 最近浏览 ----
-                    if (uiSettings.showHomeRecent && recent.isNotEmpty()) {
-                        item { SectionHeader("最近浏览") }
-                        item {
-                            LazyRow(
-                                contentPadding = PaddingValues(
-                                    start = Sp.gutter,
-                                    end = Sp.gutter,
-                                    top = Sp.base,
-                                ),
-                                horizontalArrangement = Arrangement.spacedBy(Sp.item),
-                            ) {
-                                items(recent.take(10), key = { "h_${it.gid}" }) { entry ->
-                                    val game = GameItem(
-                                        gid = entry.gid,
-                                        mainName = entry.name,
-                                        mainImg = entry.coverUrl,
-                                    )
-                                    PosterCard(
-                                        game = game,
-                                        entry = libMap[entry.gid],
-                                        onClick = { onOpenGame(game) },
-                                    )
-                                }
-                            }
-                        }
-                        item { SectionGap() }
-                    }
-
-                    // ---- 猜你喜欢 ----
-                    if (uiSettings.showHomeForYou && homeViewModel.forYou.isNotEmpty()) {
-                        item { SectionHeader("猜你喜欢") }
-                        item {
-                            LazyRow(
-                                contentPadding = PaddingValues(
-                                    start = Sp.gutter,
-                                    end = Sp.gutter,
-                                    top = Sp.base,
-                                ),
-                                horizontalArrangement = Arrangement.spacedBy(Sp.item),
-                            ) {
-                                items(homeViewModel.forYou, key = { "fy_${it.gameId}" }) { game ->
-                                    PosterCard(
-                                        game = game,
-                                        entry = libMap[game.gameId],
-                                        onClick = { onOpenGame(game) },
-                                    )
-                                }
-                            }
-                        }
-                        item { SectionGap() }
+                        item { GroupGap() }
                     }
 
                     // ---- 热门经典 ----
                     if (uiSettings.showHomeHot && hotGames.isNotEmpty()) {
-                        item { SectionHeader("热门经典") }
-                        items(hotGames.take(6), key = { "hot_${it.gid}" }) { pg ->
-                            val game = PopularGames.toGameItem(pg)
-                            GameListRow(
-                                item = game,
-                                onClick = { onOpenGame(game) },
-                                entry = libMap[pg.gid],
-                                showRadar = false,
-                            )
-                            RowDivider()
+                        item {
+                            GroupedSection(title = "热门经典") {
+                                hotGames.take(6).forEachIndexed { i, pg ->
+                                    if (i > 0) PanelDivider(startInset = 62.dp)
+                                    val game = PopularGames.toGameItem(pg)
+                                    GameListRow(
+                                        item = game,
+                                        onClick = { onOpenGame(game) },
+                                        entry = libMap[pg.gid],
+                                        showRadar = false,
+                                    )
+                                }
+                            }
                         }
-                        item { SectionGap() }
+                        item { GroupGap() }
                     }
 
-                    // ---- 最新发行(紧凑行) ----
+                    // ---- 最新发行 ----
                     if (uiSettings.showHomeLatest && latest.isNotEmpty()) {
-                        item { SectionHeader("最新发行") }
-                        items(latest, key = { it.gameId }) { game ->
-                            val radar = RadarEngine.fromItem(game)
-                            GameListRow(
-                                item = game,
-                                onClick = { onOpenGame(game) },
-                                entry = libMap[game.gameId],
-                                radar = radar.effective.toList(),
-                                showRadar = uiSettings.showRadarInList,
-                                showLibraryMeta = uiSettings.showLibraryMeta,
-                                showWarning = radar.hasWarning,
-                            )
-                            RowDivider()
+                        item {
+                            GroupedSection(title = "最新发行", subtitle = "按发售日倒序") {
+                                latest.forEachIndexed { i, game ->
+                                    if (i > 0) PanelDivider(startInset = 62.dp)
+                                    val radar = RadarEngine.fromItem(game)
+                                    GameListRow(
+                                        item = game,
+                                        onClick = { onOpenGame(game) },
+                                        entry = libMap[game.gameId],
+                                        radar = radar.effective.toList(),
+                                        showRadar = uiSettings.showRadarInList,
+                                        showLibraryMeta = uiSettings.showLibraryMeta,
+                                        showWarning = radar.hasWarning,
+                                    )
+                                }
+                            }
                         }
                     }
 

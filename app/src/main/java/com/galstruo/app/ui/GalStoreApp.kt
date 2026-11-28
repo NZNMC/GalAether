@@ -59,6 +59,8 @@ import com.galstruo.app.data.UiSettings
 import com.galstruo.app.data.ymgal.GameItem
 import com.galstruo.app.ui.components.BounceIcon
 import com.galstruo.app.ui.components.DownloadIcon
+import com.galstruo.app.ui.components.floatingColor
+import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.components.LocalMotionEnabled
 import com.galstruo.app.ui.components.LocalShowJapaneseNames
 import com.galstruo.app.ui.components.LocalShowNsfw
@@ -145,6 +147,11 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
         }
         Box(Modifier.fillMaxSize()) {
             Scaffold(
+                // 页面底色用最"远"的那一层(surfaceContainerLowest),
+                // 这样内容面板(surfaceContainerLow)、可交互元素(surfaceContainerHigh)
+                // 和悬浮底栏(surfaceContainerHighest)才有一层层浮起来的关系。
+                // 之前全部铺同一个 surface,视觉上就是一张平纸 —— 即"过于扁平"。
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                 // 关键:只让 Scaffold 负责**底部**系统栏 inset。
                 // 顶部状态栏由各页面自己的顶栏消费(OverlayTopBar 会读 statusBars)。
                 // 旧代码用默认 contentWindowInsets(= systemBars)又把 innerPadding 整块
@@ -293,16 +300,27 @@ private fun FloatingBottomBar(
     currentRoute: String?,
     onNavigate: (String) -> Unit,
 ) {
-    Box(Modifier.navigationBarsPadding()) {
-        Surface(
-            shape = RoundedCornerShape(percent = 50),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            tonalElevation = 0.dp,
-            shadowElevation = 6.dp,
-            modifier = Modifier
+    // 底栏必须坐在**不透明**的页面底色上,否则列表内容会从胶囊两侧的
+    // 透明区域"透出来",滚动时看起来就是"白条带着内容一起动"。
+    // navigationBarsPadding 让导航栏区域也被底色填满(而不是露出 Activity 的 window 背景)。
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(pageBackground)
+            .navigationBarsPadding(),
+    ) {
+        androidx.compose.foundation.layout.Box(
+            Modifier
                 .fillMaxWidth()
                 .padding(start = Sp.wide, end = Sp.wide, top = Sp.snug, bottom = Sp.item),
         ) {
+            Surface(
+                shape = RoundedCornerShape(percent = 50),
+                color = floatingColor,
+                tonalElevation = 0.dp,
+                shadowElevation = 6.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -354,6 +372,7 @@ private fun FloatingBottomBar(
                         )
                     }
                 }
+            }
             }
         }
     }

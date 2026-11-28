@@ -29,7 +29,6 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -65,7 +64,10 @@ import com.galstruo.app.data.shinnku.VersionType
 import com.galstruo.app.ui.components.Badge
 import com.galstruo.app.ui.components.BadgeTone
 import com.galstruo.app.ui.components.FilterChip
+import com.galstruo.app.ui.components.PlayLoadingIndicator
 import com.galstruo.app.ui.components.SectionHeader
+import com.galstruo.app.ui.components.FilledActionChip
+import com.galstruo.app.ui.components.PlayLoadingIndicator
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Radius
 import com.galstruo.app.ui.theme.Sp
@@ -95,20 +97,29 @@ fun ResourceSection(
 
     Column(Modifier.fillMaxWidth()) {
         SectionHeader("资源") {
-            Button(
-                onClick = { vm.searchResources() },
-                shape = Radius.chipShape,
-            ) {
-                Text(
-                    if (vm.resourcesSearched || vm.kungalSearched || vm.sgSearched) {
-                        "重新搜索"
-                    } else {
-                        "查找资源"
-                    },
-                    style = AppText.button,
+            // 不用 M3 Button:它的默认最小高度 40dp + 内部 padding 会把
+            // 标题行撑得比相邻区块高,视觉节奏乱。这里用 chip 尺寸的紧凑按钮,
+            // 与页面里其他「操作」保持同一套形状语言。
+            val searched = vm.resourcesSearched || vm.kungalSearched || vm.sgSearched
+            if (vm.resourcesLoading || vm.kungalLoading || vm.sgLoading) {
+                // 搜索中:显示进度而不是可点按钮,避免重复触发
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Sp.base),
+                ) {
+                    PlayLoadingIndicator(dotSize = 5.dp, gap = 4.dp)
+                    Text(
+                        "搜索中",
+                        style = AppText.chip,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                FilledActionChip(
+                    text = if (searched) "重新搜索" else "查找资源",
+                    onClick = { vm.searchResources() },
                 )
-            }
-        }
+            }        }
         Spacer(Modifier.height(Sp.base))
 
         // ---- 来源 tab ----
@@ -768,7 +779,7 @@ private fun RowInProgress(label: String) {
             .padding(horizontal = Sp.gutter, vertical = Sp.base),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+        PlayLoadingIndicator(dotSize = 5.dp, gap = 4.dp)
         Spacer(Modifier.width(Sp.base))
         Text(label, style = AppText.meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

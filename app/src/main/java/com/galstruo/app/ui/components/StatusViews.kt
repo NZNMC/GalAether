@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -230,14 +232,25 @@ fun InlineLoading(modifier: Modifier = Modifier) {
             .height(Sp.chunk),
         contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.material3.CircularProgressIndicator(
-            modifier = Modifier.size(20.dp),
-            strokeWidth = 2.dp,
-        )
+        // 用 Play 风格三点动画,而不是 Material 转圈 —— 全 App 的加载语言必须统一
+        PlayLoadingIndicator(dotSize = 7.dp)
     }
 }
 
-/** 分区标题:高 20dp,titleSmall 14/20 Medium */
+/**
+ * 分区标题。
+ *
+ * ## 为什么不能写死高度
+ * 之前这里是 `.height(20.dp)`(标题文字的行高),但调用方经常在右侧塞一个
+ * `TextButton` / `Button` —— M3 按钮的最小高度是 40dp,放进 20dp 的容器里会被
+ * **纵向裁掉一半**,文字看起来被压扁、点按区域也不足。
+ *
+ * 现在改为 `heightIn(min = …)`:没有操作时紧凑(32dp),有操作时至少留 40dp
+ * 让按钮完整显示。这样标题与按钮共用一条中线,视觉上仍是同一行。
+ *
+ * 教训:**给容器写死高度时,必须确认里面最矮的兄弟元素也能放下**。
+ * 文字行高 ≠ 容器高度,一旦放了可点组件就会破。
+ */
 @Composable
 fun SectionHeader(
     title: String,
@@ -247,7 +260,8 @@ fun SectionHeader(
     Row(
         modifier
             .fillMaxWidth()
-            .height(20.dp)
+            // 有操作时留出 40dp(按钮最小高度),否则 32dp 足够
+            .heightIn(min = if (action != null) 40.dp else 32.dp)
             .padding(horizontal = Sp.gutter),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -260,6 +274,91 @@ fun SectionHeader(
             overflow = TextOverflow.Ellipsis,
         )
         action?.invoke()
+    }
+}
+
+/**
+ * 分区标题右侧的紧凑文字操作(如「全部」「换一批」「按月浏览」)。
+ *
+ * 不用裸 `TextButton`:它的默认内边距(左右 12dp、上下 8dp)在标题行里显得笨重,
+ * 多个并排时会挤掉标题。这里做成与 chip 同高(30dp)的轻量按钮,
+ * 文字用 primary 色,点按区域仍有 40dp 高(靠 `heightIn` + 无最小宽限制)。
+ *
+ * **`onClick` 必须是最后一个参数**:调用方普遍写成 `SectionAction("全部") { … }`,
+ * Kotlin 把尾随 lambda 绑给最后一个形参。若 `onClick` 后面还有 `modifier` 或
+ * `enabled`,lambda 会被绑到 `enabled` 上,报
+ * `actual type is Function0<Unit>, but Boolean was expected`。
+ */
+@Composable
+fun SectionAction(
+    text: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier
+            .heightIn(min = Sp.chipHeight)
+            .clip(Radius.chipShape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = Sp.base),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = AppText.chip,
+            color = if (enabled) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+            },
+            maxLines = 1,
+            // 关键:不允许文字被父容器压缩换行/截断
+            softWrap = false,
+            overflow = TextOverflow.Visible,
+        )
+    }
+}
+
+/**
+ * 主色调的紧凑动作按钮(如详情页「查找资源」)。
+ *
+ * 与 [SectionAction] 的区别:这个是**页面级主动作**,需要实心主色才能被一眼看到;
+ * [SectionAction] 是区块内的次要动作,用文字色即可。
+ *
+ * 高度与 chip 一致(30dp),圆角 8,水平内边距 12 —— 与其他可点物的形状语言统一,
+ * 不会因为用了 M3 `Button` 而突然变高变圆。
+ */
+@Composable
+fun FilledActionChip(
+    text: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier
+            .heightIn(min = Sp.chipHeight)
+            .clip(Radius.chipShape)
+            .background(
+                if (enabled) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = Sp.item),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = AppText.chip,
+            color = if (enabled) {
+                MaterialTheme.colorScheme.onPrimary
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+            },
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 

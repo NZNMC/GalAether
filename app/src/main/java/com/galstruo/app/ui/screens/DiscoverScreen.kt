@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,13 +45,18 @@ import com.galstruo.app.data.popular.PopularGames
 import com.galstruo.app.data.tags.ContentTag
 import com.galstruo.app.data.tags.RadarEngine
 import com.galstruo.app.data.ymgal.GameItem
+import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.components.EmptyState
 import com.galstruo.app.ui.components.FilterChip
+import com.galstruo.app.ui.components.PlayLoadingIndicator
 import com.galstruo.app.ui.components.GameListRow
 import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.RowDivider
 import com.galstruo.app.ui.components.SectionGap
 import com.galstruo.app.ui.components.SectionHeader
+import androidx.compose.material.icons.rounded.Refresh
+import com.galstruo.app.ui.components.CompactIconButton
+import com.galstruo.app.ui.components.SectionAction
 import com.galstruo.app.ui.components.contentBottomInset
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.discover.DiscoverViewModel
@@ -90,7 +94,7 @@ fun DiscoverScreen(
 
     LaunchedEffect(Unit) { discoverViewModel.load(uiSettings.showNsfw) }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(pageBackground)) {
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(
@@ -100,14 +104,20 @@ fun DiscoverScreen(
         ) {
             // ---- 本月新作 ----
             item {
+                // 两个文字按钮并排在窄屏上必然互相挤(中文四字 × 2 + 间距 > 剩余宽度),
+                // 所以「按月浏览」用文字(它是导航动作,需要可读性),
+                // 「刷新」用图标(它是重复动作,位置固定,图标足够识别)。
                 SectionHeader("本月新作") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = onOpenCategory) {
-                            Text("按月浏览", style = AppText.chip)
-                        }
-                        TextButton(onClick = { discoverViewModel.reloadMonth(uiSettings.showNsfw) }) {
-                            Text("刷新", style = AppText.chip)
-                        }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Sp.tight),
+                    ) {
+                        SectionAction("按月浏览", onClick = onOpenCategory)
+                        CompactIconButton(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = "刷新",
+                            onClick = { discoverViewModel.reloadMonth(uiSettings.showNsfw) },
+                        )
                     }
                 }
             }
@@ -155,9 +165,7 @@ fun DiscoverScreen(
             // ---- 今天玩什么 ----
             item {
                 SectionHeader("今天玩什么") {
-                    TextButton(onClick = { discoverViewModel.draw(uiSettings.showNsfw) }) {
-                        Text("换一批", style = AppText.chip)
-                    }
+                    SectionAction("换一批") { discoverViewModel.draw(uiSettings.showNsfw) }
                 }
             }
             item {
@@ -197,10 +205,7 @@ fun DiscoverScreen(
                             .height(140.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                        )
+                        PlayLoadingIndicator()
                     }
 
                     discoverViewModel.drawn.isEmpty() -> Text(
@@ -230,15 +235,7 @@ fun DiscoverScreen(
             // ---- 热门经典 ----
             item {
                 SectionHeader("热门经典") {
-                    TextButton(onClick = onOpenSearch) {
-                        Icon(
-                            Icons.Rounded.Search,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Spacer(Modifier.width(Sp.tight))
-                        Text("搜索", style = AppText.chip)
-                    }
+                    SectionAction("搜索") { onOpenSearch() }
                 }
             }
             item {

@@ -3,6 +3,7 @@ package com.galstruo.app.ui.screens
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import com.galstruo.app.ui.components.pageBackground
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -61,7 +62,7 @@ fun StatsScreen(onBack: () -> Unit) {
     val entries by LibraryStore.entries.collectAsStateWithLifecycle()
     val stats = androidx.compose.runtime.remember(entries) { StatsEngine.compute(entries) }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(pageBackground)) {
         LazyColumn(
             contentPadding = PaddingValues(
                 top = overlayTopBarHeight() + Sp.base,

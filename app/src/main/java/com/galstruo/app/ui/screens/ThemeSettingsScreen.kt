@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import com.galstruo.app.ui.components.pageBackground
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,7 +30,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -87,8 +87,20 @@ import com.galstruo.app.data.sync.GitHubSync
 import com.galstruo.app.data.sync.SyncManager
 import com.galstruo.app.data.sync.WebDavSync
 import com.galstruo.app.data.update.UpdateChecker
+import com.galstruo.app.ui.components.GroupedSection
+import com.galstruo.app.ui.components.AppSectionPanel
+import com.galstruo.app.ui.components.GroupGap
+import com.galstruo.app.ui.components.PlayLoadingIndicator
 import com.galstruo.app.ui.components.OverlayTopBar
+import com.galstruo.app.ui.components.GroupedSection
+import com.galstruo.app.ui.components.AppSectionPanel
+import com.galstruo.app.ui.components.GroupGap
+import com.galstruo.app.ui.components.PlayLoadingIndicator
 import com.galstruo.app.ui.components.OverlayTopBarWithBackNav
+import com.galstruo.app.ui.components.GroupedSection
+import com.galstruo.app.ui.components.AppSectionPanel
+import com.galstruo.app.ui.components.GroupGap
+import com.galstruo.app.ui.components.PlayLoadingIndicator
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.theme.Sp
 import com.galstruo.app.ui.components.ColorWheel
@@ -277,7 +289,7 @@ fun ThemeSettingsScreen(
         }
         else -> "登录 GitHub 或配置 WebDAV 后自动同步"
     }
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(pageBackground)) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -286,821 +298,785 @@ fun ThemeSettingsScreen(
                 .padding(horizontal = Sp.gutter),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                "主色调",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.align(Alignment.Start),
-            )
-            Spacer(Modifier.height(12.dp))
-            ColorWheel(
-                hue = hue,
-                onHueChange = {
-                    hue = it
-                    scope.launch { settings.setSeedHue(it.toInt()) }
-                },
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "拖动色轮选择主色,选好后自动关闭跟随壁纸",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(14.dp))
-            // 预设配色:一键套用调好的颜色(点击即生效,自动关闭跟随壁纸)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-            ) {
-                // 预设色相改为 HCT 色相(配色表按 HCT 生成),数值由官方库换算而来,
-                // 保证点"谷歌蓝"得到的确实是蓝,而不是偏青
-                listOf(
-                    "谷歌蓝" to 258,
-                    "樱粉" to 5,
-                    "薄荷绿" to 168,
-                    "青紫" to 310,
-                    "珊瑚橙" to 43,
-                    "柠檬黄" to 105,
-                ).forEach { (name, presetHue) ->
-                    val selected = !uiSettings.dynamicColor && uiSettings.seedHue == presetHue
-                    // 预设圆点颜色直接从调色板取(与点下去后应用的实际配色一致),
-                    // 而不是用 HSV 公式画,避免圆点和实际效果有色差
-                    val presetColor = m3RoleColor(
-                        presetHue.toFloat(),
-                        "primary",
-                        isSystemInDarkTheme(),
-                    )
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .pressScale()
-                            .clickable {
-                                hue = presetHue.toFloat()
-                                scope.launch { settings.setSeedHue(presetHue) }
-                            },
-                    ) {
-                        Box(
-                            Modifier
-                                .size(34.dp)
-                                .background(presetColor, CircleShape)
-                                .border(
-                                    width = if (selected) 3.dp else 0.dp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    shape = CircleShape,
-                                ),
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            name,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("跟随壁纸自动取色", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "安卓 12+ 生效,主题色随壁纸变化",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+            GroupedSection(title = "主色调") {
+                // 色轮在面板里居中:面板的 Column 默认左对齐,而色轮是圆形控件,
+                // 左对齐会显得歪。这里显式给一个整宽居中的容器。
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    ColorWheel(
+                        hue = hue,
+                        onHueChange = {
+                            hue = it
+                            scope.launch { settings.setSeedHue(it.toInt()) }
+                        },
                     )
                 }
-                Switch(
-                    checked = uiSettings.dynamicColor,
-                    onCheckedChange = { scope.launch { settings.setDynamicColor(it) } },
-                )
-            }
-            Spacer(Modifier.height(20.dp))
-            Text(
-                "深色模式",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.align(Alignment.Start),
-            )
-            Spacer(Modifier.height(12.dp))
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                ThemeMode.entries.forEachIndexed { index, mode ->
-                    SegmentedButton(
-                        selected = uiSettings.themeMode == mode,
-                        onClick = { scope.launch { settings.setThemeMode(mode) } },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = ThemeMode.entries.size,
-                        ),
-                    ) {
-                        Text(
-                            when (mode) {
-                                ThemeMode.SYSTEM -> "跟随系统"
-                                ThemeMode.LIGHT -> "浅色"
-                                ThemeMode.DARK -> "深色"
-                            }
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-            Text(
-                "外观",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.align(Alignment.Start),
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("界面动画", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "关闭后页面切换、按压缩放等动画全部停止,更省电",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = uiSettings.animationsEnabled,
-                    onCheckedChange = { scope.launch { settings.setAnimationsEnabled(it) } },
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("显示日文原名", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "开启后列表与详情的主标题显示日文原名,中文名作为小字",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = uiSettings.showJapaneseNames,
-                    onCheckedChange = { scope.launch { settings.setShowJapaneseNames(it) } },
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "字体大小",
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.align(Alignment.Start),
-            )
-            Spacer(Modifier.height(8.dp))
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                FontSize.entries.forEachIndexed { index, size ->
-                    SegmentedButton(
-                        selected = uiSettings.fontSize == size,
-                        onClick = { scope.launch { settings.setFontSize(size) } },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = FontSize.entries.size,
-                        ),
-                    ) {
-                        Text(
-                            when (size) {
-                                FontSize.SMALL -> "小"
-                                FontSize.NORMAL -> "标准"
-                                FontSize.LARGE -> "大"
-                            }
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "列表样式",
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.align(Alignment.Start),
-            )
-            Spacer(Modifier.height(8.dp))
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                ListStyle.entries.forEachIndexed { index, style ->
-                    SegmentedButton(
-                        selected = uiSettings.listStyle == style,
-                        onClick = { scope.launch { settings.setListStyle(style) } },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = ListStyle.entries.size,
-                        ),
-                    ) {
-                        Text(
-                            when (style) {
-                                ListStyle.ROW -> "紧凑行"
-                                ListStyle.GRID -> "海报网格"
-                            }
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-            Text(
-                "内容与剧透",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.align(Alignment.Start),
-            )
-            Spacer(Modifier.height(12.dp))
-            // 剧透闸门:三档。这是本应用最核心的"防剧透"开关,
-            // 作用在详情页简介与攻略条目上,不是简单隐藏,而是按级别截断
-            Text(
-                "剧透闸门",
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.align(Alignment.Start),
-            )
-            Text(
-                SpoilerGate.entries.firstOrNull { it == uiSettings.spoilerGate }?.description.orEmpty(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.Start),
-            )
-            Spacer(Modifier.height(8.dp))
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                SpoilerGate.entries.forEachIndexed { index, gate ->
-                    SegmentedButton(
-                        selected = uiSettings.spoilerGate == gate,
-                        onClick = { scope.launch { settings.setSpoilerGate(gate) } },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = SpoilerGate.entries.size,
-                        ),
-                    ) { Text(gate.label) }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("列表显示题材标签", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "在列表行里显示内容雷达识别出的标签(只显示前 2 个)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = uiSettings.showRadarInList,
-                    onCheckedChange = { scope.launch { settings.setShowRadarInList(it) } },
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("列表显示我的进度", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "显示已记录时长与我的评分;关闭后行内更紧凑",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = uiSettings.showLibraryMeta,
-                    onCheckedChange = { scope.launch { settings.setShowLibraryMeta(it) } },
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("显示限制级内容", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "关闭后,列表与搜索里会隐藏 18+ 作品",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = uiSettings.showNsfw,
-                    onCheckedChange = { scope.launch { settings.setShowNsfw(it) } },
-                )
-            }
-
-            // 否决标签:勾上的标签会把对应游戏从「发现」与推荐里永久排除。
-            // 这是纯爱党/雷点敏感用户最需要的硬过滤 —— 只要设一次,以后都不会再遇到
-            Spacer(Modifier.height(20.dp))
-            Text(
-                "一票否决标签",
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.align(Alignment.Start),
-            )
-            Text(
-                "勾选的标签会把带该标签的作品从「发现」「今日推荐」「猜你喜欢」中永久排除。" +
-                    "标签由简介关键词推断,可能误判 —— 详情页里可以逐个纠正。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.Start),
-            )
-            Spacer(Modifier.height(8.dp))
-            val vetoed by com.galstruo.app.data.library.VetoStore.tags.collectAsStateWithLifecycle()
-            androidx.compose.foundation.layout.FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                com.galstruo.app.data.tags.ContentTag.entries
-                    .filter { it.group == com.galstruo.app.data.tags.TagGroup.WARNING }
-                    .forEach { tag ->
-                        val on = vetoed.contains(tag.label)
-                        FilterChip(
-                            label = tag.label,
-                            selected = on,
-                            onClick = { com.galstruo.app.data.library.VetoStore.toggle(tag.label) },
-                        )
-                    }
-            }
-            Spacer(Modifier.height(20.dp))
-            Text(
-                "网络代理",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.align(Alignment.Start),
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("使用 HTTP 代理", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "搜索、详情、下载全部走代理,修改立即生效",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = proxyOn,
-                    onCheckedChange = {
-                        proxyOn = it
-                        applyProxy()
-                    },
-                )
-            }
-            if (proxyOn) {
                 Spacer(Modifier.height(8.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedTextField(
-                        value = proxyHost,
-                        onValueChange = {
-                            proxyHost = it
-                            applyProxy()
-                        },
-                        label = { Text("地址") },
-                        placeholder = { Text("127.0.0.1") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    OutlinedTextField(
-                        value = proxyPort,
-                        onValueChange = {
-                            proxyPort = it.filter { c -> c.isDigit() }.take(5)
-                            applyProxy()
-                        },
-                        label = { Text("端口") },
-                        placeholder = { Text("7890") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.width(110.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-            Text(
-                "内容",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.align(Alignment.Start),
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("显示限制级(NSFW)内容", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "关闭时,首页「最新发行」和「分类浏览」不显示限制级作品;搜索不受影响",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = uiSettings.showNsfw,
-                    onCheckedChange = { want ->
-                        // 开启限制级内容前需确认成年
-                        if (want) showNsfwConfirm = true
-                        else scope.launch { settings.setShowNsfw(false) }
-                    },
+                Text(
+                    "拖动色轮选择主色,选好后自动关闭跟随壁纸",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "首页显示区块",
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.align(Alignment.Start),
-            )
-            Spacer(Modifier.height(4.dp))
-            HomeSectionSwitch("今日推荐", uiSettings.showHomeDaily) {
-                scope.launch { settings.setShowHomeDaily(it) }
-            }
-            HomeSectionSwitch("热门经典", uiSettings.showHomeHot) {
-                scope.launch { settings.setShowHomeHot(it) }
-            }
-            HomeSectionSwitch("猜你喜欢", uiSettings.showHomeForYou) {
-                scope.launch { settings.setShowHomeForYou(it) }
-            }
-            HomeSectionSwitch("最新发行", uiSettings.showHomeLatest) {
-                scope.launch { settings.setShowHomeLatest(it) }
-            }
-            HomeSectionSwitch("最近浏览", uiSettings.showHomeRecent) {
-                scope.launch { settings.setShowHomeRecent(it) }
-            }
-            Spacer(Modifier.height(20.dp))
-            Text(
-                "Galgame 模拟器",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.align(Alignment.Start),
-            )
-            Spacer(Modifier.height(12.dp))
-            EmulatorRepository.list.forEach { emulator ->
-                val busy = emulatorBusy == emulator.name
+                Spacer(Modifier.height(14.dp))
+                // 预设配色:一键套用调好的颜色(点击即生效,自动关闭跟随壁纸)
                 Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                emulator.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                            if (installedEmulators[emulator.name] == true) {
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    "已安装",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                        Text(
-                            "${emulator.desc}\n${emulator.version} · ${emulator.source}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // 预设色相改为 HCT 色相(配色表按 HCT 生成),数值由官方库换算而来,
+                    // 保证点"谷歌蓝"得到的确实是蓝,而不是偏青
+                    listOf(
+                        "谷歌蓝" to 258,
+                        "樱粉" to 5,
+                        "薄荷绿" to 168,
+                        "青紫" to 310,
+                        "珊瑚橙" to 43,
+                        "柠檬黄" to 105,
+                    ).forEach { (name, presetHue) ->
+                        val selected = !uiSettings.dynamicColor && uiSettings.seedHue == presetHue
+                        // 预设圆点颜色直接从调色板取(与点下去后应用的实际配色一致),
+                        // 而不是用 HSV 公式画,避免圆点和实际效果有色差
+                        val presetColor = m3RoleColor(
+                            presetHue.toFloat(),
+                            "primary",
+                            isSystemInDarkTheme(),
                         )
-                        if (busy) {
-                            LinearProgressIndicator(
-                                progress = { emulatorProgress / 100f },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp),
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .pressScale()
+                                .clickable {
+                                    hue = presetHue.toFloat()
+                                    scope.launch { settings.setSeedHue(presetHue) }
+                                },
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(34.dp)
+                                    .background(presetColor, CircleShape)
+                                    .border(
+                                        width = if (selected) 3.dp else 0.dp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        shape = CircleShape,
+                                    ),
                             )
+                            Spacer(Modifier.height(4.dp))
                             Text(
-                                "正在下载 $emulatorProgress%",
+                                name,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
-                    Spacer(Modifier.width(8.dp))
-                    if (busy) {
-                        TextButton(onClick = {}, enabled = false) { Text("下载中") }
-                    } else if (emulator.apkUrl != null) {
-                        TextButton(onClick = { installEmulator(emulator) }) { Text("下载安装") }
-                    } else {
-                        // 没有直链的模拟器:打开第三方下载页(浏览器)
-                        TextButton(onClick = {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(emulator.pageUrl)),
-                            )
-                        }) { Text("打开下载页") }
-                    }
                 }
-                Spacer(Modifier.height(12.dp))
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "数据与存储",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.align(Alignment.Start),
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("已收藏游戏", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "${favorites.size} 部",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("完成下载", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "$doneCount 个",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("图片缓存", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        cacheSizeText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                TextButton(onClick = ::clearCache) { Text("清除") }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("下载目录", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        dirLabel.takeIf { it.isNotBlank() }?.let { "当前:$it" }
-                            ?: "未选择(默认系统下载文件夹)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (dirLabel.isNotBlank()) {
-                    TextButton(
-                        onClick = {
-                            DownloadDir.update(null)
-                            dirLabel = ""
-                            scope.launch { settings.setDownloadUri("") }
-                        },
-                    ) { Text("恢复默认") }
-                }
-                TextButton(onClick = { dirLauncher.launch(null) }) { Text("选择文件夹") }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("检查更新", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "当前 ${BuildConfig.VERSION_NAME} · 从 GitHub Releases 更新",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                TextButton(onClick = ::checkUpdate, enabled = !checkingUpdate) {
-                    Text(if (checkingUpdate) "检查中…" else "检查更新")
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-            Text(
-                "云同步",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.align(Alignment.Start),
-            )
-            Spacer(Modifier.height(12.dp))
-            // GitHub:设备码登录,数据存私有 Gist
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("GitHub 同步", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        if (uiSettings.githubUser.isNotBlank()) {
-                            "已登录:${uiSettings.githubUser} · 备份在私有 Gist"
-                        } else {
-                            "登录 GitHub,数据自动备份到私有 Gist"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (uiSettings.githubUser.isNotBlank()) {
-                    TextButton(onClick = { showGitLogout = true }) { Text("退出登录") }
-                } else {
-                    TextButton(onClick = { showGitLogin = true }) { Text("登录") }
-                }
-            }
-            if (uiSettings.githubUser.isNotBlank()) {
+                Spacer(Modifier.height(20.dp))
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("自动同步 GitHub", style = MaterialTheme.typography.bodyLarge)
+                        Text("跟随壁纸自动取色", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "数据变化后自动上传到云端",
+                            "安卓 12+ 生效,主题色随壁纸变化",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Switch(
-                        checked = uiSettings.githubSyncEnabled,
-                        onCheckedChange = { scope.launch { settings.setGithubSyncEnabled(it) } },
+                        checked = uiSettings.dynamicColor,
+                        onCheckedChange = { scope.launch { settings.setDynamicColor(it) } },
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            // WebDAV:通用网盘协议(坚果云等),备份存到自己的网盘
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("WebDAV 同步", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "通用网盘协议(坚果云等),备份存到自己的网盘",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = uiSettings.webdavEnabled,
-                    onCheckedChange = {
-                        scope.launch {
-                            settings.setWebdav(it, webdavUrl.trim(), webdavUser.trim(), webdavPassword)
+            GroupGap()
+            GroupedSection(title = "深色模式") {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    ThemeMode.entries.forEachIndexed { index, mode ->
+                        SegmentedButton(
+                            selected = uiSettings.themeMode == mode,
+                            onClick = { scope.launch { settings.setThemeMode(mode) } },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = ThemeMode.entries.size,
+                            ),
+                        ) {
+                            Text(
+                                when (mode) {
+                                    ThemeMode.SYSTEM -> "跟随系统"
+                                    ThemeMode.LIGHT -> "浅色"
+                                    ThemeMode.DARK -> "深色"
+                                }
+                            )
                         }
-                    },
-                )
+                    }
+                }
             }
-            if (uiSettings.webdavEnabled) {
-                OutlinedTextField(
-                    value = webdavUrl,
-                    onValueChange = { webdavUrl = it; saveWebdavFields() },
-                    label = { Text("服务器地址") },
-                    placeholder = { Text("https://dav.jianguoyun.com/dav/") },
-                    supportingText = { Text("坚果云填这个地址;其他网盘填它的 WebDAV 入口") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = webdavUser,
-                    onValueChange = { webdavUser = it; saveWebdavFields() },
-                    label = { Text("账号") },
-                    placeholder = { Text("坚果云注册邮箱") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = webdavPassword,
-                    onValueChange = { webdavPassword = it; saveWebdavFields() },
-                    label = { Text("密码") },
-                    placeholder = { Text("坚果云「应用密码」,不是登录密码") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            GroupGap()
+            GroupedSection(title = "外观") {
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(
-                        onClick = {
-                            if (webdavTesting) return@TextButton
-                            webdavTesting = true
-                            scope.launch {
-                                saveWebdavFields()
-                                val result = WebDavSync.test(
-                                    webdavUrl.trim(), webdavUser.trim(), webdavPassword,
+                    Column(Modifier.weight(1f)) {
+                        Text("界面动画", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "关闭后页面切换、按压缩放等动画全部停止,更省电",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = uiSettings.animationsEnabled,
+                        onCheckedChange = { scope.launch { settings.setAnimationsEnabled(it) } },
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("显示日文原名", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "开启后列表与详情的主标题显示日文原名,中文名作为小字",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = uiSettings.showJapaneseNames,
+                        onCheckedChange = { scope.launch { settings.setShowJapaneseNames(it) } },
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "字体大小",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.align(Alignment.Start),
+                )
+                Spacer(Modifier.height(8.dp))
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    FontSize.entries.forEachIndexed { index, size ->
+                        SegmentedButton(
+                            selected = uiSettings.fontSize == size,
+                            onClick = { scope.launch { settings.setFontSize(size) } },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = FontSize.entries.size,
+                            ),
+                        ) {
+                            Text(
+                                when (size) {
+                                    FontSize.SMALL -> "小"
+                                    FontSize.NORMAL -> "标准"
+                                    FontSize.LARGE -> "大"
+                                }
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "列表样式",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.align(Alignment.Start),
+                )
+                Spacer(Modifier.height(8.dp))
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    ListStyle.entries.forEachIndexed { index, style ->
+                        SegmentedButton(
+                            selected = uiSettings.listStyle == style,
+                            onClick = { scope.launch { settings.setListStyle(style) } },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = ListStyle.entries.size,
+                            ),
+                        ) {
+                            Text(
+                                when (style) {
+                                    ListStyle.ROW -> "紧凑行"
+                                    ListStyle.GRID -> "海报网格"
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            GroupGap()
+            GroupedSection(title = "内容与剧透") {
+                // 剧透闸门:三档。这是本应用最核心的"防剧透"开关,
+                // 作用在详情页简介与攻略条目上,不是简单隐藏,而是按级别截断
+                Text(
+                    "剧透闸门",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.align(Alignment.Start),
+                )
+                Text(
+                    SpoilerGate.entries.firstOrNull { it == uiSettings.spoilerGate }?.description.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.Start),
+                )
+                Spacer(Modifier.height(8.dp))
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    SpoilerGate.entries.forEachIndexed { index, gate ->
+                        SegmentedButton(
+                            selected = uiSettings.spoilerGate == gate,
+                            onClick = { scope.launch { settings.setSpoilerGate(gate) } },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = SpoilerGate.entries.size,
+                            ),
+                        ) { Text(gate.label) }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("列表显示题材标签", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "在列表行里显示内容雷达识别出的标签(只显示前 2 个)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = uiSettings.showRadarInList,
+                        onCheckedChange = { scope.launch { settings.setShowRadarInList(it) } },
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("列表显示我的进度", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "显示已记录时长与我的评分;关闭后行内更紧凑",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = uiSettings.showLibraryMeta,
+                        onCheckedChange = { scope.launch { settings.setShowLibraryMeta(it) } },
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("显示限制级内容", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "关闭后,列表与搜索里会隐藏 18+ 作品",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = uiSettings.showNsfw,
+                        onCheckedChange = { scope.launch { settings.setShowNsfw(it) } },
+                    )
+                }
+
+                // 否决标签:勾上的标签会把对应游戏从「发现」与推荐里永久排除。
+                // 这是纯爱党/雷点敏感用户最需要的硬过滤 —— 只要设一次,以后都不会再遇到
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    "一票否决标签",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.align(Alignment.Start),
+                )
+                Text(
+                    "勾选的标签会把带该标签的作品从「发现」「今日推荐」「猜你喜欢」中永久排除。" +
+                        "标签由简介关键词推断,可能误判 —— 详情页里可以逐个纠正。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.Start),
+                )
+                Spacer(Modifier.height(8.dp))
+                val vetoed by com.galstruo.app.data.library.VetoStore.tags.collectAsStateWithLifecycle()
+                androidx.compose.foundation.layout.FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    com.galstruo.app.data.tags.ContentTag.entries
+                        .filter { it.group == com.galstruo.app.data.tags.TagGroup.WARNING }
+                        .forEach { tag ->
+                            val on = vetoed.contains(tag.label)
+                            FilterChip(
+                                label = tag.label,
+                                selected = on,
+                                onClick = { com.galstruo.app.data.library.VetoStore.toggle(tag.label) },
+                            )
+                        }
+                }
+            }
+            GroupGap()
+            GroupedSection(title = "网络代理") {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("使用 HTTP 代理", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "搜索、详情、下载全部走代理,修改立即生效",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = proxyOn,
+                        onCheckedChange = {
+                            proxyOn = it
+                            applyProxy()
+                        },
+                    )
+                }
+                if (proxyOn) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = proxyHost,
+                            onValueChange = {
+                                proxyHost = it
+                                applyProxy()
+                            },
+                            label = { Text("地址") },
+                            placeholder = { Text("127.0.0.1") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        OutlinedTextField(
+                            value = proxyPort,
+                            onValueChange = {
+                                proxyPort = it.filter { c -> c.isDigit() }.take(5)
+                                applyProxy()
+                            },
+                            label = { Text("端口") },
+                            placeholder = { Text("7890") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.width(110.dp),
+                        )
+                    }
+                }
+            }
+            GroupGap()
+            GroupedSection(title = "内容") {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("显示限制级(NSFW)内容", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "关闭时,首页「最新发行」和「分类浏览」不显示限制级作品;搜索不受影响",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = uiSettings.showNsfw,
+                        onCheckedChange = { want ->
+                            // 开启限制级内容前需确认成年
+                            if (want) showNsfwConfirm = true
+                            else scope.launch { settings.setShowNsfw(false) }
+                        },
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "首页显示区块",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.align(Alignment.Start),
+                )
+                Spacer(Modifier.height(4.dp))
+                HomeSectionSwitch("今日推荐", uiSettings.showHomeDaily) {
+                    scope.launch { settings.setShowHomeDaily(it) }
+                }
+                HomeSectionSwitch("热门经典", uiSettings.showHomeHot) {
+                    scope.launch { settings.setShowHomeHot(it) }
+                }
+                HomeSectionSwitch("猜你喜欢", uiSettings.showHomeForYou) {
+                    scope.launch { settings.setShowHomeForYou(it) }
+                }
+                HomeSectionSwitch("最新发行", uiSettings.showHomeLatest) {
+                    scope.launch { settings.setShowHomeLatest(it) }
+                }
+                HomeSectionSwitch("最近浏览", uiSettings.showHomeRecent) {
+                    scope.launch { settings.setShowHomeRecent(it) }
+                }
+            }
+            GroupGap()
+            GroupedSection(title = "Galgame 模拟器") {
+                EmulatorRepository.list.forEach { emulator ->
+                    val busy = emulatorBusy == emulator.name
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    emulator.name,
+                                    style = MaterialTheme.typography.bodyLarge,
                                 )
-                                Toast.makeText(context, result, Toast.LENGTH_LONG).show()
-                                webdavTesting = false
+                                if (installedEmulators[emulator.name] == true) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        "已安装",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                            Text(
+                                "${emulator.desc}\n${emulator.version} · ${emulator.source}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (busy) {
+                                LinearProgressIndicator(
+                                    progress = { emulatorProgress / 100f },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 8.dp),
+                                )
+                                Text(
+                                    "正在下载 $emulatorProgress%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        if (busy) {
+                            TextButton(onClick = {}, enabled = false) { Text("下载中") }
+                        } else if (emulator.apkUrl != null) {
+                            TextButton(onClick = { installEmulator(emulator) }) { Text("下载安装") }
+                        } else {
+                            // 没有直链的模拟器:打开第三方下载页(浏览器)
+                            TextButton(onClick = {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(emulator.pageUrl)),
+                                )
+                            }) { Text("打开下载页") }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+            GroupGap()
+            GroupedSection(title = "数据与存储") {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("已收藏游戏", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "${favorites.size} 部",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("完成下载", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "$doneCount 个",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("图片缓存", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            cacheSizeText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = ::clearCache) { Text("清除") }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("下载目录", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            dirLabel.takeIf { it.isNotBlank() }?.let { "当前:$it" }
+                                ?: "未选择(默认系统下载文件夹)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (dirLabel.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                DownloadDir.update(null)
+                                dirLabel = ""
+                                scope.launch { settings.setDownloadUri("") }
+                            },
+                        ) { Text("恢复默认") }
+                    }
+                    TextButton(onClick = { dirLauncher.launch(null) }) { Text("选择文件夹") }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("检查更新", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "当前 ${BuildConfig.VERSION_NAME} · 从 GitHub Releases 更新",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = ::checkUpdate, enabled = !checkingUpdate) {
+                        Text(if (checkingUpdate) "检查中…" else "检查更新")
+                    }
+                }
+            }
+            GroupGap()
+            GroupedSection(title = "云同步") {
+                // GitHub:设备码登录,数据存私有 Gist
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("GitHub 同步", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            if (uiSettings.githubUser.isNotBlank()) {
+                                "已登录:${uiSettings.githubUser} · 备份在私有 Gist"
+                            } else {
+                                "登录 GitHub,数据自动备份到私有 Gist"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (uiSettings.githubUser.isNotBlank()) {
+                        TextButton(onClick = { showGitLogout = true }) { Text("退出登录") }
+                    } else {
+                        TextButton(onClick = { showGitLogin = true }) { Text("登录") }
+                    }
+                }
+                if (uiSettings.githubUser.isNotBlank()) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("自动同步 GitHub", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "数据变化后自动上传到云端",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = uiSettings.githubSyncEnabled,
+                            onCheckedChange = { scope.launch { settings.setGithubSyncEnabled(it) } },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                // WebDAV:通用网盘协议(坚果云等),备份存到自己的网盘
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("WebDAV 同步", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "通用网盘协议(坚果云等),备份存到自己的网盘",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = uiSettings.webdavEnabled,
+                        onCheckedChange = {
+                            scope.launch {
+                                settings.setWebdav(it, webdavUrl.trim(), webdavUser.trim(), webdavPassword)
                             }
                         },
-                        enabled = webdavUrl.isNotBlank() && webdavUser.isNotBlank() && !webdavTesting,
-                    ) { Text(if (webdavTesting) "测试中…" else "测试连接") }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            // 手动同步与状态
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("同步状态", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        syncStatusText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                TextButton(
-                    onClick = {
-                        scope.launch {
-                            Toast.makeText(context, SyncManager.syncNow(), Toast.LENGTH_LONG).show()
-                        }
-                    },
-                    enabled = !syncStatus.syncing,
-                ) { Text(if (syncStatus.syncing) "同步中…" else "立即同步") }
-                // 必须二次确认:这一步会把云端快照合并回本机,
-                // 设置项会被云端值覆盖。旧版本没有确认框也没有 enabled 判断,
-                // 手滑一次就能把本机全部进度与配置改掉。
-                TextButton(
-                    onClick = { pullConfirm = true },
-                    enabled = !syncStatus.syncing,
-                ) { Text("从云端恢复") }
-            }
-            Spacer(Modifier.height(20.dp))
-            Text(
-                "关于",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.align(Alignment.Start),
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("隐私政策", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "不注册账号、不收集个人信息,点击查看全文",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (uiSettings.webdavEnabled) {
+                    OutlinedTextField(
+                        value = webdavUrl,
+                        onValueChange = { webdavUrl = it; saveWebdavFields() },
+                        label = { Text("服务器地址") },
+                        placeholder = { Text("https://dav.jianguoyun.com/dav/") },
+                        supportingText = { Text("坚果云填这个地址;其他网盘填它的 WebDAV 入口") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                }
-                TextButton(onClick = { showPrivacy = true }) { Text("查看") }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("开源许可", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "MIT 协议及使用的开源库",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    OutlinedTextField(
+                        value = webdavUser,
+                        onValueChange = { webdavUser = it; saveWebdavFields() },
+                        label = { Text("账号") },
+                        placeholder = { Text("坚果云注册邮箱") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                }
-                TextButton(onClick = { showLicense = true }) { Text("查看") }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("免责声明", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "版权与合规说明,点击查看全文",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    OutlinedTextField(
+                        value = webdavPassword,
+                        onValueChange = { webdavPassword = it; saveWebdavFields() },
+                        label = { Text("密码") },
+                        placeholder = { Text("坚果云「应用密码」,不是登录密码") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
                     )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(
+                            onClick = {
+                                if (webdavTesting) return@TextButton
+                                webdavTesting = true
+                                scope.launch {
+                                    saveWebdavFields()
+                                    val result = WebDavSync.test(
+                                        webdavUrl.trim(), webdavUser.trim(), webdavPassword,
+                                    )
+                                    Toast.makeText(context, result, Toast.LENGTH_LONG).show()
+                                    webdavTesting = false
+                                }
+                            },
+                            enabled = webdavUrl.isNotBlank() && webdavUser.isNotBlank() && !webdavTesting,
+                        ) { Text(if (webdavTesting) "测试中…" else "测试连接") }
+                    }
                 }
-                TextButton(onClick = { showDisclaimer = true }) { Text("查看") }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("开发信息", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "版本 · 包名 · 构建与数据来源等",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Spacer(Modifier.height(12.dp))
+                // 手动同步与状态
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("同步状态", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            syncStatusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                Toast.makeText(context, SyncManager.syncNow(), Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        enabled = !syncStatus.syncing,
+                    ) { Text(if (syncStatus.syncing) "同步中…" else "立即同步") }
+                    // 必须二次确认:这一步会把云端快照合并回本机,
+                    // 设置项会被云端值覆盖。旧版本没有确认框也没有 enabled 判断,
+                    // 手滑一次就能把本机全部进度与配置改掉。
+                    TextButton(
+                        onClick = { pullConfirm = true },
+                        enabled = !syncStatus.syncing,
+                    ) { Text("从云端恢复") }
                 }
-                TextButton(onClick = { showDevInfo = true }) { Text("查看") }
             }
-            Spacer(Modifier.height(32.dp))
+            GroupGap()
+            GroupedSection(title = "关于") {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("隐私政策", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "不注册账号、不收集个人信息,点击查看全文",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = { showPrivacy = true }) { Text("查看") }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("开源许可", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "MIT 协议及使用的开源库",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = { showLicense = true }) { Text("查看") }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("免责声明", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "版权与合规说明,点击查看全文",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = { showDisclaimer = true }) { Text("查看") }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("开发信息", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "版本 · 包名 · 构建与数据来源等",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = { showDevInfo = true }) { Text("查看") }
+                }
+            }
+            GroupGap()
         }
         // 悬浮顶栏:与其他页面同一个组件,保证返回键位置与视觉一致。
         // 放在滚动 Column 之后,所以内容会从它底下滚过去。
@@ -1407,7 +1383,7 @@ private fun GitHubLoginDialog(onDismiss: () -> Unit, settings: SettingsStore) {
                     }
 
                     f == null -> {
-                        CircularProgressIndicator()
+                        PlayLoadingIndicator()
                         Spacer(Modifier.height(12.dp))
                         Text("正在向 GitHub 申请配对码…")
                     }

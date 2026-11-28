@@ -42,6 +42,7 @@ import com.galstruo.app.data.local.FavoriteGame
 import com.galstruo.app.data.local.FavoriteStatus
 import com.galstruo.app.data.local.FavoriteStore
 import com.galstruo.app.data.ymgal.GameItem
+import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.components.EmptyState
 import com.galstruo.app.ui.components.FilterBar
 import com.galstruo.app.ui.components.FilterChipSpec
@@ -83,7 +84,7 @@ fun FavoritesScreen(
         if (filterStatus < 0) favorites else favorites.filter { it.status == filterStatus }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(pageBackground)) {
         if (favorites.isEmpty()) {
             EmptyState(
                 icon = Icons.Rounded.Favorite,

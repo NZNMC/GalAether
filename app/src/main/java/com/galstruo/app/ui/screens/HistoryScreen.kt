@@ -41,6 +41,7 @@ import coil.compose.AsyncImage
 import com.galstruo.app.data.local.HistoryEntry
 import com.galstruo.app.data.local.HistoryStore
 import com.galstruo.app.data.ymgal.GameItem
+import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.components.EmptyState
 import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.RowDivider
@@ -74,7 +75,7 @@ fun HistoryScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(pageBackground)) {
         if (history.isEmpty()) {
             EmptyState(
                 icon = Icons.Rounded.History,

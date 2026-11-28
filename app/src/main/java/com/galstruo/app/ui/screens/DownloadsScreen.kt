@@ -59,6 +59,7 @@ import com.galstruo.app.data.download.DownloadRecord
 import com.galstruo.app.data.download.DownloadState
 import com.galstruo.app.data.download.DownloadTask
 import com.galstruo.app.ui.components.DownloadIcon
+import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.components.EmptyState
 import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.contentBottomInset
@@ -99,7 +100,7 @@ fun DownloadsScreen() {
     ) }
     val shownDone = doneRecords.filter { doneFilter == null || it.typeLabel == doneFilter }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(pageBackground)) {
         if (active.isEmpty() && errorRecords.isEmpty() && doneRecords.isEmpty()) {
             EmptyState(
                 icon = DownloadIcon,

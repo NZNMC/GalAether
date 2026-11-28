@@ -2,6 +2,7 @@ package com.galstruo.app.ui.screens
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,7 +27,9 @@ import com.galstruo.app.data.UiSettings
 import com.galstruo.app.data.tags.RadarEngine
 import com.galstruo.app.data.ymgal.GameItem
 import com.galstruo.app.ui.category.CategoryViewModel
+import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.components.EmptyState
+import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.components.ErrorState
 import com.galstruo.app.ui.components.FilterChip
 import com.galstruo.app.ui.components.GameListRow
@@ -59,7 +62,7 @@ fun CategoryScreen(
     }
     val games = if (uiSettings.showNsfw) vm.games else vm.games.filterNot { it.restricted }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(pageBackground)) {
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(

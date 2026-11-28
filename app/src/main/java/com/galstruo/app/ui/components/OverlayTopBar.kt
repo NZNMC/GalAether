@@ -22,6 +22,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.foundation.layout.offset
+import com.galstruo.app.ui.components.pageBackground
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,40 +88,53 @@ fun OverlayTopBar(
 ) {
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val titleAlpha = if (showTitle) (scrollOffset / 24f).coerceIn(0f, 1f) else 0f
-    val scrimAlpha = 0.92f * (scrollOffset / 56f).coerceIn(0f, 1f)
+    // 滚动进度:0 = 顶部完全透明,1 = 完全实心
+    val progress = (scrollOffset / 56f).coerceIn(0f, 1f)
+    // 顶栏总高 = 状态栏 + 56。整体从屏幕 y=0 开始画,
+    // 所以状态栏那一段也在顶栏的绘制范围内 —— 内容永远不会从状态栏区域透出来。
+    val totalHeight = statusBar + Sp.topBarHeight
 
     Box(
         modifier
             .fillMaxWidth()
-            .padding(top = statusBar),
+            .height(totalHeight),
     ) {
-        // 背景层:只铺 56dp,顶部完全透明 → 滚动后加浓到 0.92
+        // ---- 背景层(状态栏 + 56dp 一整块)----
+        // 1. 底层始终用页面底色:状态栏区域任何时候都不透明,滚动内容透不出来;
+        // 2. 上面叠一层 `surfaceContainer`:比页面底色深一档,随滚动渐显,
+        //    让顶栏"浮"起来而不是与页面同色(这是之前显得扁平的原因之一);
+        // 3. 阴影随滚动 0→3dp 渐显,是 M3 top app bar 被内容顶起时的标准反馈。
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(Sp.topBarHeight)
-                .graphicsLayer { alpha = scrimAlpha }
-                .background(MaterialTheme.colorScheme.surface),
-        )
-        // 底部 hairline:跟随 scrim 一起出现(顶栏"有了边界"这件事只在滚动后需要)
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(Sp.topBarHeight)
-                .graphicsLayer { alpha = scrimAlpha }
-                .padding(top = Sp.topBarHeight - Sp.hairline),
+                .height(totalHeight)
+                .shadow(elevation = 3.dp * progress, shape = RectangleShape, clip = false)
+                .background(pageBackground),
         ) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(Sp.hairline)
-                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                    .height(totalHeight)
+                    .background(
+                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = progress)
+                    ),
             )
         }
+        // ---- 底部 hairline:只在滚动后出现,贴在总高底边 ----
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(Sp.hairline)
+                .align(Alignment.BottomCenter)
+                .graphicsLayer { alpha = progress }
+                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        )
+        // ---- 内容行:对齐到底部 56dp 区域(上方是状态栏占位) ----
         Row(
             Modifier
                 .fillMaxWidth()
                 .height(Sp.topBarHeight)
+                .align(Alignment.BottomCenter)
                 .padding(start = Sp.gutter, end = Sp.base),
             verticalAlignment = Alignment.CenterVertically,
         ) {

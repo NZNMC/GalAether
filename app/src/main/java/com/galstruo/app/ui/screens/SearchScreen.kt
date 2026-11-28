@@ -55,7 +55,9 @@ import com.galstruo.app.data.UiSettings
 import com.galstruo.app.data.local.SearchHistoryStore
 import com.galstruo.app.data.tags.RadarEngine
 import com.galstruo.app.data.ymgal.GameItem
+import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.components.EmptyState
+import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.components.ErrorState
 import com.galstruo.app.ui.components.FilterChip
 import com.galstruo.app.ui.components.GameListRow
@@ -97,7 +99,7 @@ fun SearchScreen(
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val history by SearchHistoryStore.keywords.collectAsStateWithLifecycle()
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(pageBackground)) {
         when {
             searchViewModel.loading -> Column(Modifier.padding(top = overlayTopBarHeight())) {
                 ListSkeleton(rows = 8)
