@@ -61,6 +61,13 @@ class GalAetherApp : Application() {
                 if (s.downloadUri.isNotBlank()) {
                     DownloadDir.update(Uri.parse(s.downloadUri))
                 }
+                // 恢复外部服务配置。
+                // 这两个是 Volatile 的全局单例字段，必须在任何网络请求之前设好，
+                // 否则第一次首页加载会用默认值（公共解析站 + 匿名限流）。
+                com.galstruo.app.data.netdisk.NetdiskResolver.customHost =
+                    s.netdiskHost.trim().ifBlank { null }
+                com.galstruo.app.data.nextmoe.NextMoeApi.appKey =
+                    s.nextMoeKey.trim().ifBlank { null }
             }.onFailure { AppLog.w("恢复网络/目录配置失败", it) }
         }
 

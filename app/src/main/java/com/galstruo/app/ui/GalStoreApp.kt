@@ -76,6 +76,7 @@ import com.galstruo.app.ui.screens.GameDetailScreen
 import com.galstruo.app.ui.screens.HistoryScreen
 import com.galstruo.app.ui.screens.HomeScreen
 import com.galstruo.app.ui.screens.ChannelScreen
+import com.galstruo.app.ui.screens.NextMoeDetailScreen
 import com.galstruo.app.ui.home.HomeViewModel
 import com.galstruo.app.ui.screens.KungalLoginScreen
 import com.galstruo.app.ui.screens.LibraryScreen
@@ -209,6 +210,11 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                                     "channel/" + Uri.encode(key) + "?title=" + Uri.encode(title)
                                 )
                             },
+                            // NextMoe 作品 → 独立的详情页。
+                            // 它的 id 是十进制字符串（可能超过 Long），所以走 String 路由
+                            onOpenNextMoe = { w ->
+                                navController.navigate("nm/" + Uri.encode(w.id))
+                            },
                             uiSettings = uiSettings,
                         )
                     }
@@ -294,6 +300,17 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             // 数据已经在首页加载好了，进频道页不该再请求一次。
                             // 传 null 会让它新建一个空 VM → 进去是空的。
                             homeViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
+                        )
+                    }
+                    composable(
+                        route = "nm/{id}",
+                        arguments = listOf(
+                            navArgument("id") { type = NavType.StringType },
+                        ),
+                    ) { entry ->
+                        NextMoeDetailScreen(
+                            workId = entry.arguments?.getString("id").orEmpty(),
+                            onBack = { navController.popBackStack() },
                         )
                     }
                     composable("search") {

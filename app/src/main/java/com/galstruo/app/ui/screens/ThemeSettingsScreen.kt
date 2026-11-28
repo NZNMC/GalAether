@@ -120,6 +120,13 @@ fun ThemeSettingsScreen(
     var hue by remember(uiSettings.seedHue) {
         mutableFloatStateOf(if (uiSettings.seedHue in 0..359) uiSettings.seedHue.toFloat() else 212f)
     }
+    // 外部服务配置：本地编辑态，点保存才写回 DataStore
+    var netdiskHost by rememberSaveable(uiSettings.netdiskHost) {
+        mutableStateOf(uiSettings.netdiskHost)
+    }
+    var nextMoeKey by rememberSaveable(uiSettings.nextMoeKey) {
+        mutableStateOf(uiSettings.nextMoeKey)
+    }
     // 数据统计:收藏数、下载完成数、图片缓存大小
     val context = LocalContext.current
     val favorites by FavoriteStore.favorites.collectAsStateWithLifecycle()
@@ -665,6 +672,109 @@ fun ThemeSettingsScreen(
                             modifier = Modifier.width(110.dp),
                         )
                     }
+                }
+            }
+            GroupGap()
+
+            // ============================================================
+            // 外部服务（网盘解析 + NextMoe 密钥）
+            // ============================================================
+            GroupedSection(title = "外部服务") {
+                // ---- 网盘解析服务 ----
+                Text("网盘解析服务", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "资源区里的网盘链接要靠它转成直链，才能在软件里直接下载。" +
+                        "留空用公共实例（能用但可能不稳，且不共享需要登录的网盘账号）。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = netdiskHost,
+                    onValueChange = { netdiskHost = it },
+                    label = { Text("自建解析服务地址") },
+                    placeholder = { Text("https://你的域名") },
+                    supportingText = {
+                        Text(
+                            if (netdiskHost.isBlank()) "当前使用公共实例"
+                            else "已启用自建地址（点保存生效）",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    if (netdiskHost.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                netdiskHost = ""
+                                scope.launch { settings.setNetdiskHost("") }
+                            },
+                        ) { Text("恢复默认") }
+                    }
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                settings.setNetdiskHost(netdiskHost)
+                                Toast.makeText(context, "已保存", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    ) { Text("保存") }
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                // ---- NextMoe 密钥 ----
+                Text("NextMoe 应用密钥", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "不填也能用（匿名每分钟 30 次）。填入 nmk_ 开头的密钥可提到每分钟 60 次、" +
+                        "每天 5 万次，首页频道能加载更多。密钥只存本机，不会上传。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = nextMoeKey,
+                    onValueChange = { nextMoeKey = it },
+                    label = { Text("应用密钥") },
+                    placeholder = { Text("nmk_live_...") },
+                    supportingText = {
+                        Text(
+                            if (nextMoeKey.isBlank()) "匿名模式（30 次/分）"
+                            else "已配置（点保存生效，60 次/分）",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    if (nextMoeKey.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                nextMoeKey = ""
+                                scope.launch { settings.setNextMoeKey("") }
+                            },
+                        ) { Text("清除") }
+                    }
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                settings.setNextMoeKey(nextMoeKey)
+                                Toast.makeText(context, "已保存", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    ) { Text("保存") }
                 }
             }
             GroupGap()

@@ -166,6 +166,36 @@ object DownloadManager {
         scope.launch { run(id) }
     }
 
+    /**
+     * 从一个**任意直链**开始下载。
+     *
+     * ## 什么时候用
+     * 网盘解析（[com.galstruo.app.data.netdisk.NetdiskResolver]）拿到的是
+     * 网盘 CDN 的直链，它不是 [ShinnkuFile] 那种"路径派生 URL"的东西，
+     * 所以没法走上面那个重载。
+     *
+     * ## 为什么不做成独立的管理器
+     * 下载进度、断点续传、前台服务通知、失败重试、归档整理 —— 这些都和源无关。
+     * 复制一份只为了接受不同参数，会让两条下载链路的状态互相看不见
+     * （用户在下载页会看到两个割裂的列表）。
+     *
+     * @param fileName 真实文件名。解析器通常能给到，拿不到就用游戏名 + 通用后缀
+     * @param typeLabel 显示在下载页的类型标签，如"网盘"
+     */
+    fun startDirect(
+        url: String,
+        fileName: String,
+        typeLabel: String = "网盘",
+    ) {
+        if (url.isBlank()) return
+        val id = url.hashCode().toString()
+        if (_tasks.value[id]?.state == DownloadState.DOWNLOADING) return
+        set(id, DownloadTask(id, fileName, typeLabel, url))
+        val context = GalAetherApp.appContext
+        ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
+        scope.launch { run(id) }
+    }
+
     /** 重新下载(失败后重试) */
     fun retry(id: String) {
         val task = _tasks.value[id] ?: return

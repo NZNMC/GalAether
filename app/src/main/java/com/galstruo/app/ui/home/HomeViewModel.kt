@@ -12,6 +12,7 @@ import com.galstruo.app.data.local.HistoryStore
 import com.galstruo.app.data.tags.ContentTag
 import com.galstruo.app.data.tags.RadarEngine
 import com.galstruo.app.data.ymgal.GameItem
+import com.galstruo.app.data.nextmoe.NextMoeRepository
 import com.galstruo.app.data.ymgal.YmgalRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -49,6 +50,132 @@ class HomeViewModel : ViewModel() {
 
     private var dailyJob: Job? = null
     private var lastShowNsfw: Boolean? = null
+
+    // ============================================================
+    // NextMoe 频道数据
+    // ============================================================
+
+    /**
+     * 首页全部频道。
+     *
+     * 类型用 [com.galstruo.app.data.home.NextMoeChannels.Result] 是因为它带着
+     * 原始 [com.galstruo.app.data.nextmoe.NextMoeWork] —— 大卡片需要 banner 图，
+     * 而 [GameItem] 里只有一档图。转换会丢掉 banner，所以这里保留原类型。
+     */
+    var nmChannels by mutableStateOf<List<com.galstruo.app.data.home.NextMoeChannels.Result>>(emptyList())
+        private set
+
+    /** 最近发售（不依赖标签，稳定有结果） */
+    var nmRecent by mutableStateOf<List<com.galstruo.app.data.nextmoe.NextMoeWork>>(emptyList())
+        private set
+
+    /** 本月发售 */
+    var nmThisMonth by mutableStateOf<List<com.galstruo.app.data.nextmoe.NextMoeWork>>(emptyList())
+        private set
+
+    /** 十年以上的老作品 */
+    var nmClassics by mutableStateOf<List<com.galstruo.app.data.nextmoe.NextMoeWork>>(emptyList())
+        private set
+
+    /** 全年龄 */
+    var nmAllAges by mutableStateOf<List<com.galstruo.app.data.nextmoe.NextMoeWork>>(emptyList())
+        private set
+
+    /** 已汉化（有中文名） */
+    var nmLocalized by mutableStateOf<List<com.galstruo.app.data.nextmoe.NextMoeWork>>(emptyList())
+        private set
+
+    /** NextMoe 是否加载中 */
+    var nmLoading by mutableStateOf(false)
+        private set
+
+    /** NextMoe 的错误。为 null 不代表"没有数据"，要配合 [nmLoaded] 看 */
+    var nmError by mutableStateOf<String?>(null)
+        private set
+
+    /** 是否已经加载过一次（用来区分"还在加载"和"真的空"） */
+    var nmLoaded by mutableStateOf(false)
+        private set
+
+    private var nmJob: Job? = null
+
+    /**
+     * 加载 NextMoe 频道。
+     *
+     * ## 为什么要拉 3 页
+     * 匿名限流 30 次/分，而单个频道最多查 24 个详情（[NextMoeChannels.build] 里限的）。
+     * 详情是最贵的调用，所以：
+     * 1. 先用列表接口拉 3 页（3 次调用）得到 120 部候选；
+     * 2. 只对这 120 部里的前 24 部查详情（24 次调用）；
+     * 3. 一共 27 次 —— 刚好在 30/分的预算内。
+     *
+     * 如果后续加了应用密钥（60/分），可以放宽到 4-5 页。
+     */
+    fun loadNextMoe(showNsfw: Boolean) {
+        nmJob?.cancel()
+        nmJob = viewModelScope.launch {
+            nmLoading = true
+            nmError = null
+            try {
+                // ---- 1. 拉候选池 ----
+                val pool = mutableListOf<com.galstruo.app.data.nextmoe.NextMoeWork>()
+                var cursor: String? = null
+                var pages = 0
+                while (pages < 3) {
+                    val page = runCatching {
+                        NextMoeRepository.browse(nsfw = showNsfw, limit = 40, cursor = cursor)
+                    }.getOrNull() ?: break
+
+                    pool += page.items
+                    cursor = page.nextCursor
+                    pages++
+                    if (cursor.isNullOrBlank()) break
+                }
+
+                if (pool.isEmpty()) {
+                    nmError = "NextMoe 暂无数据"
+                    nmLoaded = true
+                    return@launch
+                }
+
+                // ---- 2. 不依赖标签的频道：纯本地计算，零额外请求 ----
+                val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+                val month = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH) + 1
+
+                nmRecent = com.galstruo.app.data.home.NextMoeChannels.recentReleases(pool, 12)
+                nmThisMonth = com.galstruo.app.data.home.NextMoeChannels.thisMonth(pool, year, month, 12)
+                nmClassics = com.galstruo.app.data.home.NextMoeChannels.classics(pool, year, 12)
+                nmAllAges = com.galstruo.app.data.home.NextMoeChannels.allAges(pool, 12)
+                nmLocalized = com.galstruo.app.data.home.NextMoeChannels.localized(pool, 12)
+
+                // ---- 3. 依赖标签的频道：需要详情 ----
+                // detailLoader 走仓库缓存，同一部作品在多个频道里只查一次
+                val detailCache = HashMap<String, com.galstruo.app.data.nextmoe.WorkDetail?>()
+                nmChannels = com.galstruo.app.data.home.NextMoeChannels.build(
+                    pool = pool,
+                    detailLoader = { id ->
+                        detailCache.getOrPut(id) {
+                            runCatching { NextMoeRepository.detail(id) }.getOrNull()
+                        }
+                    },
+                    maxDetailPerChannel = 24,
+                )
+
+                nmLoaded = true
+            } catch (e: Exception) {
+                nmError = e.message ?: "NextMoe 加载失败"
+                nmLoaded = true
+            } finally {
+                nmLoading = false
+            }
+        }
+    }
+
+    /** 切换 NSFW 时清缓存重来 —— 否则会拿到旧的过滤结果 */
+    fun reloadNextMoe(showNsfw: Boolean) {
+        NextMoeRepository.clearCache()
+        loadNextMoe(showNsfw)
+    }
 
     init {
         refresh()

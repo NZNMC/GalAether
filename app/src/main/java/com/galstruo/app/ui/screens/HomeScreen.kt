@@ -98,6 +98,15 @@ fun HomeScreen(
      * 语义完全不对（搜索是"我要找某个东西"，这里是"我想看这个频道的更多"）。
      */
     onOpenChannel: (key: String, title: String) -> Unit,
+    /**
+     * 打开一部 NextMoe 作品。
+     *
+     * 为什么和 [onOpenGame] 分开：NextMoe 的 id 是十进制字符串，
+     * 而现有详情页吃的是月幕的 Long gid。两者的详情页是两个不同的实现
+     * （NextMoe 有标签、有 banner、有多源评分，比月幕的丰富得多）。
+     * 混成一个入口会让详情页必须同时处理两种 id，得不偿失。
+     */
+    onOpenNextMoe: (com.galstruo.app.data.nextmoe.NextMoeWork) -> Unit,
     uiSettings: UiSettings,
     homeViewModel: HomeViewModel = viewModel(),
 ) {
@@ -138,6 +147,15 @@ fun HomeScreen(
             library = libMap,
             showNsfw = uiSettings.showNsfw,
         )
+    }
+
+    // ---- NextMoe 频道加载 ----
+    // 这是题材频道（纯爱/催泪/悬疑）能成立的前提：标签来自 NextMoe 的正典词表，
+    // 不靠从简介里猜。首次进入和 NSFW 开关变化时加载。
+    LaunchedEffect(uiSettings.showNsfw) {
+        if (!homeViewModel.nmLoaded) {
+            homeViewModel.loadNextMoe(uiSettings.showNsfw)
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -240,8 +258,171 @@ fun HomeScreen(
                         }
                     }
 
-                    // ============ 13 个细分频道 ============
-                    // 由 HomeChannelBuilder 按算法规则产出，空频道自动不渲染
+                    // ============ NextMoe 频道（真实标签 + banner）============
+                    // 这一组才是"细分品类"真正可用的部分。
+                    // 每个频道的作品都来自 NextMoe，带 banner 横版图，大卡片不再被裁。
+                    run {
+                        // 1) 最近发售 —— 不依赖标签，一定有空
+                        if (homeViewModel.nmRecent.isNotEmpty()) {
+                            item(key = "nm_recent_header") {
+                                HomeSectionTitle(
+                                    title = "最近发售",
+                                    badge = null,
+                                    action = "全部",
+                                    onAction = { onOpenChannel("nm_recent", "最近发售") },
+                                )
+                            }
+                            item(key = "nm_recent_list") {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = Sp.wide),
+                                    horizontalArrangement = Arrangement.spacedBy(Sp.item),
+                                ) {
+                                    homeViewModel.nmRecent.forEach { w ->
+                                        item(key = "nmr_${w.id}") {
+                                            GameHeroCard(
+                                                title = w.title,
+                                                coverUrl = w.coverUrl,
+                                                // 关键：传 banner。它是 1920×1080 横构图，
+                                                // 正好填满 284×154 的横向区域，不会被裁成一条
+                                                bannerUrl = w.bannerUrl,
+                                                intro = buildNmIntro(w),
+                                                duration = "",
+                                                tagLabel = if (w.isAdult) "限制级" else "全年龄",
+                                                onClick = { onOpenNextMoe(w) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 2) 本月发售 —— 严格当月
+                        if (homeViewModel.nmThisMonth.isNotEmpty()) {
+                            item(key = "nm_month_header") {
+                                HomeSectionTitle(
+                                    title = "本月发售",
+                                    badge = "${homeViewModel.nmThisMonth.size} 部",
+                                    action = "全部",
+                                    onAction = { onOpenChannel("nm_month", "本月发售") },
+                                )
+                            }
+                            item(key = "nm_month_list") {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = Sp.wide),
+                                    horizontalArrangement = Arrangement.spacedBy(26.dp),
+                                ) {
+                                    homeViewModel.nmThisMonth.chunked(3).forEachIndexed { i, group ->
+                                        item(key = "nmm_slide_$i") {
+                                            GameNmSlide(
+                                                works = group,
+                                                onClick = onOpenNextMoe,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3) 题材频道（纯爱/催泪/悬疑/学园/奇幻/科幻/暗黑/百合）
+                        // 这些能出现，正是因为 NextMoe 给了正典标签
+                        homeViewModel.nmChannels.forEach { ch ->
+                            item(key = "nm_${ch.key}_header") {
+                                HomeSectionTitle(
+                                    title = ch.title,
+                                    badge = ch.badge,
+                                    action = "全部",
+                                    onAction = { onOpenChannel("nm_${ch.key}", ch.title) },
+                                )
+                            }
+                            item(key = "nm_${ch.key}_list") {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = Sp.wide),
+                                    horizontalArrangement = Arrangement.spacedBy(26.dp),
+                                ) {
+                                    ch.works.chunked(3).forEachIndexed { i, group ->
+                                        item(key = "nm_${ch.key}_slide_$i") {
+                                            GameNmSlide(
+                                                works = group,
+                                                onClick = onOpenNextMoe,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 4) 十年以上
+                        if (homeViewModel.nmClassics.isNotEmpty()) {
+                            item(key = "nm_classic_header") {
+                                HomeSectionTitle(
+                                    title = "十年以上的老作品",
+                                    action = "全部",
+                                    onAction = { onOpenChannel("nm_classic", "十年以上的老作品") },
+                                )
+                            }
+                            item(key = "nm_classic_list") {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = Sp.wide),
+                                    horizontalArrangement = Arrangement.spacedBy(26.dp),
+                                ) {
+                                    homeViewModel.nmClassics.chunked(3).forEachIndexed { i, group ->
+                                        item(key = "nmc_slide_$i") {
+                                            GameNmSlide(works = group, onClick = onOpenNextMoe)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 5) 全年龄
+                        if (homeViewModel.nmAllAges.isNotEmpty()) {
+                            item(key = "nm_aa_header") {
+                                HomeSectionTitle(
+                                    title = "全年龄 · 安心玩",
+                                    action = "全部",
+                                    onAction = { onOpenChannel("nm_aa", "全年龄 · 安心玩") },
+                                )
+                            }
+                            item(key = "nm_aa_list") {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = Sp.wide),
+                                    horizontalArrangement = Arrangement.spacedBy(26.dp),
+                                ) {
+                                    homeViewModel.nmAllAges.chunked(3).forEachIndexed { i, group ->
+                                        item(key = "nma_slide_$i") {
+                                            GameNmSlide(works = group, onClick = onOpenNextMoe)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 6) 有中文名
+                        if (homeViewModel.nmLocalized.isNotEmpty()) {
+                            item(key = "nm_cn_header") {
+                                HomeSectionTitle(
+                                    title = "有中文名",
+                                    action = "全部",
+                                    onAction = { onOpenChannel("nm_cn", "有中文名") },
+                                )
+                            }
+                            item(key = "nm_cn_list") {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = Sp.wide),
+                                    horizontalArrangement = Arrangement.spacedBy(26.dp),
+                                ) {
+                                    homeViewModel.nmLocalized.chunked(3).forEachIndexed { i, group ->
+                                        item(key = "nmz_slide_$i") {
+                                            GameNmSlide(works = group, onClick = onOpenNextMoe)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ============ 月幕频道（保留作兜底）============
+                    // NextMoe 挂了也不至于首页全空
                     channels.forEach { channel ->
                         item(key = "ch_${channel.key}_header") {
                             HomeSectionTitle(
@@ -407,3 +588,95 @@ private fun com.galstruo.app.data.library.LibraryEntry.toGameItem(): GameItem = 
     mainName = this.name,
     mainImg = this.coverUrl,
 )
+
+// ============================================================
+// NextMoe 相关组件与辅助
+// ============================================================
+
+/**
+ * NextMoe 作品的一组（竖排 3 条）。
+ *
+ * 与 [GameItemSlide] 的区别：那个吃的是月幕的 GameItemData（已经拍平的标签），
+ * 这个直接吃 NextMoeWork —— 因为它还带着 banner，将来要做大卡列表时会用到。
+ */
+@Composable
+private fun GameNmSlide(
+    works: List<com.galstruo.app.data.nextmoe.NextMoeWork>,
+    onClick: (com.galstruo.app.data.nextmoe.NextMoeWork) -> Unit,
+) {
+    Column(Modifier.width(296.dp)) {
+        works.forEach { w ->
+            val tags = remember(w) { nmTagsOf(w) }
+            com.galstruo.app.ui.kit.GameItemRow(
+                title = w.title,
+                // 条目卡用竖版封面（cover），不是 banner —— 42×56 的竖条配竖图
+                coverUrl = w.thumbUrl,
+                intro = nmMetaLine(w),
+                duration = "",
+                tags = tags,
+                onClick = { onClick(w) },
+            )
+        }
+    }
+}
+
+/**
+ * 一条作品的元信息行。
+ *
+ * 只用**真实字段**拼：发售日、是否全年龄、有没有中文名。
+ * 不猜题材（那需要标签，条目卡上没加载）。
+ */
+private fun nmMetaLine(w: com.galstruo.app.data.nextmoe.NextMoeWork): String {
+    val parts = mutableListOf<String>()
+    w.releaseDate?.take(7)?.let { parts.add(it) }
+    parts.add(if (w.isAdult) "限制级" else "全年龄")
+    if (!w.localizedName.isNullOrBlank()) parts.add("有中文名")
+    return parts.joinToString(" · ")
+}
+
+/** 条目卡的标签 pills */
+private fun nmTagsOf(w: com.galstruo.app.data.nextmoe.NextMoeWork): List<com.galstruo.app.ui.kit.GameItemTag> {
+    val out = mutableListOf<com.galstruo.app.ui.kit.GameItemTag>()
+    out.add(
+        com.galstruo.app.ui.kit.GameItemTag(
+            text = if (w.isAdult) "R18" else "全年龄",
+            background = if (w.isAdult) {
+                androidx.compose.ui.graphics.Color(0xFFFBE9E7)
+            } else {
+                androidx.compose.ui.graphics.Color(0xFFEFEEF4)
+            },
+            foreground = if (w.isAdult) {
+                androidx.compose.ui.graphics.Color(0xFFA63A28)
+            } else {
+                androidx.compose.ui.graphics.Color(0xFF5E5E6A)
+            },
+        )
+    )
+    if (!w.localizedName.isNullOrBlank()) {
+        out.add(
+            com.galstruo.app.ui.kit.GameItemTag(
+                text = "有中文名",
+                background = androidx.compose.ui.graphics.Color(0xFFEDEEF8),
+                foreground = androidx.compose.ui.graphics.Color(0xFF3B4A80),
+            )
+        )
+    }
+    return out
+}
+
+/**
+ * 大卡片上的介绍。
+ *
+ * NextMoe 的列表接口不带简介，所以这里只用**能确认的事实**拼一句：
+ * 发售年 + 会社 + 尺度。这不是假简介，每件事都真实且对判断有用。
+ */
+private fun buildNmIntro(w: com.galstruo.app.data.nextmoe.NextMoeWork): String {
+    val parts = mutableListOf<String>()
+    w.releaseYear?.let { parts.add("${it} 年") }
+    w.companyName?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
+    parts.add(if (w.isAdult) "限制级" else "全年龄")
+    if (!w.localizedName.isNullOrBlank() && w.localizedName != w.displayName) {
+        parts.add(w.localizedName!!)
+    }
+    return parts.joinToString(" · ")
+}

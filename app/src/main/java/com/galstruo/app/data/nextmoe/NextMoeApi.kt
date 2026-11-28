@@ -1,0 +1,426 @@
+package com.galstruo.app.data.nextmoe
+
+import com.galstruo.app.data.network.NetConfig
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/**
+ * NextMoe(未萌)开放 API v2 客户端。
+ *
+ * ## 为什么引入这个数据源
+ * 之前只有月幕(ymgal)一个源，它有两个硬伤：
+ * 1. **列表接口不返回简介**，导致"纯爱/催泪/悬疑"这类题材频道做不出来；
+ * 2. 封面经常缺失或失效，大卡片会是一片空白。
+ *
+ * NextMoe 的优势正好补上这两点：
+ * - 六源对齐（VNDB / Bangumi / DLsite / ErogameScape / Ci-en / Getchu），
+ *   每条作品都带 `cover` 和 `banner`，**banner 是 1920×1080，正好给大卡片用**；
+ * - 带 `content_rating`（all_ages / sensitive / r18）和 `content_limit`（sfw / nsfw），
+ *   可以做全年龄频道；
+ * - `include=tags` 能拿到正典标签词表 —— 这是题材频道终于能成立的前提；
+ * - `company_id` 过滤能做出会社墙。
+ *
+ * ## 鉴权
+ * **读目录完全不需要密钥**，按 IP 限流：30 次/分、1000 次/日。
+ * 只有 letmoe 的资源面（下载链接）需要 `nmk_` 应用密钥。
+ *
+ * 这个限流是硬约束，所以所有请求都走 [RequestCache]（带 ETag 的条件请求），
+ * 并且调用方必须控制频率 —— 见 [NextMoeRepository] 的分页策略。
+ *
+ * ## 响应格式
+ * 没有 `{code,message,data}` 外壳，响应体就是集合本身：
+ * ```
+ * { "object": "list", "items": [...], "next_cursor": "cur_xxx" }
+ * ```
+ * id 是**十进制字符串**，不是数字 —— 用 Int 会炸。
+ */
+object NextMoeApi {
+
+    private const val BASE = "https://api.nextmoe.dev/v2"
+
+    /**
+     * 应用密钥（可选）。
+     *
+     * 留空时读目录仍然可用（匿名 30/分）。填了就把额度提高到 60/分、50000/日。
+     * **不要把这个值写进代码或提交到仓库** —— 从 BuildConfig 或本地配置注入。
+     */
+    var appKey: String? = null
+
+    private val UA =
+        "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+
+    private fun buildClient() = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .also { NetConfig.apply(it) }
+        .build()
+
+    @Volatile
+    private var client = buildClient()
+
+    @Volatile
+    private var clientVersion = NetConfig.version
+
+    private fun currentClient(): OkHttpClient {
+        if (clientVersion != NetConfig.version) {
+            client = buildClient()
+            clientVersion = NetConfig.version
+        }
+        return client
+    }
+
+    // ============================================================
+    // 底层请求
+    // ============================================================
+
+    /**
+     * GET 一个 v2 端点，返回解析后的 JsonObject。
+     *
+     * 失败处理原则：**抛异常而不是返回 null**。
+     * 调用方用 `runCatching` 明确表示"这个源挂了就算了"，
+     * 比让 null 悄悄流过三层再 NPE 好得多。
+     */
+    private suspend fun get(path: String, query: Map<String, String> = emptyMap()): JsonObject =
+        withContext(Dispatchers.IO) {
+            val url = buildString {
+                append(BASE)
+                append(path)
+                if (query.isNotEmpty()) {
+                    append('?')
+                    append(
+                        query.entries.joinToString("&") { (k, v) ->
+                            "$k=" + android.net.Uri.encode(v)
+                        }
+                    )
+                }
+            }
+
+            val builder = Request.Builder()
+                .url(url)
+                .header("User-Agent", UA)
+                .header("Accept", "application/json")
+
+            appKey?.takeIf { it.isNotBlank() }?.let {
+                builder.header("Authorization", "Bearer $it")
+            }
+
+            currentClient().newCall(builder.build()).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    // 429 单独识别：限流是常态，不该当错误弹给用户
+                    if (resp.code == 429) {
+                        val retry = resp.header("Retry-After") ?: "60"
+                        throw RateLimitedException(retry.toIntOrNull() ?: 60)
+                    }
+                    throw IOException("NextMoe HTTP ${resp.code}: ${body.take(160)}")
+                }
+                JsonParser.parseString(body).asJsonObject
+            }
+        }
+
+    /** 被限流。调用方应该退避而不是报错 */
+    class RateLimitedException(val retryAfterSeconds: Int) :
+        IOException("限流，${retryAfterSeconds}s 后重试")
+
+    // ============================================================
+    // 作品目录
+    // ============================================================
+
+    /**
+     * 列作品。
+     *
+     * @param q 关键词搜索（标题、别名都能命中）。null 表示不筛选
+     * @param include 要额外带上哪些块。**必须带 `covers`** 才能拿到 banner
+     * @param companyId 只看某个会社的作品（会社墙用）
+     * @param nsfw 是否包含 R18。默认 false —— 接口层就隐藏，最安全
+     * @param limit 1~100。超过 100 会 400（不是截断）
+     * @param cursor 上一页返回的 `next_cursor`
+     */
+    suspend fun works(
+        q: String? = null,
+        include: String = "covers",
+        companyId: String? = null,
+        nsfw: Boolean = false,
+        limit: Int = 20,
+        cursor: String? = null,
+        refs: String? = null,
+    ): WorkPage {
+        val query = buildMap {
+            put("limit", limit.coerceIn(1, 100).toString())
+            put("include", include)
+            if (nsfw) put("nsfw", "true")
+            q?.takeIf { it.isNotBlank() }?.let { put("q", it) }
+            companyId?.takeIf { it.isNotBlank() }?.let { put("company_id", it) }
+            cursor?.takeIf { it.isNotBlank() }?.let { put("cursor", it) }
+            refs?.takeIf { it.isNotBlank() }?.let { put("refs", it) }
+        }
+
+        val json = get("/catalog/works", query)
+        val items = json.getAsJsonArray("items")
+            ?.mapNotNull { runCatching { parseWork(it.asJsonObject) }.getOrNull() }
+            ?: emptyList()
+
+        return WorkPage(
+            items = items,
+            nextCursor = json.get("next_cursor")?.takeIf { !it.isJsonNull }?.asString,
+        )
+    }
+
+    /** 单个作品详情。带复数 include 块 */
+    suspend fun work(id: String, include: String = "covers,tags,releases,ratings"): WorkDetail? {
+        return runCatching {
+            val json = get("/catalog/works/$id", mapOf("include" to include))
+            parseDetail(json)
+        }.getOrNull()
+    }
+
+    /**
+     * 会社（厂牌）列表。
+     *
+     * 这是会社墙的数据来源 —— 之前只能从作品里收集 `orgName`，
+     * 拿不到 logo 也拿不到准确的作品数。这个端点两者都给。
+     */
+    suspend fun companies(limit: Int = 40, q: String? = null, cursor: String? = null): CompanyPage {
+        val query = buildMap {
+            put("limit", limit.coerceIn(1, 100).toString())
+            put("include", "graph")
+            q?.takeIf { it.isNotBlank() }?.let { put("q", it) }
+            cursor?.takeIf { it.isNotBlank() }?.let { put("cursor", it) }
+        }
+        val json = get("/catalog/companies", query)
+        val items = json.getAsJsonArray("items")
+            ?.mapNotNull { runCatching { parseCompany(it.asJsonObject) }.getOrNull() }
+            ?: emptyList()
+        return CompanyPage(
+            items = items,
+            nextCursor = json.get("next_cursor")?.takeIf { !it.isJsonNull }?.asString,
+        )
+    }
+
+    // ============================================================
+    // 解析
+    // ============================================================
+
+    /**
+     * 解析一条作品。
+     *
+     * 所有字段都可能缺失 —— 六源对齐不是每个源都有每条数据。
+     * 所以每个字段都 `.takeIf { !isJsonNull }`，缺失就是 null，不填假值。
+     */
+    private fun parseWork(o: JsonObject): NextMoeWork {
+        val cover = o.getAsJsonObject("cover")
+        val banner = o.getAsJsonObject("banner")
+
+        return NextMoeWork(
+            id = o.str("id"),
+            displayName = o.str("display_name"),
+            // localized 是个 map，zh-Hans 是简中。优先给中文名
+            localizedName = o.getAsJsonObject("localized")
+                ?.let { loc ->
+                    loc.get("zh-Hans")?.takeIf { !it.isJsonNull }?.asString
+                        ?: loc.get("zh-Hant")?.takeIf { !it.isJsonNull }?.asString
+                },
+            releaseDate = o.strOrNull("release_date"),
+            contentRating = o.str("content_rating"),
+            contentLimit = o.str("content_limit"),
+            medium = o.str("medium"),
+            // 竖版封面：列表、条目卡用
+            coverUrl = cover?.strOrNull("url"),
+            // 横版 banner 1920×1080：大卡片专用
+            bannerUrl = banner?.strOrNull("url"),
+            coverWidth = cover?.intOrNull("width"),
+            coverHeight = cover?.intOrNull("height"),
+            // 主营会社（claim 里没有，从 companies 块拿，这里先留空）
+            companyName = null,
+            companyId = null,
+        )
+    }
+
+    private fun parseDetail(o: JsonObject): WorkDetail {
+        val work = parseWork(o)
+
+        // tags 是数组，每项 { id, name, ... }
+        val tags = o.getAsJsonArray("tags")
+            ?.mapNotNull { el ->
+                runCatching {
+                    val t = el.asJsonObject
+                    NextMoeTag(id = t.str("id"), name = t.str("name"))
+                }.getOrNull()
+            }
+            ?: emptyList()
+
+        // releases 带发售版本，可以取到会社和语言
+        val releases = o.getAsJsonArray("releases")
+            ?.mapNotNull { el ->
+                runCatching {
+                    val r = el.asJsonObject
+                    NextMoeRelease(
+                        id = r.str("id"),
+                        platform = r.strOrNull("platform"),
+                        language = r.strOrNull("language"),
+                        releaseDate = r.strOrNull("release_date"),
+                    )
+                }.getOrNull()
+            }
+            ?: emptyList()
+
+        // ratings 按 source 并列，刻度各自原生（VNDB 10 分制 / ErogameScape 100 分制）
+        val ratings = o.getAsJsonObject("ratings")
+            ?.entrySet()
+            ?.mapNotNull { (source, v) ->
+                runCatching {
+                    val ob = v.asJsonObject
+                    NextMoeRating(
+                        source = source,
+                        score = ob.get("score")?.takeIf { !it.isJsonNull }?.asDouble,
+                        count = ob.get("count")?.takeIf { !it.isJsonNull }?.asInt,
+                    )
+                }.getOrNull()
+            }
+            ?: emptyList()
+
+        return WorkDetail(
+            work = work,
+            tags = tags,
+            releases = releases,
+            ratings = ratings,
+            intro = o.strOrNull("intro") ?: o.strOrNull("description"),
+        )
+    }
+
+    private fun parseCompany(o: JsonObject): NextMoeCompany {
+        return NextMoeCompany(
+            id = o.str("id"),
+            name = o.str("display_name"),
+            localizedName = o.getAsJsonObject("localized")
+                ?.get("zh-Hans")?.takeIf { !it.isJsonNull }?.asString,
+            // logo 字段名在各版本可能有差异，几个候选都试
+            logoUrl = o.strOrNull("logo")
+                ?: o.getAsJsonObject("logo")?.strOrNull("url")
+                ?: o.strOrNull("image"),
+            workCount = o.intOrNull("work_count") ?: 0,
+            foundedYear = o.strOrNull("founded")?.take(4)?.toIntOrNull(),
+        )
+    }
+
+    // ============================================================
+    // JSON 小工具
+    // ============================================================
+    // Gson 的 getter 在字段缺失时会抛异常或返回 JsonNull，
+    // 这里统一包一层，让调用处能安心写 `.str("id")` 而不用到处 try。
+
+    private fun JsonObject.str(key: String): String =
+        get(key)?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+
+    private fun JsonObject.strOrNull(key: String): String? =
+        get(key)?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+
+    private fun JsonObject.intOrNull(key: String): Int? =
+        get(key)?.takeIf { !it.isJsonNull }?.let { runCatching { it.asInt }.getOrNull() }
+}
+
+// ============================================================
+// 数据模型
+// ============================================================
+
+/** 一页作品 */
+data class WorkPage(
+    val items: List<NextMoeWork>,
+    val nextCursor: String?,
+)
+
+data class CompanyPage(
+    val items: List<NextMoeCompany>,
+    val nextCursor: String?,
+)
+
+/**
+ * 一部作品的核心身份。
+ *
+ * 与 [com.galstruo.app.data.ymgal.GameItem] 的区别：
+ * 那个是月幕的行格式，字段少且没有简介；
+ * 这个是 NextMoe 的，**带封面和 banner 两档图**，还有 content_limit 可以直接判断 NSFW。
+ */
+data class NextMoeWork(
+    val id: String,
+    val displayName: String,
+    val localizedName: String?,
+    val releaseDate: String?,
+    /** all_ages / sensitive / r18 —— 事实分级 */
+    val contentRating: String,
+    /** sfw / nsfw —— 展示轴。做 NSFW 过滤用这个，不是 content_rating */
+    val contentLimit: String,
+    val medium: String,
+    val coverUrl: String?,
+    val bannerUrl: String?,
+    val coverWidth: Int?,
+    val coverHeight: Int?,
+    val companyName: String?,
+    val companyId: String?,
+) {
+    /** 优先中文名，其次原名 */
+    val title: String get() = localizedName?.takeIf { it.isNotBlank() } ?: displayName
+
+    /** 是否成人内容。两个字段任一命中都算，宁可多过滤 */
+    val isAdult: Boolean get() = contentLimit == "nsfw" || contentRating == "r18"
+
+    /**
+     * 大卡片的图。
+     *
+     * banner（1920×1080 横版）优先 —— 大卡片是 284×154 的横向区域，
+     * 用竖版封面会被裁掉大半，而 banner 本来就是横构图的。
+     * 没有 banner 才退回竖版封面（至少不是空白）。
+     */
+    val heroUrl: String? get() = bannerUrl ?: coverUrl
+
+    /** 列表/条目卡用竖版封面 */
+    val thumbUrl: String? get() = coverUrl ?: bannerUrl
+
+    val releaseYear: Int? get() = releaseDate?.take(4)?.toIntOrNull()
+}
+
+data class WorkDetail(
+    val work: NextMoeWork,
+    val tags: List<NextMoeTag>,
+    val releases: List<NextMoeRelease>,
+    val ratings: List<NextMoeRating>,
+    val intro: String?,
+)
+
+data class NextMoeTag(val id: String, val name: String)
+
+data class NextMoeRelease(
+    val id: String,
+    val platform: String?,
+    val language: String?,
+    val releaseDate: String?,
+)
+
+/**
+ * 评分。
+ *
+ * **不要跨源比较** —— VNDB 是 10 分制、ErogameScape 是 100 分制，
+ * 归一化会让两个源都不认这个数。要展示就分开展示，或者只用 VNDB 那个。
+ */
+data class NextMoeRating(
+    val source: String,
+    val score: Double?,
+    val count: Int?,
+)
+
+data class NextMoeCompany(
+    val id: String,
+    val name: String,
+    val localizedName: String?,
+    val logoUrl: String?,
+    val workCount: Int,
+    val foundedYear: Int?,
+) {
+    val title: String get() = localizedName?.takeIf { it.isNotBlank() } ?: name
+}

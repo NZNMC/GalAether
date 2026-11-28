@@ -1,0 +1,472 @@
+package com.galstruo.app.ui.detail
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.galstruo.app.data.netdisk.NetdiskResolver
+import com.galstruo.app.data.searchgal.SearchGalItem
+import com.galstruo.app.data.searchgal.SearchGalPlatform
+import com.galstruo.app.ui.components.Badge
+import com.galstruo.app.ui.components.BadgeTone
+import com.galstruo.app.ui.components.PlayLoadingIndicator
+import com.galstruo.app.ui.theme.AppText
+import com.galstruo.app.ui.theme.Sp
+
+/**
+ * 「更多站」聚合搜索结果。
+ *
+ * ## 这一版修了什么
+ * 上一版的问题（用户报的）：
+ * 1. **一大堆不相关的结果** —— SearchGal 会把名字里含任意词的都返回，
+ *    没有做相关性判断；
+ * 2. **不能收起来** —— 每个平台的每条结果全部平铺，27 个站 × N 条 = 几百行，
+ *    页面被撑爆且找不到重点。
+ *
+ * ## 现在的做法
+ * - **每个平台默认折叠**，只显示「平台名 + N 条」，点一下才展开；
+ * - **默认只展开相关性最高的那个平台**（用户最可能想要的就是它）；
+ * - 每条结果前显示**相关度**标记：标题完全匹配 / 包含主要词 / 都不同；
+ * - 不相关的条目**默认隐藏**，折叠区底部有「显示全部 N 条（含不相关）」可以放开。
+ *
+ * ## 相关性怎么算
+ * 不做复杂的字符串相似度 —— 对 galgame 名字这种混合了中日英的文本，
+ * 复杂算法反而更容易误判。只用三层简单规则：
+ * 1. 标题里含游戏的中文名 → 最相关
+ * 2. 标题里含原名（日文）→ 相关
+ * 3. 标题里只含会社名 → 弱相关
+ * 都不命中 → 不相关，默认隐藏。
+ */
+@Composable
+fun SearchGalTab(vm: GameDetailViewModel) {
+    when {
+        vm.sgLoading && vm.sgPlatforms.isEmpty() -> {
+            val progress = vm.sgProgress
+            Column(Modifier.padding(horizontal = Sp.gutter)) {
+                RowInProgress(
+                    if (progress != null) "已搜索 ${progress.first}/${progress.second} 个站…"
+                    else "正在搜索资源站…"
+                )
+            }
+        }
+
+        vm.sgPlatforms.isEmpty() && vm.sgSearched ->
+            HintText(vm.sgError ?: "没有找到资源。可以先在「直链下载」「网盘」里看看，或换个名字再搜。")
+
+        vm.sgPlatforms.isEmpty() ->
+            HintText("点「资源」标题右侧的「查找资源」，会同时搜索直链、网盘与 27+ 个资源站")
+
+        else -> SearchGalResults(vm)
+    }
+}
+
+@Composable
+private fun SearchGalResults(vm: GameDetailViewModel) {
+    // 每个平台的展开状态。默认只展开第一个（相关度最高的那个）
+    val expanded = remember(vm.sgPlatforms) {
+        mutableStateMapOf<String, Boolean>().apply {
+            vm.sgPlatforms.firstOrNull()?.let { put(it.name, true) }
+        }
+    }
+
+    // 每个平台是否「显示全部（含不相关）」
+    val showAll = remember(vm.sgPlatforms) { mutableStateMapOf<String, Boolean>() }
+
+    val gameWords = remember(vm) { relevanceWords(vm) }
+
+    Column(Modifier.padding(horizontal = Sp.gutter)) {
+        // ---- 顶部汇总 ----
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "在 ${vm.sgPlatforms.size} 个站找到结果",
+                style = AppText.statLabel,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "点站名展开",
+                style = AppText.metaTiny,
+                color = MaterialTheme.colorScheme.outline,
+            )
+        }
+
+        Spacer(Modifier.height(Sp.snug))
+
+        vm.sgPlatforms.forEach { platform ->
+            val isExpanded = expanded[platform.name] == true
+            val all = showAll[platform.name] == true
+
+            PlatformBlock(
+                platform = platform,
+                expanded = isExpanded,
+                showAllItems = all,
+                gameWords = gameWords,
+                onToggle = {
+                    expanded[platform.name] = !isExpanded
+                },
+                onToggleAll = {
+                    showAll[platform.name] = !all
+                },
+                onResolveNetdisk = { item ->
+                    vm.resolveAndDownload(item)
+                },
+            )
+        }
+    }
+}
+
+/**
+ * 一个平台的折叠块。
+ *
+ * 折叠时只占一行（站名 + 相关数/总数 + 箭头），展开后列出条目。
+ * 这样即使有 27 个站，页面也只是一屏多一点的列表，扫得完。
+ */
+@Composable
+private fun PlatformBlock(
+    platform: SearchGalPlatform,
+    expanded: Boolean,
+    showAllItems: Boolean,
+    gameWords: List<String>,
+    onToggle: () -> Unit,
+    onToggleAll: () -> Unit,
+    onResolveNetdisk: (SearchGalItem) -> Unit,
+) {
+    // 给每条结果打相关度
+    val scored = remember(platform, gameWords) {
+        platform.items.map { it to relevanceOf(it.name, gameWords) }
+    }
+    val relevant = scored.filter { it.second > 0 }
+    val irrelevant = scored.filter { it.second == 0 }
+    val visible = if (showAllItems) scored else relevant
+
+    // 箭头旋转（弹性，符合全局动效语言）
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.62f,
+            stiffness = 360f,
+        ),
+        label = "chevron",
+    )
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+    ) {
+        // ---- 折叠头 ----
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onToggle)
+                .padding(horizontal = 10.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                platform.name,
+                style = AppText.rowTitle,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+
+            Spacer(Modifier.width(Sp.snug))
+
+            // 相关数量比总数更有信息量，所以放前面
+            if (relevant.isNotEmpty()) {
+                Badge("${relevant.size} 条相关", BadgeTone.Neutral)
+            } else {
+                Badge("${platform.items.size} 条", BadgeTone.Neutral)
+            }
+
+            platform.tags.take(2).forEach { tag ->
+                Spacer(Modifier.width(Sp.tight))
+                Badge(tagLabel(tag), BadgeTone.Neutral)
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            Icon(
+                Icons.Rounded.ExpandMore,
+                contentDescription = if (expanded) "收起" else "展开",
+                tint = MaterialTheme.colorScheme.outline,
+                modifier = Modifier
+                    .size(18.dp)
+                    .rotate(rotation),
+            )
+        }
+
+        // ---- 展开内容 ----
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 320f),
+            ) + fadeIn(),
+            exit = shrinkVertically(
+                animationSpec = spring(dampingRatio = 0.8f, stiffness = 400f),
+            ) + fadeOut(),
+        ) {
+            Column(Modifier.padding(start = 10.dp, end = 4.dp, bottom = Sp.base)) {
+                if (visible.isEmpty()) {
+                    Text(
+                        "这个站没有相关结果",
+                        style = AppText.meta,
+                        color = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.padding(vertical = Sp.snug),
+                    )
+                } else {
+                    // 最多先显示 8 条，避免单个站把页面撑爆
+                    visible.take(8).forEach { (item, score) ->
+                        SearchGalResultRow(
+                            item = item,
+                            score = score,
+                            onResolveNetdisk = { onResolveNetdisk(item) },
+                        )
+                    }
+                    if (visible.size > 8) {
+                        Text(
+                            "还有 ${visible.size - 8} 条…",
+                            style = AppText.metaTiny,
+                            color = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.padding(start = 2.dp, top = Sp.tight),
+                        )
+                    }
+                }
+
+                // ---- 显示/隐藏不相关 ----
+                if (irrelevant.isNotEmpty()) {
+                    Spacer(Modifier.height(Sp.tight))
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onToggleAll)
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (showAllItems) "隐藏 ${irrelevant.size} 条不相关"
+                            else "显示 ${irrelevant.size} 条不相关",
+                            style = AppText.metaTiny,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 一条聚合结果。
+ *
+ * ## 比上一版多了什么
+ * - **相关度标记**：一眼看出这条是不是你要的
+ * - **直接下载按钮**：如果这条是网盘链接且解析器支持，
+ *   点它就解析成直链并交给下载管理器 —— 不用再复制去浏览器
+ */
+@Composable
+private fun SearchGalResultRow(
+    item: SearchGalItem,
+    score: Int,
+    onResolveNetdisk: () -> Unit,
+) {
+    val context = LocalContext.current
+    val canResolve = remember(item.url) { NetdiskResolver.canResolve(item.url) }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // 相关度色点：3=强 2=中 1=弱 0=不相关
+        Box(
+            Modifier
+                .size(6.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(
+                    when (score) {
+                        3 -> MaterialTheme.colorScheme.primary
+                        2 -> MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                        1 -> MaterialTheme.colorScheme.outlineVariant
+                        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                    }
+                )
+        )
+        Spacer(Modifier.width(Sp.snug))
+
+        Text(
+            item.name,
+            style = AppText.meta,
+            color = if (score > 0) MaterialTheme.colorScheme.onSurface
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+
+        // 网盘链接且可解析 → 给下载按钮
+        if (canResolve) {
+            SmallIconBtn(
+                icon = Icons.Rounded.Download,
+                desc = "解析并下载",
+                onClick = onResolveNetdisk,
+            )
+        }
+
+        SmallIconBtn(
+            icon = Icons.Rounded.ContentCopy,
+            desc = "复制链接",
+            onClick = { copyToClipboard(context, item.url) },
+        )
+        SmallIconBtn(
+            icon = Icons.Rounded.OpenInNew,
+            desc = "打开",
+            onClick = {
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse(item.url),
+                        )
+                    )
+                }.onFailure {
+                    android.widget.Toast
+                        .makeText(context, "无法打开链接", android.widget.Toast.LENGTH_SHORT)
+                        .show()
+                }
+            },
+        )
+    }
+}
+
+/** 行内小图标按钮，32dp 命中区 */
+@Composable
+private fun SmallIconBtn(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    desc: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .size(32.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon,
+            contentDescription = desc,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
+// ============================================================
+// 相关性
+// ============================================================
+
+/**
+ * 从 ViewModel 里取"用来判断相关性的词"。
+ *
+ * 一个作品会有多个名字（中文名、日文原名、英文名），
+ * 资源站的标题里可能用任何一个。所以全部收集起来。
+ */
+private fun relevanceWords(vm: GameDetailViewModel): List<String> {
+    val words = mutableListOf<String>()
+    runCatching {
+        val d = vm.detail ?: return emptyList<String>()
+        listOfNotNull(d.name, d.chineseName)
+            .map { it.trim() }
+            .filter { it.length >= 2 }
+            .forEach { words.add(it.lowercase()) }
+    }
+    return words.distinct()
+}
+
+/**
+ * 算一条结果的相关度。
+ *
+ * 返回值：
+ * - **3** 标题包含完整的某个名字（最相关 —— 基本就是这个游戏）
+ * - **2** 标题包含某个名字的**前 60%**（可能是同系列或续作）
+ * - **1** 标题包含某个名字里的**长词**（弱相关 —— 可能只是同系列）
+ * - **0** 不相关
+ *
+ * 为什么用"前 60%"而不是编辑距离：galgame 标题里常带
+ * 「～」「【」、副标题、汉化组标记，编辑距离会被这些噪声拖垮，
+ * 而"前缀包含"对这种情况非常稳。
+ */
+internal fun relevanceOf(title: String, words: List<String>): Int {
+    if (words.isEmpty()) return 1   // 没有参照词时全部算弱相关，不误杀
+    val t = title.lowercase()
+
+    for (w in words) {
+        if (t.contains(w)) return 3
+    }
+
+    // 前缀匹配。
+    //
+    // 为什么取 60% 而不是固定几个字：
+    // "初恋女友"(4字) 取 60% = 2 字 "初恋" —— 这正是用户搜索时打的词，
+    // 而取 3 字 "初恋女" 就把 "初恋物语" 这类同前缀作品漏掉了。
+    // 对日文长名（如 "恋×シンアイ彼女" 9字）取 60% = 5 字，仍足够区分。
+    //
+    // 下限 2：中文里 2 个字已经有意义（"初恋""学园"），
+    // 1 个字太容易误命中（"恋" 会命中所有恋爱题材）。
+    for (w in words) {
+        val len = (w.length * 0.6f).toInt().coerceAtLeast(2)
+        val head = w.take(len)
+        if (head.length >= 2 && t.contains(head)) return 2
+    }
+
+    // 长词命中：把名字按空格/符号切成词，任一长词出现就算弱相关
+    for (w in words) {
+        val parts = w.split(' ', '　', '・', '-', '－', ':', '：', '～', '~', '!', '！', '?', '？')
+            .filter { it.length >= 4 }
+        for (p in parts) {
+            if (t.contains(p)) return 1
+        }
+    }
+
+    return 0
+}

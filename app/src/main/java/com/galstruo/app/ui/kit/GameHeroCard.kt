@@ -80,12 +80,24 @@ fun GameHeroCard(
     tagLabel: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * 横版大图（banner）。
+     *
+     * 大卡片是 284×154 的**横向**区域。竖版封面 crop 进去会被裁掉上下大半，
+     * 只剩中间一条 —— 这是之前"大卡片图很怪"的真正原因。
+     * NextMoe 的 `banner` 是 1920×1080 横构图，正好适配。
+     *
+     * 传 null 时自动退回 [coverUrl]，至少不是空白。
+     */
+    bannerUrl: String? = null,
     cardWidth: androidx.compose.ui.unit.Dp = 284.dp,
     artHeight: androidx.compose.ui.unit.Dp = 154.dp,
     barHeight: androidx.compose.ui.unit.Dp = 50.dp,
 ) {
     val themeFallback = MaterialTheme.colorScheme.primary
-    var coverColor by remember(coverUrl) { mutableStateOf(themeFallback) }
+    // banner 优先：横版区域配横版图，不裁切
+    val imageUrl = bannerUrl ?: coverUrl
+    var coverColor by remember(imageUrl) { mutableStateOf(themeFallback) }
 
     // 圆角只在这个 Box 上声明一次,内部所有内容都被它裁切
     val shape = RoundedCornerShape(20.dp)
@@ -108,11 +120,11 @@ fun GameHeroCard(
                 // 封面图。用 AsyncImage 并接管 onSuccess 拿到 Bitmap 取色。
                 AsyncImage(
                     model = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
-                        .data(coverUrl)
+                        .data(imageUrl)
                         .scale(Scale.FILL)
                         // 请求小尺寸就够了:卡片宽 284dp，2x 屏约 568px。
                         // 取 512 既能保证清晰，又能让 Palette 取色更快。
-                        .size(512)
+                        .size(640)
                         .build(),
                     contentDescription = title,
                     contentScale = ContentScale.Crop,
@@ -121,7 +133,7 @@ fun GameHeroCard(
                         // Coil 2.x 的 image 可能是 BitmapDrawable 或 VectorDrawable,
                         // 只有 BitmapDrawable 能取到 Bitmap。取不到就保持主题兜底色。
                         val bmp: Bitmap? = (state.result.drawable as? BitmapDrawable)?.bitmap
-                        coverColor = CoverColor.cached(coverUrl, bmp, themeFallback)
+                        coverColor = CoverColor.cached(imageUrl, bmp, themeFallback)
                     },
                 )
 

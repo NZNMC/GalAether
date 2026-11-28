@@ -9,6 +9,7 @@ import com.galstruo.app.data.kungal.KungalApi
 import com.galstruo.app.data.kungal.KungalAuth
 import com.galstruo.app.data.kungal.KungalResource
 import com.galstruo.app.data.download.DownloadManager
+import com.galstruo.app.data.netdisk.NetdiskResolver
 import com.galstruo.app.data.library.Attachment
 import com.galstruo.app.data.library.AttachmentStore
 import com.galstruo.app.data.library.ChineseStatus
@@ -452,6 +453,102 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
     }
 
     // ---- 直链下载:把权限申请与智能归档的编排留在 VM,界面只负责显示 ----
+
+    /**
+     * 解析一条资源站结果里的网盘链接，解析成功后直接开始下载。
+     *
+     * ## 为什么放在 VM
+     * 解析是网络操作 + 要更新界面状态（解析中 / 失败原因），
+     * 塞在 Composable 里会让重组时重复触发。
+     *
+     * ## 流程
+     * 1. 从 URL 里尝试提取提取码（很多链接形如 `...?pwd=abcd` 或 `.../xxx?password=abcd`）
+     * 2. 调 [NetdiskResolver] 解析成直链
+     * 3. 用直链构造一个 [ShinnkuFile] 交给现有的 [DownloadManager]
+     *
+     * ## 为什么复用 ShinnkuFile
+     * 下载管理器只认这个类型，而它的字段（fileName / url / type）正好够用。
+     * 为网盘再引入一个类型会让 DownloadManager、下载页、归档逻辑全部要改一遍，
+     * 收益为零。
+     */
+    fun resolveAndDownload(item: com.galstruo.app.data.searchgal.SearchGalItem) {
+        if (netdiskResolving != null) return   // 已经在解析别的了
+
+        viewModelScope.launch {
+            netdiskResolving = item.name
+            netdiskError = null
+            try {
+                val pwd = extractPassword(item.url)
+                val result = NetdiskResolver.resolve(item.url, pwd)
+
+                result.fold(
+                    onSuccess = { link ->
+                        // 文件名：解析器给不到就用条目标题，至少要有个有意义的名字，
+                        // 否则下载页会显示一串 hash
+                        val name = link.fileName
+                            .takeIf { it.isNotBlank() && it != "未命名文件" }
+                            ?: item.name
+                        netdiskMessage = "开始下载 $name"
+                        runCatching {
+                            DownloadManager.startDirect(
+                                url = link.directUrl,
+                                fileName = name,
+                                typeLabel = "网盘",
+                            )
+                        }.onFailure { netdiskError = "下载启动失败：${it.message}" }
+                    },
+                    onFailure = { e ->
+                        netdiskError = e.message ?: "解析失败"
+                    },
+                )
+            } catch (e: Exception) {
+                netdiskError = e.message ?: "解析异常"
+            } finally {
+                netdiskResolving = null
+            }
+        }
+    }
+
+    /**
+     * 从分享链接里抽提取码。
+     *
+     * 常见形式：
+     * - `https://pan.quark.cn/s/xxxx?pwd=1234`
+     * - `https://pan.baidu.com/s/xxx?pwd=abcd`
+     * - `https://wwi.lanzoup.com/xxxx`  （蓝奏云密码在页面里，URL 没有）
+     * - 有些站把提取码写在标题里，形如 `[abcd]`
+     *
+     * 抽不到就返回 null —— 传空串会被解析器当成"有密码但为空"，反而失败。
+     */
+    private fun extractPassword(url: String): String? {
+        val patterns = listOf(
+            Regex("""[?&](?:pwd|password|code|passcode|extract)=([A-Za-z0-9]{2,12})"""),
+            Regex("""提取码[:：\s]*([A-Za-z0-9]{4,8})"""),
+            Regex("""\[([A-Za-z0-9]{4,8})]"""),
+        )
+        for (p in patterns) {
+            val m = p.find(url)
+            if (m != null) return m.groupValues[1]
+        }
+        return null
+    }
+
+    /** 正在解析的条目标题，null 表示空闲 */
+    var netdiskResolving by mutableStateOf<String?>(null)
+        private set
+
+    /** 解析失败的提示 */
+    var netdiskError by mutableStateOf<String?>(null)
+        private set
+
+    /** 解析成功 / 已开始的提示 */
+    var netdiskMessage by mutableStateOf<String?>(null)
+        private set
+
+    fun clearNetdiskMessage() {
+        netdiskError = null
+        netdiskMessage = null
+    }
 
     /**
      * 开始下载前先要通知权限(安卓 13+)与存储权限(安卓 9 及以下)。

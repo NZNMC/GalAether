@@ -54,6 +54,24 @@ data class UiSettings(
     val showJapaneseNames: Boolean = false, // 列表显示日文原名
     val skippedVersion: String = "",     // 已选择跳过的更新版本(不重复提示)
 
+    // ---- 新增:外部服务配置 ----
+
+    /**
+     * 自建网盘解析服务地址（netdisk-fast-download）。
+     *
+     * 留空则用代码里的公共实例。公共实例能用但不保证稳定，
+     * 而且不共享 123/UC 等需要登录的账号 —— 所以自建成功率最高。
+     */
+    val netdiskHost: String = "",
+
+    /**
+     * NextMoe 应用密钥（nmk_ 开头）。
+     *
+     * 留空也能读目录（匿名 30 次/分），填了提到 60/分、50000/日。
+     * 这个值存在 DataStore 里，不上传到任何地方。
+     */
+    val nextMoeKey: String = "",
+
     // ---- 新增:内容雷达 / 剧透 / 密度 ----
     /** 剧透闸门(安全/轻微/全开) */
     val spoilerGate: SpoilerGate = SpoilerGate.SAFE,
@@ -125,6 +143,8 @@ class SettingsStore(private val context: Context) {
             showHomeRecent = p[KEY_SHOW_HOME_RECENT] ?: true,
             showJapaneseNames = p[KEY_SHOW_JP_NAMES] ?: false,
             skippedVersion = p[KEY_SKIPPED_VERSION] ?: "",
+        netdiskHost = p[KEY_NETDISK_HOST] ?: "",
+        nextMoeKey = p[KEY_NEXTMOE_KEY] ?: "",
             spoilerGate = SpoilerGate.fromName(p[KEY_SPOILER_GATE]),
             showRadarInList = p[KEY_RADAR_IN_LIST] ?: true,
             showLibraryMeta = p[KEY_LIBRARY_META] ?: true,
@@ -223,6 +243,18 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setShowJapaneseNames(on: Boolean) {
         context.dataStore.edit { it[KEY_SHOW_JP_NAMES] = on }
+    }
+
+    /** 自建网盘解析服务地址 */
+    suspend fun setNetdiskHost(host: String) {
+        context.dataStore.edit { it[KEY_NETDISK_HOST] = host.trim() }
+        com.galstruo.app.data.netdisk.NetdiskResolver.customHost = host.trim().ifBlank { null }
+    }
+
+    /** NextMoe 应用密钥 */
+    suspend fun setNextMoeKey(key: String) {
+        context.dataStore.edit { it[KEY_NEXTMOE_KEY] = key.trim() }
+        com.galstruo.app.data.nextmoe.NextMoeApi.appKey = key.trim().ifBlank { null }
     }
 
     suspend fun setSkippedVersion(version: String) {
@@ -334,6 +366,8 @@ class SettingsStore(private val context: Context) {
             it[KEY_SHOW_HOME_RECENT] = s.showHomeRecent
             it[KEY_SHOW_JP_NAMES] = s.showJapaneseNames
             it[KEY_SKIPPED_VERSION] = s.skippedVersion
+            it[KEY_NETDISK_HOST] = s.netdiskHost
+            it[KEY_NEXTMOE_KEY] = s.nextMoeKey
             it[KEY_SPOILER_GATE] = s.spoilerGate.name
             it[KEY_RADAR_IN_LIST] = s.showRadarInList
             it[KEY_LIBRARY_META] = s.showLibraryMeta
@@ -380,6 +414,8 @@ class SettingsStore(private val context: Context) {
         val KEY_SHOW_HOME_RECENT = booleanPreferencesKey("show_home_recent")
         val KEY_SHOW_JP_NAMES = booleanPreferencesKey("show_japanese_names")
         val KEY_SKIPPED_VERSION = stringPreferencesKey("skipped_version")
+    private val KEY_NETDISK_HOST = stringPreferencesKey("netdisk_host")
+    private val KEY_NEXTMOE_KEY = stringPreferencesKey("nextmoe_key")
         val KEY_SPOILER_GATE = stringPreferencesKey("spoiler_gate")
         val KEY_RADAR_IN_LIST = booleanPreferencesKey("radar_in_list")
         val KEY_LIBRARY_META = booleanPreferencesKey("library_meta")

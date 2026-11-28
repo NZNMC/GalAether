@@ -535,100 +535,6 @@ private fun NetdiskLinksDialog(res: KungalResource, onDismiss: () -> Unit) {
 
 /** tab 2:SearchGal 聚合(27+ 站) */
 @Composable
-private fun SearchGalTab(vm: GameDetailViewModel) {
-    val context = LocalContext.current
-    when {
-        vm.sgLoading && vm.sgPlatforms.isEmpty() -> {
-            val progress = vm.sgProgress
-            Column(Modifier.padding(horizontal = Sp.gutter)) {
-                RowInProgress(
-                    if (progress != null) "已搜索 ${progress.first}/${progress.second} 个站…"
-                    else "正在搜索 27+ 个资源站…"
-                )
-                if (progress != null && progress.second > 0) {
-                    LinearProgressIndicator(
-                        progress = { progress.first.toFloat() / progress.second },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(2.dp)),
-                    )
-                }
-            }
-        }
-
-        vm.sgPlatforms.isEmpty() && vm.sgSearched -> HintText(vm.sgError ?: "没有找到资源")
-        vm.sgPlatforms.isEmpty() -> HintText("点右上角「查找资源」,会同时搜索直链、网盘与 27+ 个资源站")
-
-        else -> Column(Modifier.padding(horizontal = Sp.gutter)) {
-            Text(
-                "在 ${vm.sgPlatforms.size} 个资源站找到结果(发布页链接)",
-                style = AppText.statLabel,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            vm.sgPlatforms.forEach { platform ->
-                Spacer(Modifier.height(Sp.base))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        platform.name,
-                        style = AppText.rowTitle,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.width(Sp.tight))
-                    platform.tags.forEach { tag ->
-                        Badge(tagLabel(tag), BadgeTone.Neutral)
-                        Spacer(Modifier.width(Sp.tight))
-                    }
-                }
-                platform.items.forEach { item ->
-                    SearchGalRow(item)
-                }
-            }
-        }
-    }
-}
-
-/** 一条聚合结果:名称 + 打开/复制 */
-@Composable
-private fun SearchGalRow(item: SearchGalItem) {
-    val context = LocalContext.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = Sp.snug),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            item.name,
-            style = AppText.meta,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = { copyToClipboard(context, item.url) }) {
-            Icon(
-                Icons.Rounded.ContentCopy,
-                contentDescription = "复制链接",
-                modifier = Modifier.size(16.dp),
-            )
-        }
-        IconButton(onClick = {
-            runCatching {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url)))
-            }.onFailure { Toast.makeText(context, "无法打开链接", Toast.LENGTH_SHORT).show() }
-        }) {
-            Icon(
-                Icons.Rounded.OpenInNew,
-                contentDescription = "打开",
-                modifier = Modifier.size(16.dp),
-            )
-        }
-    }
-}
-
-/** 附属资源徽章:显示类型 + 标题,长按可删 */
-@Composable
 private fun AttachmentChip(a: Attachment, onRemove: () -> Unit) {
     val context = LocalContext.current
     Row(
@@ -772,7 +678,7 @@ private fun AddAttachmentDialog(
 // ---- 小工具 ----
 
 @Composable
-private fun RowInProgress(label: String) {
+internal fun RowInProgress(label: String) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -786,7 +692,7 @@ private fun RowInProgress(label: String) {
 }
 
 @Composable
-private fun HintText(text: String) {
+internal fun HintText(text: String) {
     Text(
         text,
         style = AppText.statLabel,
@@ -802,7 +708,7 @@ internal fun copyToClipboard(context: Context, text: String) {
 }
 
 /** SearchGal 平台标签转中文 */
-private fun tagLabel(tag: String): String = when (tag) {
+internal fun tagLabel(tag: String): String = when (tag) {
     "NoReq" -> "免登录"
     "Login" -> "需登录"
     "LoginPay" -> "需登录付费"
