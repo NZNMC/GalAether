@@ -3,13 +3,11 @@ package com.galstruo.app.ui.detail
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,9 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,7 +44,7 @@ import com.galstruo.app.data.searchgal.SearchGalItem
 import com.galstruo.app.data.searchgal.SearchGalPlatform
 import com.galstruo.app.ui.components.Badge
 import com.galstruo.app.ui.components.BadgeTone
-import com.galstruo.app.ui.components.PlayLoadingIndicator
+import com.galstruo.app.ui.kit.springClickable
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Sp
 
@@ -63,7 +59,7 @@ import com.galstruo.app.ui.theme.Sp
  *    页面被撑爆且找不到重点。
  *
  * ## 现在的做法
- * - **每个平台默认折叠**，只显示「平台名 + N 条」，点一下才展开；
+ * - **每个平台默认折叠**，只显示「平台名 + N 条相关」，点一下才展开；
  * - **默认只展开相关性最高的那个平台**（用户最可能想要的就是它）；
  * - 每条结果前显示**相关度**标记：标题完全匹配 / 包含主要词 / 都不同；
  * - 不相关的条目**默认隐藏**，折叠区底部有「显示全部 N 条（含不相关）」可以放开。
@@ -72,8 +68,8 @@ import com.galstruo.app.ui.theme.Sp
  * 不做复杂的字符串相似度 —— 对 galgame 名字这种混合了中日英的文本，
  * 复杂算法反而更容易误判。只用三层简单规则：
  * 1. 标题里含游戏的中文名 → 最相关
- * 2. 标题里含原名（日文）→ 相关
- * 3. 标题里只含会社名 → 弱相关
+ * 2. 标题里含名字前缀 → 相关
+ * 3. 标题里只含名字里的长词 → 弱相关
  * 都不命中 → 不相关，默认隐藏。
  */
 @Composable
@@ -198,7 +194,7 @@ private fun PlatformBlock(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .clickable(onClick = onToggle)
+                .springClickable(pressScale = 0.98f, onClick = onToggle)
                 .padding(horizontal = 10.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -277,7 +273,7 @@ private fun PlatformBlock(
                     Row(
                         Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onToggleAll)
+                            .springClickable(pressScale = 0.96f, onClick = onToggleAll)
                             .padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -389,7 +385,7 @@ private fun SmallIconBtn(
         Modifier
             .size(32.dp)
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick),
+            .springClickable(pressScale = 0.86f, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -408,7 +404,7 @@ private fun SmallIconBtn(
 /**
  * 从 ViewModel 里取"用来判断相关性的词"。
  *
- * 一个作品会有多个名字（中文名、日文原名、英文名），
+ * 一个作品会有多个名字（中文名、日文原名），
  * 资源站的标题里可能用任何一个。所以全部收集起来。
  */
 private fun relevanceWords(vm: GameDetailViewModel): List<String> {
@@ -428,13 +424,16 @@ private fun relevanceWords(vm: GameDetailViewModel): List<String> {
  *
  * 返回值：
  * - **3** 标题包含完整的某个名字（最相关 —— 基本就是这个游戏）
- * - **2** 标题包含某个名字的**前 60%**（可能是同系列或续作）
+ * - **2** 标题包含某个名字的**前半段**（可能是同系列或续作）
  * - **1** 标题包含某个名字里的**长词**（弱相关 —— 可能只是同系列）
  * - **0** 不相关
  *
- * 为什么用"前 60%"而不是编辑距离：galgame 标题里常带
+ * 为什么用"前缀包含"而不是编辑距离：galgame 标题里常带
  * 「～」「【」、副标题、汉化组标记，编辑距离会被这些噪声拖垮，
  * 而"前缀包含"对这种情况非常稳。
+ *
+ * 前缀下限 2 个字：中文里 2 个字已经有意义（"初恋""学园"），
+ * 1 个字太容易误命中（"恋" 会命中所有恋爱题材）。
  */
 internal fun relevanceOf(title: String, words: List<String>): Int {
     if (words.isEmpty()) return 1   // 没有参照词时全部算弱相关，不误杀
@@ -444,15 +443,6 @@ internal fun relevanceOf(title: String, words: List<String>): Int {
         if (t.contains(w)) return 3
     }
 
-    // 前缀匹配。
-    //
-    // 为什么取 60% 而不是固定几个字：
-    // "初恋女友"(4字) 取 60% = 2 字 "初恋" —— 这正是用户搜索时打的词，
-    // 而取 3 字 "初恋女" 就把 "初恋物语" 这类同前缀作品漏掉了。
-    // 对日文长名（如 "恋×シンアイ彼女" 9字）取 60% = 5 字，仍足够区分。
-    //
-    // 下限 2：中文里 2 个字已经有意义（"初恋""学园"），
-    // 1 个字太容易误命中（"恋" 会命中所有恋爱题材）。
     for (w in words) {
         val len = (w.length * 0.6f).toInt().coerceAtLeast(2)
         val head = w.take(len)

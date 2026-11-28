@@ -51,6 +51,18 @@ import com.galstruo.app.ui.components.contentBottomInset
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Sp
+import com.galstruo.app.ui.kit.ScrollTitle
+import com.galstruo.app.ui.kit.scrollTitleTopPadding
+import com.galstruo.app.ui.kit.springClickable
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.MaterialTheme
 
 /** 库页的排序方式 */
 private enum class LibrarySort(val label: String) {
@@ -125,17 +137,35 @@ fun LibraryScreen(
         }
     }
 
-    val topInset = overlayTopBarHeight() + Sp.filterBarHeight
+    // 标题进列表当第一项，所以列表顶部 = 状态栏高度 + 标题高度。
+    // 筛选条仍然吸顶（它是操作控件，滚走就够不到了），
+    // 但它下面不再有"顶栏色带"—— 那才是白条的来源。
+    val statusTop = scrollTitleTopPadding()
+    val titleBlockHeight = 68.dp
+    val topInset = statusTop + titleBlockHeight
     val bottomInset = contentBottomInset()
 
     Box(Modifier.fillMaxSize().background(pageBackground)) {
         when {
-            entries.isEmpty() -> EmptyState(
-                icon = Icons.Rounded.Favorite,
-                title = "游戏库还是空的",
-                subtitle = "在游戏详情页的「我的记录」里选一个状态,游戏就会出现在这里",
-                modifier = Modifier.padding(top = overlayTopBarHeight()),
-            )
+            entries.isEmpty() -> Column {
+                ScrollTitle(
+                    title = "游戏库",
+                    subtitle = "在详情页「我的记录」里选状态，游戏会出现在这里",
+                    actions = {
+                        SpringIconAction(
+                            icon = Icons.Rounded.Insights,
+                            desc = "数据统计",
+                            onClick = onOpenStats,
+                        )
+                    },
+                    modifier = Modifier.padding(top = statusTop),
+                )
+                EmptyState(
+                    icon = Icons.Rounded.Favorite,
+                    title = "游戏库还是空的",
+                    subtitle = "在游戏详情页的「我的记录」里选一个状态,游戏就会出现在这里",
+                )
+            }
 
             grid -> LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
@@ -144,12 +174,21 @@ fun LibraryScreen(
                 contentPadding = PaddingValues(
                     start = Sp.gutter,
                     end = Sp.gutter,
-                    top = topInset,
+                    top = topInset + Sp.filterBarHeight,
                     bottom = bottomInset,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(Sp.item),
                 verticalArrangement = Arrangement.spacedBy(Sp.item),
             ) {
+                // 标题 + 筛选条作为 grid 的第一项（跨两列）
+                item(span = { GridItemSpan(maxLineSpan) }, key = "title") {
+                    LibraryTitleBlock(
+                        count = shown.size,
+                        total = entries.size,
+                        onOpenStats = onOpenStats,
+                        modifier = Modifier.padding(bottom = Sp.item),
+                    )
+                }
                 gridItems(shown, key = { it.gid }) { e ->
                     GameGridCell(
                         item = e.toGameItem(),
@@ -162,8 +201,19 @@ fun LibraryScreen(
             else -> LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = topInset, bottom = bottomInset),
+                contentPadding = PaddingValues(
+                    top = topInset + Sp.filterBarHeight,
+                    bottom = bottomInset,
+                ),
             ) {
+                item(key = "title") {
+                    LibraryTitleBlock(
+                        count = shown.size,
+                        total = entries.size,
+                        onOpenStats = onOpenStats,
+                        modifier = Modifier.padding(bottom = Sp.item),
+                    )
+                }
                 items(shown, key = { it.gid }) { e ->
                     GameListRow(
                         item = e.toGameItem(),
@@ -175,26 +225,13 @@ fun LibraryScreen(
             }
         }
 
-        // 顶栏
-        OverlayTopBar(
-            title = "游戏库",
-            scrollOffset = scrollOffset,
-            showTitle = false,
-            actions = {
-                TopBarAction(
-                    icon = Icons.Rounded.Insights,
-                    contentDescription = "数据统计",
-                    onClick = onOpenStats,
-                )
-            },
-        )
-
-        // 吸顶筛选条:紧贴顶栏下方
+        // 吸顶筛选条：贴在状态栏 + 标题之后。
+        // 注意没有背景色带 —— 它浮在内容上，靠 stickyBackground 自己遮挡。
         if (entries.isNotEmpty()) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .padding(top = overlayTopBarHeight())
+                    .padding(top = topInset)
                     .height(Sp.filterBarHeight),
             ) {
                 FilterBar(
@@ -210,8 +247,6 @@ fun LibraryScreen(
                     ),
                     sortLabel = sort.label,
                     onSortClick = { sortMenuOpen = true },
-                    // 右侧筛选按钮在这里用作"切换列表形态":库页没有需要抽屉的复杂筛选,
-                    // 把最常用的"行/网格"动作放上去比再开一层 sheet 更直接
                     onFilterClick = { grid = !grid },
                     activeFilterCount = 0,
                     stickyBackground = true,
@@ -232,6 +267,56 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+}
+
+/**
+ * 游戏库的标题块。
+ *
+ * 抽出来是因为 grid 和 list 两种模式都要用它 ——
+ * 而且两处的顶部内边距必须一致，否则切换列表形态时标题会跳一下。
+ */
+@Composable
+private fun LibraryTitleBlock(
+    count: Int,
+    total: Int,
+    onOpenStats: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ScrollTitle(
+        title = "游戏库",
+        subtitle = if (count == total) "共 $total 部" else "$count / $total 部",
+        actions = {
+            SpringIconAction(
+                icon = Icons.Rounded.Insights,
+                desc = "数据统计",
+                onClick = onOpenStats,
+            )
+        },
+        modifier = modifier,
+    )
+}
+
+/** 标题右侧的图标动作，带按压回弹 */
+@Composable
+private fun SpringIconAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    desc: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(percent = 50))
+            .springClickable(pressScale = 0.88f, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon,
+            contentDescription = desc,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(21.dp),
+        )
     }
 }
 

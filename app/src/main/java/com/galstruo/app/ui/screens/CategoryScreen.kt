@@ -33,9 +33,13 @@ import com.galstruo.app.ui.components.ErrorState
 import com.galstruo.app.ui.components.FilterChip
 import com.galstruo.app.ui.components.GameListRow
 import com.galstruo.app.ui.components.ListSkeleton
+import com.galstruo.app.ui.kit.ScrollTitle
+import com.galstruo.app.ui.kit.scrollTitleTopPadding
 import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.RowDivider
 import com.galstruo.app.ui.components.contentBottomInset
+import com.galstruo.app.ui.kit.ScrollTitle
+import com.galstruo.app.ui.kit.scrollTitleTopPadding
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.theme.Sp
 
@@ -65,10 +69,13 @@ fun CategoryScreen(
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(
-                top = overlayTopBarHeight() + Sp.filterBarHeight,
+                top = scrollTitleTopPadding() + Sp.filterBarHeight,
                 bottom = contentBottomInset(),
             ),
         ) {
+                item(key = "title") {
+                    ScrollTitle(title = "分类浏览", subtitle = null)
+                }
             when {
                 vm.loading -> item { ListSkeleton(rows = 8) }
 
@@ -104,17 +111,12 @@ fun CategoryScreen(
         }
 
         // 悬浮顶栏
-        OverlayTopBar(
-            title = "分类浏览",
-            scrollOffset = collapse,
-            showTitle = false,
-        )
 
         // 月份 chip 行:吸在顶栏正下方
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(top = overlayTopBarHeight())
+                .padding(top = scrollTitleTopPadding())
                 .height(Sp.filterBarHeight)
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = Sp.gutter),

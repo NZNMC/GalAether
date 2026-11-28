@@ -64,6 +64,15 @@ fun HomeHeader(
     loginState: Int,
     onAvatarClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * 覆盖大标题。默认 "GalAether"，发现页传 "发现"。
+     *
+     * 这样发现页、下载页、游戏库页都能复用同一套"标题跟着滚走"的实现 ——
+     * 它们是同一个视觉元素，不该各写一份。
+     */
+    titleOverride: String? = null,
+    /** 覆盖副标题。null 时显示"已收录 N 部" */
+    subtitleOverride: String? = null,
 ) {
     // 0 → 1 的进度,56dp 走完
     val p = (scrollOffset / 56f).coerceIn(0f, 1f)
@@ -92,7 +101,7 @@ fun HomeHeader(
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                "GalAether",
+                titleOverride ?: "GalAether",
                 style = AppText.pageTitle.copy(fontSize = AppText.pageTitle.fontSize * (titleSize / 27f)),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -101,7 +110,7 @@ fun HomeHeader(
             if (subAlpha > 0.01f) {
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    "已收录 ${formatCount(totalCount)} 部",
+                    subtitleOverride ?: "已收录 ${formatCount(totalCount)} 部",
                     style = AppText.metaTiny,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = subAlpha),
                     maxLines = 1,

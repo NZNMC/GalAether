@@ -59,10 +59,14 @@ import com.galstruo.app.data.kungal.KungalAuth
 import com.galstruo.app.data.library.LibraryStore
 import com.galstruo.app.data.local.BackupManager
 import com.galstruo.app.ui.components.HistoryIcon
+import com.galstruo.app.ui.kit.ScrollTitle
+import com.galstruo.app.ui.kit.scrollTitleTopPadding
 import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.RowDivider
 import com.galstruo.app.ui.components.SectionHeader
 import com.galstruo.app.ui.components.contentBottomInset
+import com.galstruo.app.ui.kit.ScrollTitle
+import com.galstruo.app.ui.kit.scrollTitleTopPadding
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Sp
@@ -114,10 +118,13 @@ fun ProfileScreen(
     Box(Modifier.fillMaxSize().background(pageBackground)) {
         LazyColumn(
             contentPadding = PaddingValues(
-                top = overlayTopBarHeight(),
+                top = scrollTitleTopPadding(),
                 bottom = contentBottomInset(),
             ),
         ) {
+                item(key = "title") {
+                    ScrollTitle(title = "我的", subtitle = null)
+                }
             // ---- 账号区 ----
             item {
                 if (user == null) {
@@ -280,7 +287,6 @@ fun ProfileScreen(
             }
         }
 
-        OverlayTopBar(title = "我的", showTitle = true)
     }
 
     if (showLogoutConfirm) {

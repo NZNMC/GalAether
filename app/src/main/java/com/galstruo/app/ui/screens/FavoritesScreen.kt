@@ -46,9 +46,13 @@ import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.components.EmptyState
 import com.galstruo.app.ui.components.FilterBar
 import com.galstruo.app.ui.components.FilterChipSpec
+import com.galstruo.app.ui.kit.ScrollTitle
+import com.galstruo.app.ui.kit.scrollTitleTopPadding
 import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.RowDivider
 import com.galstruo.app.ui.components.contentBottomInset
+import com.galstruo.app.ui.kit.ScrollTitle
+import com.galstruo.app.ui.kit.scrollTitleTopPadding
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Radius
@@ -90,17 +94,20 @@ fun FavoritesScreen(
                 icon = Icons.Rounded.Favorite,
                 title = "还没有收藏",
                 subtitle = "在游戏详情页点右上角的心形图标,就会收藏到这里",
-                modifier = Modifier.padding(top = overlayTopBarHeight()),
+                modifier = Modifier.padding(top = scrollTitleTopPadding()),
             )
         } else {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    top = overlayTopBarHeight() + Sp.filterBarHeight,
+                    top = scrollTitleTopPadding() + Sp.filterBarHeight,
                     bottom = contentBottomInset(),
                 ),
             ) {
+                item(key = "title") {
+                    ScrollTitle(title = "收藏", subtitle = " 部收藏")
+                }
                 items(shown, key = { it.gid }) { fav ->
                     FavoriteRow(
                         fav = fav,
@@ -112,18 +119,13 @@ fun FavoritesScreen(
             }
         }
 
-        OverlayTopBar(
-            title = "收藏",
-            scrollOffset = collapse,
-            showTitle = false,
-        )
 
         // 状态筛选条
         if (favorites.isNotEmpty()) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .padding(top = overlayTopBarHeight())
+                    .padding(top = scrollTitleTopPadding())
                     .height(Sp.filterBarHeight),
             ) {
                 FilterBar(

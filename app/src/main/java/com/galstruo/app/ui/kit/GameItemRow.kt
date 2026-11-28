@@ -68,7 +68,7 @@ fun GameItemRow(
     Row(
         modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .springClickable(onClick = onClick)
             .padding(vertical = Sp.item),
         verticalAlignment = Alignment.Top,
     ) {

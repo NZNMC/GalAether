@@ -99,36 +99,48 @@ fun OverlayTopBar(
             .fillMaxWidth()
             .height(totalHeight),
     ) {
-        // ---- 背景层(状态栏 + 56dp 一整块)----
-        // 1. 底层始终用页面底色:状态栏区域任何时候都不透明,滚动内容透不出来;
-        // 2. 上面叠一层 `surfaceContainer`:比页面底色深一档,随滚动渐显,
-        //    让顶栏"浮"起来而不是与页面同色(这是之前显得扁平的原因之一);
-        // 3. 阴影随滚动 0→3dp 渐显,是 M3 top app bar 被内容顶起时的标准反馈。
+        // ---- 背景层 ----
+        //
+        // ## 之前为什么会出"白条"
+        // 旧实现有三层实色：
+        //   1. 底层 `background(pageBackground)` —— 状态栏区域**任何时候**都是不透明的；
+        //   2. 叠一层 `surfaceContainer.copy(alpha = progress)` —— 比页面底色深一档；
+        //   3. 底部 hairline —— 滚动后出现的 1px 线。
+        // 加起来就是一条从头到尾都存在的色带。用户说的"顶部白条"就是它。
+        //
+        // ## 现在的做法
+        // **未滚动时完全透明**（progress = 0 → 什么都不画），
+        // 只有内容真的滚到顶栏下面时才渐显半透明底 + 阴影。
+        // 这样页面初始状态是"标题直接长在页面上"，没有任何色块边界。
+        //
+        // 用 `surfaceContainerLowest` 而不是 `pageBackground`：
+        // 它和页面底色同明度，渐显时不会突然变深，视觉上像"内容被一层薄雾盖住"
+        // 而不是"出现了一条横杠"。
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(totalHeight)
-                .shadow(elevation = 3.dp * progress, shape = RectangleShape, clip = false)
-                .background(pageBackground),
-        ) {
+                .shadow(elevation = 2.dp * progress, shape = RectangleShape, clip = false)
+                .background(
+                    MaterialTheme.colorScheme.surfaceContainerLowest
+                        // 上限 0.92：留一点透，让下面的封面颜色还能透出来一点，
+                        // 完全实心会在滚动时显得很闷
+                        .copy(alpha = 0.92f * progress)
+                ),
+        )
+        // ---- 底部 hairline:只在真正滚动后出现 ----
+        // 阈值从 0.02 起：progress 刚离开 0 时不要立刻画线，
+        // 否则手指一动就出现一条线，很跳。
+        if (progress > 0.02f) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(totalHeight)
-                    .background(
-                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = progress)
-                    ),
+                    .height(Sp.hairline)
+                    .align(Alignment.BottomCenter)
+                    .graphicsLayer { alpha = ((progress - 0.02f) / 0.98f).coerceIn(0f, 1f) }
+                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
             )
         }
-        // ---- 底部 hairline:只在滚动后出现,贴在总高底边 ----
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(Sp.hairline)
-                .align(Alignment.BottomCenter)
-                .graphicsLayer { alpha = progress }
-                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-        )
         // ---- 内容行:对齐到底部 56dp 区域(上方是状态栏占位) ----
         Row(
             Modifier

@@ -43,15 +43,21 @@ import com.galstruo.app.data.local.HistoryStore
 import com.galstruo.app.data.ymgal.GameItem
 import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.components.EmptyState
+import com.galstruo.app.ui.kit.ScrollTitle
+import com.galstruo.app.ui.kit.scrollTitleTopPadding
 import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.RowDivider
 import com.galstruo.app.ui.components.TopBarAction
 import com.galstruo.app.ui.components.contentBottomInset
+import com.galstruo.app.ui.kit.ScrollTitle
+import com.galstruo.app.ui.kit.scrollTitleTopPadding
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Radius
 import com.galstruo.app.ui.theme.Sp
 import java.util.Calendar
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.galstruo.app.ui.kit.springClickable
 
 /**
  * 浏览历史:打开过的游戏自动记录(最多 50 条,按时间倒序)。
@@ -77,45 +83,41 @@ fun HistoryScreen(
 
     Box(Modifier.fillMaxSize().background(pageBackground)) {
         if (history.isEmpty()) {
-            EmptyState(
-                icon = Icons.Rounded.History,
-                title = "还没有浏览记录",
-                subtitle = "打开任意游戏详情页就会自动记在这里",
-                modifier = Modifier.padding(top = overlayTopBarHeight()),
-            )
+            Column {
+                HistoryTitleBar(
+                    count = 0,
+                    onBack = onBack,
+                    onClear = null,
+                    modifier = Modifier.padding(top = scrollTitleTopPadding()),
+                )
+                EmptyState(
+                    icon = Icons.Rounded.History,
+                    title = "还没有浏览记录",
+                    subtitle = "打开任意游戏详情页就会自动记在这里",
+                )
+            }
         } else {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    top = overlayTopBarHeight() + Sp.base,
+                    top = scrollTitleTopPadding() + Sp.base,
                     bottom = contentBottomInset(),
                 ),
             ) {
+                item(key = "title") {
+                    HistoryTitleBar(
+                        count = history.size,
+                        onBack = onBack,
+                        onClear = { confirmClear = true },
+                    )
+                }
                 items(history, key = { it.gid }) { entry ->
                     HistoryRow(entry, onClick = { onOpenGame(entry.gid) })
                     RowDivider()
                 }
             }
         }
-
-        OverlayTopBar(
-            title = "浏览历史",
-            scrollOffset = collapse,
-            showTitle = false,
-            navigationIcon = {
-                com.galstruo.app.ui.components.OverlayTopBarWithBackNav(onBack)
-            },
-            actions = {
-                if (history.isNotEmpty()) {
-                    TopBarAction(
-                        icon = Icons.Rounded.DeleteSweep,
-                        contentDescription = "清空历史",
-                        onClick = { confirmClear = true },
-                    )
-                }
-            },
-        )
     }
 
     if (confirmClear) {
@@ -221,3 +223,43 @@ internal fun HistoryEntry.toGameItem(): GameItem = GameItem(
     mainName = name,
     mainImg = coverUrl,
 )
+
+/**
+ * 浏览历史的标题栏。
+ *
+ * 抽成独立组件是因为空态和非空态都要用它 ——
+ * 而且两处的返回键位置必须完全一致，否则从空态变成有记录时
+ * 返回键会跳一下。
+ */
+@Composable
+private fun HistoryTitleBar(
+    count: Int,
+    onBack: () -> Unit,
+    onClear: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    ScrollTitle(
+        title = "浏览历史",
+        subtitle = if (count > 0) "最近 $count 条" else null,
+        onBack = onBack,
+        actions = {
+            if (onClear != null) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(percent = 50))
+                        .springClickable(pressScale = 0.88f, onClick = onClear),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.DeleteSweep,
+                        contentDescription = "清空历史",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+            }
+        },
+        modifier = modifier,
+    )
+}

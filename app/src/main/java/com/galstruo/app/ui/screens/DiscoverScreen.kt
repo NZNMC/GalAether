@@ -1,331 +1,789 @@
 package com.galstruo.app.ui.screens
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.galstruo.app.data.UiSettings
-import com.galstruo.app.data.library.LibraryStore
-import com.galstruo.app.data.popular.PopularGames
-import com.galstruo.app.data.tags.ContentTag
-import com.galstruo.app.data.tags.RadarEngine
-import com.galstruo.app.data.ymgal.GameItem
-import com.galstruo.app.ui.components.pageBackground
-import com.galstruo.app.ui.components.EmptyState
-import com.galstruo.app.ui.components.FilterChip
+import com.galstruo.app.data.kungal.KungalAuth
+import com.galstruo.app.data.nextmoe.NextMoeWork
 import com.galstruo.app.ui.components.PlayLoadingIndicator
-import com.galstruo.app.ui.components.GameListRow
-import com.galstruo.app.ui.components.OverlayTopBar
-import com.galstruo.app.ui.components.RowDivider
-import com.galstruo.app.ui.components.SectionGap
-import com.galstruo.app.ui.components.SectionHeader
-import androidx.compose.material.icons.rounded.Refresh
-import com.galstruo.app.ui.components.CompactIconButton
-import com.galstruo.app.ui.components.SectionAction
-import com.galstruo.app.ui.components.contentBottomInset
-import com.galstruo.app.ui.components.overlayTopBarHeight
-import com.galstruo.app.ui.discover.DiscoverViewModel
+import com.galstruo.app.ui.home.HomeViewModel
+import com.galstruo.app.ui.kit.HomeHeader
+import com.galstruo.app.ui.kit.navBarTotalHeight
+import com.galstruo.app.ui.kit.springClickable
 import com.galstruo.app.ui.theme.AppText
-import com.galstruo.app.ui.theme.Radius
+import com.galstruo.app.ui.theme.Motion
 import com.galstruo.app.ui.theme.Sp
 
 /**
- * 发现页 —— 解决「选择困难」与「不知道有什么新作」。
+ * 发现页。
  *
- * 三个固定入口(不做无限信息流):
- * 1. **本月新作**:ymgal 发行日期区间接口(窗口不超过 50 天,正好一个月);
- * 2. **今天玩什么**:从随机池抽 3 部,可按心情筛 —— 汪洋里唯一有效的解法;
- * 3. **热门经典**:人工精选清单(写死在应用里,不依赖网络)。
+ * ## 为什么重做
+ * 上一版和首页是**同一套模板**：「区块标题 + 横滑列表」，只换了数据源。
+ * 用户说「太同质化了」—— 这不是配色问题，是**职责没分开**：
  *
- * 否决标签(Veto)在 ViewModel 层就生效,不必每个页面各写一遍过滤。
+ * - 首页：消费推荐。你不选，我给你。往下滚就够。
+ * - 发现页：主动探索。**你决定怎么逛**。
+ *
+ * ## 三种浏览模式（布局完全不同，不用横滑列表）
+ * 1. **时间轴** —— 整页竖排时间线，从最新一路划到十年前。
+ *    左边是年月轴，右边是作品。它能回答「这些年出了什么」。
+ * 2. **会社墙** —— 2 列网格，每张卡是一个会社。
+ *    封面是该社作品的拼贴，能回答「我喜欢的会社还有多少作品」。
+ * 3. **随机漫游** —— 一个大卡 + 筛选 chip + 「再摇一部」。
+ *    它服务于「我不想挑，给我一个」。
+ *
+ * ## 一个刻意的设计
+ * 三种模式**都不使用横向滑动**。横向滑动是首页的语言，
+ * 发现页再用一遍就等于没换。
  */
 @Composable
 fun DiscoverScreen(
-    onOpenGame: (GameItem) -> Unit,
-    onOpenSearch: () -> Unit,
-    onOpenCategory: () -> Unit,
     uiSettings: UiSettings,
-    discoverViewModel: DiscoverViewModel = viewModel(),
+    onOpenNextMoe: (NextMoeWork) -> Unit,
+    homeViewModel: HomeViewModel = viewModel(),
 ) {
-    val listState = rememberLazyListState()
-    val collapse by remember {
-        derivedStateOf {
-            if (listState.firstVisibleItemIndex > 0) 56f
-            else (listState.firstVisibleItemScrollOffset / 3f).coerceIn(0f, 56f)
-        }
+    // 当前模式：0=时间轴 1=会社 2=随机
+    var mode by rememberSaveable { mutableIntStateOf(0) }
+
+    val kungalUser by KungalAuth.user.collectAsStateWithLifecycle()
+    var collapse by remember { mutableStateOf(0f) }
+
+    // 数据来自共享的 HomeViewModel —— 首页已经拉过了，这里直接复用，
+    // 不重复请求（NextMoe 匿名限流很紧，省一次是一次）
+    LaunchedEffect(uiSettings.showNsfw) {
+        if (!homeViewModel.nmLoaded) homeViewModel.loadNextMoe(uiSettings.showNsfw)
     }
-    val library by LibraryStore.entries.collectAsStateWithLifecycle()
-    val libGids = remember(library) { library.map { it.gid }.toSet() }
 
-    LaunchedEffect(Unit) { discoverViewModel.load(uiSettings.showNsfw) }
+    val allWorks = remember(homeViewModel.nmRecent, homeViewModel.nmThisMonth) {
+        (homeViewModel.nmThisMonth + homeViewModel.nmRecent).distinctBy { it.id }
+    }
 
-    Box(Modifier.fillMaxSize().background(pageBackground)) {
+    Box(Modifier.fillMaxSize()) {
         LazyColumn(
-            state = listState,
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                top = overlayTopBarHeight(),
-                bottom = contentBottomInset(),
+                top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+                bottom = navBarTotalHeight,
             ),
         ) {
-            // ---- 本月新作 ----
-            item {
-                // 两个文字按钮并排在窄屏上必然互相挤(中文四字 × 2 + 间距 > 剩余宽度),
-                // 所以「按月浏览」用文字(它是导航动作,需要可读性),
-                // 「刷新」用图标(它是重复动作,位置固定,图标足够识别)。
-                SectionHeader("本月新作") {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Sp.tight),
-                    ) {
-                        SectionAction("按月浏览", onClick = onOpenCategory)
-                        CompactIconButton(
-                            icon = Icons.Rounded.Refresh,
-                            contentDescription = "刷新",
-                            onClick = { discoverViewModel.reloadMonth(uiSettings.showNsfw) },
-                        )
-                    }
-                }
+            // ---- 标题（跟着滚走，没有固定白条）----
+            item(key = "header") {
+                HomeHeader(
+                    scrollOffset = collapse,
+                    totalCount = allWorks.size,
+                    loggedInAvatar = kungalUser?.avatar,
+                    loginState = when {
+                        kungalUser == null -> 0
+                        kungalUser!!.id > 0 -> 1
+                        else -> 2
+                    },
+                    onAvatarClick = {},
+                    titleOverride = "发现",
+                    subtitleOverride = "按时间、会社或随机浏览",
+                )
             }
-            item {
-                when {
-                    discoverViewModel.monthLoading -> ListSkeletonInline(rows = 3)
 
-                    discoverViewModel.monthError != null -> Box(
+            // ---- 模式切换（弹性滑块）----
+            item(key = "modes") {
+                ModeSwitch(
+                    current = mode,
+                    onSelect = { mode = it },
+                )
+            }
+
+            when {
+                homeViewModel.nmLoading && allWorks.isEmpty() -> item(key = "loading") {
+                    Box(
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = Sp.gutter),
+                            .height(200.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { PlayLoadingIndicator() }
+                }
+
+                allWorks.isEmpty() -> item(key = "empty") {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(Sp.chunk),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            discoverViewModel.monthError.orEmpty(),
-                            style = AppText.meta,
+                            homeViewModel.nmError ?: "暂时没有内容",
+                            style = AppText.body,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(Sp.base))
+                        Text(
+                            "稍后重试",
+                            style = AppText.metaTiny,
+                            color = MaterialTheme.colorScheme.outline,
                         )
                     }
-
-                    discoverViewModel.monthGames.isEmpty() -> Text(
-                        "这个月还没有收录的作品",
-                        style = AppText.meta,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = Sp.gutter),
-                    )
-
-                    else -> Column {
-                        discoverViewModel.monthGames.forEach { game ->
-                            val radar = RadarEngine.fromItem(game)
-                            GameListRow(
-                                item = game,
-                                onClick = { onOpenGame(game) },
-                                radar = radar.effective.toList(),
-                                showRadar = uiSettings.showRadarInList,
-                                showWarning = radar.hasWarning,
-                            )
-                            RowDivider()
-                        }
-                    }
                 }
-            }
 
-            item { SectionGap() }
+                mode == 0 -> timelineContent(works = allWorks, onOpen = onOpenNextMoe)
 
-            // ---- 今天玩什么 ----
-            item {
-                SectionHeader("今天玩什么") {
-                    SectionAction("换一批") { discoverViewModel.draw(uiSettings.showNsfw) }
+                mode == 1 -> item(key = "houses") {
+                    HousesContent(works = allWorks, onOpen = onOpenNextMoe)
                 }
-            }
-            item {
-                Column(Modifier.padding(horizontal = Sp.gutter)) {
-                    Text(
-                        "从随机池里抽 3 部。可以只抽短篇、只抽纯爱,或者干脆全随机。",
-                        style = AppText.meta,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(Sp.base))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(Sp.base),
-                    ) {
-                        listOf(
-                            null to "不限",
-                            ContentTag.PURE_LOVE to "纯爱",
-                            ContentTag.CRY to "泣系",
-                            ContentTag.YURI to "百合",
-                            ContentTag.MYSTERY to "悬疑",
-                        ).forEach { (tag, label) ->
-                            FilterChip(
-                                label,
-                                selected = discoverViewModel.mood == tag,
-                                onClick = { discoverViewModel.selectMood(tag) },
-                            )
-                        }
-                    }
-                }
-            }
-            item { Spacer(Modifier.height(Sp.item)) }
-            item {
-                when {
-                    discoverViewModel.drawLoading -> Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(140.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        PlayLoadingIndicator()
-                    }
 
-                    discoverViewModel.drawn.isEmpty() -> Text(
-                        "点「换一批」抽三部试试",
-                        style = AppText.meta,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = Sp.gutter),
-                    )
-
-                    else -> LazyRow(
-                        contentPadding = PaddingValues(horizontal = Sp.gutter),
-                        horizontalArrangement = Arrangement.spacedBy(Sp.item),
-                    ) {
-                        items(discoverViewModel.drawn, key = { it.gameId }) { game ->
-                            DrawnCard(
-                                game = game,
-                                inLibrary = game.gameId in libGids,
-                                onClick = { onOpenGame(game) },
-                            )
-                        }
-                    }
-                }
-            }
-
-            item { SectionGap() }
-
-            // ---- 热门经典 ----
-            item {
-                SectionHeader("热门经典") {
-                    SectionAction("搜索") { onOpenSearch() }
-                }
-            }
-            item {
-                val hot = remember(uiSettings.showNsfw) {
-                    PopularGames.list.filter { uiSettings.showNsfw || !it.restricted }
-                }
-                Column {
-                    hot.forEach { pg ->
-                        val game = PopularGames.toGameItem(pg)
-                        GameListRow(
-                            item = game,
-                            onClick = { onOpenGame(game) },
-                            showRadar = false,
-                        )
-                        RowDivider()
-                    }
+                else -> item(key = "random") {
+                    RandomContent(works = allWorks, onOpen = onOpenNextMoe)
                 }
             }
         }
-
-        OverlayTopBar(
-            title = "发现",
-            scrollOffset = collapse,
-            showTitle = false,
-        )
     }
 }
 
-/** 抽卡结果卡:海报 + 标题 + 一行 meta */
+/**
+ * 模式切换器。
+ *
+ * 用弹性滑块而不是三个独立按钮 —— 滑块移动的过程本身
+ * 就是「现在在哪个模式」的视觉答案，比按钮变色更清楚。
+ */
 @Composable
-private fun DrawnCard(
-    game: GameItem,
-    inLibrary: Boolean,
-    onClick: () -> Unit,
+private fun ModeSwitch(
+    current: Int,
+    onSelect: (Int) -> Unit,
 ) {
-    Column(
+    val labels = listOf("时间轴", "会社", "随机")
+    var containerWidth by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+
+    val indicatorOffset by animateDpAsState(
+        targetValue = if (containerWidth > 0) {
+            with(density) { ((containerWidth / 3f) * current).toDp() }
+        } else 0.dp,
+        animationSpec = Motion.slide(),
+        label = "modeIndicator",
+    )
+
+    Box(
         Modifier
-            .width(132.dp)
-            .clickable(onClick = onClick),
+            .fillMaxWidth()
+            .padding(horizontal = Sp.wide, vertical = Sp.item)
     ) {
-        Box {
-            AsyncImage(
-                model = game.coverUrl,
-                contentDescription = game.displayName,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(3f / 4f)
-                    .clip(Radius.posterShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(3.dp)
+                .onWidthChanged { containerWidth = it },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // 滑块
+            Box(
+                Modifier
+                    .offset(x = indicatorOffset)
+                    .width(
+                        with(density) {
+                            if (containerWidth > 0) (containerWidth / 3f - 2).toDp() else 0.dp
+                        }
+                    )
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest)
             )
-            if (inLibrary) {
+            // 文字层（盖在滑块上）
+            labels.forEachIndexed { i, label ->
                 Box(
                     Modifier
-                        .align(Alignment.TopStart)
-                        .padding(Sp.base)
-                        .size(7.dp)
-                        .clip(Radius.circle)
-                        .background(MaterialTheme.colorScheme.primary),
+                        .weight(1f)
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .springClickable(pressScale = 0.94f) { onSelect(i) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        style = AppText.button,
+                        color = if (current == i) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 读取容器宽度（不用 experimental API） */
+private fun Modifier.onWidthChanged(block: (Int) -> Unit): Modifier =
+    this.then(
+        Modifier.layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            block(placeable.width)
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        }
+    )
+
+// ============================================================
+// 模式 1：时间轴
+// ============================================================
+
+/**
+ * 时间轴。
+ *
+ * 结构：年 → 月 → 作品。左边一条细竖线 + 月份标签。
+ *
+ * ## 为什么是 LazyListScope 扩展而不是 @Composable
+ * 它需要往调用方的 LazyColumn 里插 `item {}`。写成普通 Composable
+ * 就只能整块塞进一个 item，那样列表就完全不虚拟化了 ——
+ * 一百多部作品会一次性全部组合，滚动会卡。
+ *
+ * ## 为什么按年分组而不是平铺
+ * 平铺的列表看不出「密度」—— 2011 年只出了一部、
+ * 2026 年出了二十部，平铺之后这个信息就丢了。
+ */
+private fun LazyListScope.timelineContent(
+    works: List<NextMoeWork>,
+    onOpen: (NextMoeWork) -> Unit,
+) {
+    val grouped = works
+        .filter { !it.releaseDate.isNullOrBlank() }
+        .groupBy { it.releaseDate!!.take(7) }
+        .toSortedMap(compareByDescending { it })
+
+    if (grouped.isEmpty()) {
+        item(key = "tl_empty") {
+            Text(
+                "暂无带发售日的作品",
+                style = AppText.meta,
+                color = MaterialTheme.colorScheme.outline,
+                modifier = Modifier.padding(Sp.wide),
+            )
+        }
+        return
+    }
+
+    var lastYear = ""
+    val latestMonth = grouped.keys.firstOrNull()
+
+    grouped.forEach { (yearMonth, items) ->
+        val year = yearMonth.take(4)
+        val month = yearMonth.substring(5)
+
+        if (year != lastYear) {
+            lastYear = year
+            item(key = "y_$year") {
+                Text(
+                    year,
+                    style = AppText.metaTiny,
+                    color = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.padding(
+                        start = Sp.wide,
+                        top = Sp.section,
+                        bottom = Sp.snug,
+                    ),
                 )
             }
         }
-        Spacer(Modifier.height(Sp.snug))
-        Text(
-            game.displayName,
-            style = AppText.rowTitle,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.height(40.dp),
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            buildList {
-                game.releaseYear?.let { add(it) }
-                game.scoreValue?.let {
-                    add("★${if (it % 1f == 0f) it.toInt().toString() else String.format(java.util.Locale.ROOT, "%.1f", it)}")
-                }
-                game.orgName?.takeIf { it.isNotBlank() && it != "默认机构" }?.let { add(it) }
-            }.joinToString(" · "),
-            style = AppText.metaTiny,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+
+        item(key = "m_$yearMonth") {
+            TimelineMonthBlock(
+                monthLabel = "${month.toIntOrNull() ?: month}月",
+                works = items,
+                isLatest = yearMonth == latestMonth,
+                onOpen = onOpen,
+            )
+        }
     }
 }
 
-/** 局部骨架屏(只需要几行时用它,避免整屏铺满) */
+/** 一个月的内容块（在时间轴里作为一个 item） */
 @Composable
-private fun ListSkeletonInline(rows: Int) {
-    com.galstruo.app.ui.components.ListSkeleton(rows = rows)
+private fun TimelineMonthBlock(
+    monthLabel: String,
+    works: List<NextMoeWork>,
+    isLatest: Boolean,
+    onOpen: (NextMoeWork) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Sp.wide)
+    ) {
+        // 左侧月份轴 + 竖线
+        Box(
+            Modifier
+                .width(44.dp)
+                .padding(end = Sp.item)
+        ) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            )
+            Text(
+                monthLabel,
+                style = AppText.metaTiny,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = Sp.item),
+            )
+        }
+
+        // 右侧作品
+        Column(Modifier.weight(1f)) {
+            works.forEach { w ->
+                TimelineRow(
+                    work = w,
+                    isLatest = isLatest,
+                    onClick = { onOpen(w) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimelineRow(
+    work: NextMoeWork,
+    isLatest: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .springClickable(pressScale = 0.975f, onClick = onClick)
+            .padding(vertical = Sp.snug),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AsyncImage(
+            model = work.thumbUrl,
+            contentDescription = work.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .width(32.dp)
+                .height(43.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        )
+        Spacer(Modifier.width(Sp.item))
+        Column(Modifier.weight(1f)) {
+            Text(
+                work.title,
+                style = AppText.meta,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                buildString {
+                    append(work.releaseDate?.takeLast(2)?.trimStart('0') ?: "?")
+                    append("日 · ")
+                    append(if (work.isAdult) "限制级" else "全年龄")
+                    if (!work.localizedName.isNullOrBlank()) append(" · 有中文名")
+                },
+                style = AppText.metaTiny,
+                color = if (isLatest) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+// ============================================================
+// 模式 2：会社墙
+// ============================================================
+
+/**
+ * 会社墙。
+ *
+ * ## 排序用作品数，不猜「热门」
+ * 没有别的客观数据能判断会社热度 —— 作品数是唯一能算的。
+ * 所以按它在库里的作品数倒序，前三名带标记。
+ *
+ * ## 封面用作品拼贴而不是 logo
+ * 月幕和 NextMoe 的列表接口都**不返回会社 logo**。
+ * 用该社作品的封面拼成网格，视觉上就是「会社的脸」，
+ * 而且数据一定有。
+ */
+@Composable
+private fun HousesContent(
+    works: List<NextMoeWork>,
+    onOpen: (NextMoeWork) -> Unit,
+) {
+    val houses = remember(works) {
+        works
+            .filter { !it.companyName.isNullOrBlank() }
+            .groupBy { it.companyName!! }
+            .entries
+            .sortedByDescending { it.value.size }
+    }
+
+    if (houses.isEmpty()) {
+        Text(
+            "这批作品没有会社信息",
+            style = AppText.meta,
+            color = MaterialTheme.colorScheme.outline,
+            modifier = Modifier.padding(Sp.wide),
+        )
+        return
+    }
+
+    // 会社墙用两列手动排 —— LazyVerticalGrid 不能嵌套在 LazyColumn 里
+    val rows = houses.chunked(2)
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Sp.wide)
+    ) {
+        rows.forEachIndexed { rowIdx, pair ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = Sp.base),
+                horizontalArrangement = Arrangement.spacedBy(Sp.base),
+            ) {
+                pair.forEachIndexed { colIdx, entry ->
+                    val rank = rowIdx * 2 + colIdx
+                    HouseCard(
+                        name = entry.key,
+                        works = entry.value,
+                        rank = rank,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpen(entry.value.first()) },
+                    )
+                }
+                // 奇数个时补空位，保持左对齐
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun HouseCard(
+    name: String,
+    works: List<NextMoeWork>,
+    rank: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .springClickable(pressScale = 0.96f, onClick = onClick)
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(78.dp)
+        ) {
+            if (works.size >= 3) {
+                Row(Modifier.fillMaxSize()) {
+                    // 主封面占 62%
+                    AsyncImage(
+                        model = works[0].thumbUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .weight(0.62f)
+                            .fillMaxSize(),
+                    )
+                    Column(Modifier.weight(0.38f)) {
+                        AsyncImage(
+                            model = works[1].thumbUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                        )
+                        AsyncImage(
+                            model = works[2].thumbUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                        )
+                    }
+                }
+            } else {
+                AsyncImage(
+                    model = works.first().coverUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            // 白色渐变遮罩 —— 保证会社名在任何封面上都能读
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(78.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            0.35f to Color.Transparent,
+                            1.0f to MaterialTheme.colorScheme.surfaceContainerHigh,
+                        )
+                    )
+            )
+
+            // 前三名标记
+            if (rank < 3) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(
+                            when (rank) {
+                                0 -> Color(0xFFB8860B)
+                                1 -> Color(0xFF8A6D3B)
+                                else -> Color(0xFF4A5B96)
+                            }
+                        )
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        "TOP ${rank + 1}",
+                        style = AppText.metaTiny,
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+
+        Column(Modifier.padding(horizontal = Sp.item, vertical = Sp.snug)) {
+            Text(
+                name,
+                style = AppText.rowTitle,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "${works.size} 部作品",
+                style = AppText.metaTiny,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+// ============================================================
+// 模式 3：随机漫游
+// ============================================================
+
+@Composable
+private fun RandomContent(
+    works: List<NextMoeWork>,
+    onOpen: (NextMoeWork) -> Unit,
+) {
+    var filterAllAges by rememberSaveable { mutableStateOf(false) }
+    var filterChinese by rememberSaveable { mutableStateOf(false) }
+    var idx by rememberSaveable { mutableIntStateOf(0) }
+
+    val pool = remember(works, filterAllAges, filterChinese) {
+        works.filter { w ->
+            (!filterAllAges || !w.isAdult) &&
+                (!filterChinese || !w.localizedName.isNullOrBlank())
+        }
+    }
+
+    if (pool.isEmpty()) {
+        Text(
+            "当前筛选条件下没有作品",
+            style = AppText.meta,
+            color = MaterialTheme.colorScheme.outline,
+            modifier = Modifier.padding(Sp.wide),
+        )
+        return
+    }
+
+    val current = pool[idx.coerceIn(0, pool.lastIndex)]
+
+    Column(Modifier.padding(horizontal = Sp.wide)) {
+        // ---- 筛选 ----
+        Row(horizontalArrangement = Arrangement.spacedBy(Sp.snug)) {
+            FilterChip("全年龄", filterAllAges) {
+                filterAllAges = !filterAllAges
+                idx = 0
+            }
+            FilterChip("有中文名", filterChinese) {
+                filterChinese = !filterChinese
+                idx = 0
+            }
+        }
+
+        Spacer(Modifier.height(Sp.item))
+
+        // ---- 大卡 ----
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(190.dp)
+                .clip(RoundedCornerShape(21.dp))
+                .springClickable(pressScale = 0.965f) { onOpen(current) }
+        ) {
+            AsyncImage(
+                model = current.heroUrl,
+                contentDescription = current.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            // 底部渐变保证文字可读
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.3f to Color.Transparent,
+                            1.0f to Color.Black.copy(alpha = 0.78f),
+                        )
+                    )
+            )
+            Column(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(Sp.gutter)
+            ) {
+                Text(
+                    "这次摇到",
+                    style = AppText.metaTiny,
+                    color = Color.White.copy(alpha = 0.75f),
+                )
+                Spacer(Modifier.height(Sp.tight))
+                Text(
+                    current.title,
+                    style = AppText.section,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(Sp.tight))
+                Text(
+                    buildString {
+                        current.releaseYear?.let { append("$it 年 · ") }
+                        current.companyName?.let { append("$it · ") }
+                        append(if (current.isAdult) "限制级" else "全年龄")
+                    },
+                    style = AppText.metaTiny,
+                    color = Color.White.copy(alpha = 0.85f),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(Sp.item))
+
+        // ---- 再摇一部 ----
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.primary)
+                .springClickable(pressScale = 0.95f) {
+                    // 随机但避免连续两次同一部
+                    if (pool.size > 1) {
+                        var next = idx
+                        while (next == idx) next = (0 until pool.size).random()
+                        idx = next
+                    }
+                }
+                .padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "再摇一部",
+                style = AppText.button,
+                color = MaterialTheme.colorScheme.onPrimary,
+            )
+        }
+
+        Spacer(Modifier.height(Sp.section))
+    }
+}
+
+@Composable
+private fun FilterChip(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .height(30.dp)
+            .clip(RoundedCornerShape(50))
+            .background(
+                if (active) MaterialTheme.colorScheme.secondaryContainer
+                else MaterialTheme.colorScheme.surfaceContainerHigh
+            )
+            .springClickable(pressScale = 0.92f, onClick = onClick)
+            .padding(horizontal = Sp.item),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = AppText.chip,
+            color = if (active) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
+    }
 }

@@ -59,6 +59,8 @@ import com.galstruo.app.data.download.DownloadRecord
 import com.galstruo.app.data.download.DownloadState
 import com.galstruo.app.data.download.DownloadTask
 import com.galstruo.app.ui.components.DownloadIcon
+import com.galstruo.app.ui.kit.ScrollTitle
+import com.galstruo.app.ui.kit.scrollTitleTopPadding
 import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.components.EmptyState
 import com.galstruo.app.ui.components.OverlayTopBar
@@ -102,21 +104,41 @@ fun DownloadsScreen() {
 
     Box(Modifier.fillMaxSize().background(pageBackground)) {
         if (active.isEmpty() && errorRecords.isEmpty() && doneRecords.isEmpty()) {
-            EmptyState(
-                icon = DownloadIcon,
-                title = "还没有下载记录",
-                subtitle = "去游戏详情页的「下载资源」区,点「下载」后就会出现在这里",
-                modifier = Modifier.padding(top = overlayTopBarHeight()),
-            )
+            Column {
+                // 标题也是滚动内容，但空态没有列表，所以直接排
+                ScrollTitle(
+                    title = "下载",
+                    subtitle = "还没有下载记录",
+                    modifier = Modifier.padding(top = scrollTitleTopPadding()),
+                )
+                EmptyState(
+                    icon = DownloadIcon,
+                    title = "还没有下载记录",
+                    subtitle = "去游戏详情页的「下载资源」区,点「下载」后就会出现在这里",
+                )
+            }
         } else {
             LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    top = overlayTopBarHeight(),
+                    // 标题进列表当第一项，所以顶部只要状态栏高度 —— 没有固定栏，没有白条
+                    top = scrollTitleTopPadding(),
                     bottom = contentBottomInset(),
                 ),
                 verticalArrangement = Arrangement.spacedBy(Sp.item),
             ) {
+                item(key = "title") {
+                    ScrollTitle(
+                        title = "下载",
+                        subtitle = buildString {
+                            if (active.isNotEmpty()) append("${active.size} 个进行中")
+                            if (doneRecords.isNotEmpty()) {
+                                if (isNotEmpty()) append(" · ")
+                                append("已完成 ${doneRecords.size} 个")
+                            }
+                        }.ifBlank { null },
+                    )
+                }
                 if (active.isNotEmpty()) {
                     item { SectionTitle("下载中 · ${active.size}") }
                     items(active, key = { it.id }) { task ->
@@ -162,7 +184,6 @@ fun DownloadsScreen() {
             }
         }
 
-        OverlayTopBar(title = "下载管理", showTitle = true)
     }
 
     deleteTarget?.let { rec ->

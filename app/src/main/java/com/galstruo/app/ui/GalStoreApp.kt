@@ -88,6 +88,12 @@ import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Radius
 import com.galstruo.app.ui.theme.Sp
 import kotlinx.coroutines.launch
+import com.galstruo.app.ui.kit.FloatingNavBar
+import com.galstruo.app.ui.kit.NavItem
+import com.galstruo.app.ui.kit.pageEnter
+import com.galstruo.app.ui.kit.pageExit
+import com.galstruo.app.ui.kit.pagePopEnter
+import com.galstruo.app.ui.kit.pagePopExit
 
 private data class BottomItem(
     val route: String,
@@ -187,12 +193,19 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding),
-                    // 页面切换只做 fade:三合一(位移+缩放+透明度)在 300ms 里同时变三样,
-                    // 是廉价 PPT 转场的典型特征,而且拖慢了一级页面的出现速度。
-                    enterTransition = { if (motion) fadeIn(tween(150)) else EnterTransition.None },
-                    exitTransition = { if (motion) fadeOut(tween(100)) else ExitTransition.None },
-                    popEnterTransition = { if (motion) fadeIn(tween(150)) else EnterTransition.None },
-                    popExitTransition = { if (motion) fadeOut(tween(100)) else ExitTransition.None },
+                    // 页面转场：位移 + 缩放 + 淡入，用物理弹簧做过冲。
+                    //
+                    // 上一版只做了 fadeIn/fadeOut，理由是"三样同时变像廉价 PPT"。
+                    // 那个判断是错的 —— 问题不在"三样同时变"，而在于
+                    // 用固定时长的 tween 做三样变化，没有物理感。
+                    //
+                    // 现在用 spring：位移给方向，缩放给前后关系，
+                    // 0.58 的阻尼比在落位时自然过冲一次 —— 这才是"果冻"。
+                    // 详见 ui/kit/PageTransitions.kt。
+                    enterTransition = { pageEnter(motion) },
+                    exitTransition = { pageExit(motion) },
+                    popEnterTransition = { pagePopEnter(motion) },
+                    popExitTransition = { pagePopExit(motion) },
                 ) {
                     composable("home") {
                         HomeScreen(
@@ -220,10 +233,10 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                     }
                     composable("discover") {
                         DiscoverScreen(
-                            onOpenGame = { navController.navigate(openGameRoute(it)) },
-                            onOpenSearch = { navController.navigate("search") },
-                            onOpenCategory = { navController.navigate("category") },
                             uiSettings = uiSettings,
+                            onOpenNextMoe = { w ->
+                                navController.navigate("nm/" + Uri.encode(w.id))
+                            },
                         )
                     }
                     composable("downloads") { DownloadsScreen() }

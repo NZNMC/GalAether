@@ -11,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import com.galstruo.app.ui.kit.ScrollTitle
+import com.galstruo.app.ui.kit.scrollTitleTopPadding
 import com.galstruo.app.ui.components.pageBackground
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -292,10 +294,19 @@ fun ThemeSettingsScreen(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(top = overlayTopBarHeight())
+                // 标题也在这个滚动容器里，所以顶部只让出状态栏高度。
+                // 之前是 overlayTopBarHeight()，那是给固定浮层让位 —— 那层就是白条。
+                .padding(top = scrollTitleTopPadding())
                 .padding(horizontal = Sp.gutter),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            // 标题作为滚动内容的第一项
+            ScrollTitle(
+                title = "设置",
+                onBack = onBack,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(Sp.item))
             GroupedSection(title = "主色调") {
                 // 色轮在面板里居中:面板的 Column 默认左对齐,而色轮是圆形控件,
                 // 左对齐会显得歪。这里显式给一个整宽居中的容器。
@@ -1181,11 +1192,6 @@ fun ThemeSettingsScreen(
         }
         // 悬浮顶栏:与其他页面同一个组件,保证返回键位置与视觉一致。
         // 放在滚动 Column 之后,所以内容会从它底下滚过去。
-        OverlayTopBar(
-            title = "设置",
-            showTitle = true,
-            navigationIcon = { OverlayTopBarWithBackNav(onBack) },
-        )
     }
     // 发现新版本弹窗(下载带进度,失败可用浏览器兜底)
     updateInfo?.let { info ->

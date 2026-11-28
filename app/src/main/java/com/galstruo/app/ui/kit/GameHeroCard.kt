@@ -107,7 +107,7 @@ fun GameHeroCard(
             .width(cardWidth)
             .clip(shape)
             // 整卡可点。放在 clip 之后：点击涟漪也被裁在圆角内
-            .clickable(onClick = onClick)
+            .springClickable(pressScale = 0.955f, onClick = onClick)
     ) {
         Column(Modifier.fillMaxWidth()) {
 

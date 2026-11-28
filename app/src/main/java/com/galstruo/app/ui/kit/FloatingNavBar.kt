@@ -107,16 +107,12 @@ private fun NavCell(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val interaction = remember { MutableInteractionSource() }
     Column(
         modifier
             .clip(RoundedCornerShape(percent = 50))
-            // 去掉默认涟漪:胶囊里出现方块涟漪会破坏形状
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
+            // 按压回弹：整个格子按下时缩到 0.9，松手弹回。
+            // 不用涟漪 —— 胶囊里出现方块涟漪会破坏形状，而回弹本身就是反馈。
+            .springClickable(pressScale = 0.90f, onClick = onClick)
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,

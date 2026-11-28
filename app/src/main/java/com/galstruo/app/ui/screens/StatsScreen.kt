@@ -39,8 +39,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.galstruo.app.data.library.LibraryStore
 import com.galstruo.app.data.library.PlayStatus
 import com.galstruo.app.data.library.StatsEngine
+import com.galstruo.app.ui.kit.ScrollTitle
+import com.galstruo.app.ui.kit.scrollTitleTopPadding
 import com.galstruo.app.ui.components.OverlayTopBarWithBack
 import com.galstruo.app.ui.components.SectionHeader
+import com.galstruo.app.ui.kit.ScrollTitle
+import com.galstruo.app.ui.kit.scrollTitleTopPadding
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Radius
@@ -65,10 +69,13 @@ fun StatsScreen(onBack: () -> Unit) {
     Box(Modifier.fillMaxSize().background(pageBackground)) {
         LazyColumn(
             contentPadding = PaddingValues(
-                top = overlayTopBarHeight() + Sp.base,
+                top = scrollTitleTopPadding() + Sp.base,
                 bottom = Sp.chunk,
             ),
         ) {
+                item(key = "title") {
+                    ScrollTitle(title = "数据统计", subtitle = null)
+                }
             // ---- 四宫格数字 ----
             item {
                 Row(
