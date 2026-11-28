@@ -136,10 +136,15 @@ object NetdiskResolver {
      */
     fun canResolve(url: String): Boolean {
         if (url.isBlank()) return false
-        // 这三家本地就能解析，优先算作可解析（不需要配置任何服务器）
+        // 八个网盘全部支持直连解析（三个纯匿名 + 五个需登录）
         if (LanzouResolver.isLanzou(url)) return true
         if (Pan123Resolver.is123(url)) return true
         if (AliyunResolver.isAliyun(url)) return true
+        if (QuarkResolver.isQuark(url)) return true
+        if (QuarkResolver.isUc(url)) return true
+        if (TianyiResolver.isTianyi(url)) return true
+        if (BaiduResolver.isBaidu(url)) return true
+        if (XunleiResolver.isXunlei(url)) return true
         val pan = Pan.of(url)
         return pan != Pan.OTHER
     }
@@ -162,17 +167,17 @@ object NetdiskResolver {
             }
 
             // ============================================================
-            // 第一层：纯本地解析（三家完全匿名，不需要任何服务器）
+            // 全部八个网盘的直连解析（不经过任何服务器）
             // ============================================================
             //
-            // 依据 `网盘分享解析接口文档.md` §0 的表：
-            //   123 云盘  ✅ 匿名完整可用
-            //   阿里云盘  ✅ 匿名完整可用
-            //   蓝奏云    ✅ 匿名完整可用
+            // 分两类：
+            // 【纯匿名，零配置】123 / 阿里 / 蓝奏
+            // 【需要登录，用 WebView 抓 Cookie】夸克 / UC / 天翼 / 百度 / 迅雷
             //
-            // 这三家覆盖了 galgame 资源里绝大多数网盘分享，
-            // 而且**全程普通 HTTP，能完整塞进 APK** —— 用户不需要配置任何东西。
+            // 登录态由 NetdiskLogin 统一管理 —— 用户在设置里登录一次，
+            // 这里直接读加密保险库里的 Cookie，不需要重新登录。
             val local: Result<ResolvedLink>? = when {
+                // ---- 纯匿名三家 ----
                 LanzouResolver.isLanzou(shareUrl) ->
                     LanzouResolver.resolve(shareUrl, password)
 
@@ -182,21 +187,47 @@ object NetdiskResolver {
                 AliyunResolver.isAliyun(shareUrl) ->
                     AliyunResolver.resolve(shareUrl, password)
 
+                // ---- 需要登录五家 ----
+                QuarkResolver.isQuark(shareUrl) ->
+                    QuarkResolver.resolveQuark(shareUrl, password)
+
+                QuarkResolver.isUc(shareUrl) ->
+                    QuarkResolver.resolveUc(shareUrl, password)
+
+                TianyiResolver.isTianyi(shareUrl) ->
+                    TianyiResolver.resolve(shareUrl, password)
+
+                BaiduResolver.isBaidu(shareUrl) ->
+                    BaiduResolver.resolve(shareUrl, password)
+
+                XunleiResolver.isXunlei(shareUrl) ->
+                    XunleiResolver.resolve(shareUrl, password)
+
                 else -> null
             }
 
-            if (local != null && local.isSuccess) return@withContext local
-
-            // 本地失败时：如果是"需要提取码/提取码错误"这种**明确且换服务端也没用**的错误，
-            // 直接返回。否则继续尝试服务端（本地解析可能只是被改版打挂了）。
-            val localErr = local?.exceptionOrNull()
-            if (localErr != null && isTerminalError(localErr)) {
-                return@withContext local!!
+            if (local != null) {
+                // 本地的结果（成功或失败）就是最终结果 ——
+                // 这八家已经覆盖了全部主流网盘，没有必要再打服务端。
+                //
+                // 例外：如果是"页结构变了"这种**可能**靠新版服务端救回来的错误，
+                // 允许继续往下走服务端（如果用户配了的话）。
+                val err = local.exceptionOrNull()
+                if (local.isSuccess || !canServiceHelp(err)) {
+                    return@withContext local
+                }
             }
 
             // ============================================================
-            // 第二层：服务端解析（覆盖夸克/UC/百度/天翼这些必须登录的）
+            // 兜底层：用户自建的解析服务（可选）
             // ============================================================
+            //
+            // 只有两种情况会走到这里：
+            // 1. 上面八个解析器都不认识的网盘（比如移动云盘、城通）
+            // 2. 本地解析报"页面结构变化"，用户可能配了更新的服务端
+            //
+            // 没配 customHost 时 hosts() 返回公共实例；
+            // 公共实例实测都已失效（HTTP 500），所以这条路基本是给自建用的。
             var lastError: Throwable? = null
 
             for (host in hosts()) {
@@ -208,25 +239,31 @@ object NetdiskResolver {
                 }
             }
 
-            // 两层都失败：本地错误更具体，优先抛它
             Result.failure(
-                localErr
+                local?.exceptionOrNull()
                     ?: lastError
-                    ?: IOException("解析失败。可在设置里填写自建解析服务地址")
+                    ?: IOException("无法识别这个网盘的分享链接。支持的网盘见设置页")
             )
         }
 
     /**
-     * 这个错误是不是"终点错误"—— 换服务端也一样会失败。
+     * 这个错误值得再问一次服务端吗？
      *
-     * 提取码问题就是典型：本地说"需要提取码"，服务端也一样要密码。
-     * 多打一次请求纯属浪费，而且会让用户多等几秒才看到正确提示。
+     * "需要登录"和"提取码错误"是**终点** —— 服务端也一样要。
+     * 只有"页面结构变了"这种可能因为服务端版本更新而修好的，
+     * 才值得再试一次。
      */
-    private fun isTerminalError(e: Throwable): Boolean {
-        if (e is LanzouResolver.LanzouPasswordRequired) return true
-        if (e is LanzouResolver.LanzouPasswordWrong) return true
+    private fun canServiceHelp(e: Throwable?): Boolean {
+        if (e == null) return true
+        // 需要登录：服务端没我们的 Cookie，问了也白问
+        if (e is NeedLogin) return false
+        if (e is XunleiResolver.XunleiCaptcha) return false
+        if (e is LanzouResolver.LanzouPasswordRequired) return false
+        if (e is LanzouResolver.LanzouPasswordWrong) return false
         val msg = e.message.orEmpty()
-        return msg.contains("提取码") || msg.contains("密码")
+        if (msg.contains("提取码") || msg.contains("密码")) return false
+        // 页面结构变化 / 未知网盘 → 值得试服务端
+        return true
     }
 
     /**

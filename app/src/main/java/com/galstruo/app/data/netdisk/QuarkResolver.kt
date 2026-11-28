@@ -1,0 +1,327 @@
+package com.galstruo.app.data.netdisk
+
+import com.galstruo.app.data.network.NetConfig
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import java.util.regex.Pattern
+
+/**
+ * 夸克 / UC 网盘解析 —— **需要登录**。
+ *
+ * ## 依据
+ * 接口文档 §6.4。两者接口同构，只是域名和 Referer 不同：
+ *
+ * | | 夸克 | UC |
+ * |---|---|---|
+ * | host | drive-pc.quark.cn | drive-pc.uc.cn |
+ * | Referer | https://pan.quark.cn/ | https://drive.uc.cn/ |
+ *
+ * ## 三步链路
+ * 1. `POST /1/clouddrive/share/sharepage/token` —— 换 stoken
+ * 2. `GET /1/clouddrive/share/sharepage/detail` —— 列目录
+ * 3. `POST /1/clouddrive/share/sharepage/download` —— 批量取直链
+ *
+ * ## 登录态是硬要求
+ * 文档明确：
+ * > ⚠️ 没有登录 cookie 时这一步会返回 401 / 31001 / `need_login`。
+ * > 必须带网页 cookie（`__puus` / `__pus`）。
+ *
+ * 所以第 3 步如果拿到 `need_login`，要抛出**具名的** [NeedLogin] 错误，
+ * 让 UI 能弹出登录框，而不是显示一句"解析失败"。
+ */
+object QuarkResolver {
+
+    private const val UA =
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
+
+    /** 夸克 / UC 的站点参数。两者接口完全一致，只有这三个值不同 */
+    private data class Site(
+        val host: String,
+        val referer: String,
+        val pattern: String,
+        val login: NetdiskLogin.Pan,
+    )
+
+    private val QUARK = Site(
+        host = "https://drive-pc.quark.cn",
+        referer = "https://pan.quark.cn/",
+        pattern = """pan\.quark\.cn/s/([A-Za-z0-9]+)""",
+        login = NetdiskLogin.Pan.QUARK,
+    )
+
+    private val UC = Site(
+        host = "https://drive-pc.uc.cn",
+        referer = "https://drive.uc.cn/",
+        pattern = """drive\.uc\.cn/s/([A-Za-z0-9]+)""",
+        login = NetdiskLogin.Pan.UC,
+    )
+
+    fun isQuark(url: String): Boolean = url.contains("pan.quark.cn/s/")
+    fun isUc(url: String): Boolean = url.contains("drive.uc.cn/s/")
+
+    suspend fun resolveQuark(
+        shareUrl: String,
+        password: String? = null,
+    ): Result<NetdiskResolver.ResolvedLink> = resolveWith(QUARK, shareUrl, password)
+
+    suspend fun resolveUc(
+        shareUrl: String,
+        password: String? = null,
+    ): Result<NetdiskResolver.ResolvedLink> = resolveWith(UC, shareUrl, password)
+
+    private suspend fun resolveWith(
+        site: Site,
+        shareUrl: String,
+        password: String?,
+    ): Result<NetdiskResolver.ResolvedLink> = withContext(Dispatchers.IO) {
+        try {
+            val pwdId = extractId(site.pattern, shareUrl)
+                ?: return@withContext Result.failure(IOException("不是有效的${site.login.label}分享链接"))
+
+            val cookie = NetdiskLogin.cookie(site.login)
+                ?: return@withContext Result.failure(NeedLogin(site.login))
+
+            val c = client(cookie)
+
+            // ---- ① 换 stoken ----
+            val tokenJson = callJson(
+                c,
+                "${site.host}/1/clouddrive/share/sharepage/token?pr=ucpro&fr=pc&uc_param_str=",
+                """{"pwd_id":"$pwdId","passcode":"${password.orEmpty()}"}""",
+                site,
+            ) ?: return@withContext Result.failure(IOException("${site.login.label}接口无响应"))
+
+            val code = tokenJson.getAsJsonObject("data")?.intOrNull("__code") ?: 0
+            if (code == 41006) {
+                return@withContext Result.failure(
+                    IOException(if (password.isNullOrBlank()) "这个分享需要提取码" else "提取码不对")
+                )
+            }
+
+            val stoken = tokenJson.getAsJsonObject("data")?.strOrNull("stoken")
+                ?: return@withContext Result.failure(
+                    if (password.isNullOrBlank()) IOException("这个分享需要提取码或已失效")
+                    else IOException("提取码不对或分享已失效")
+                )
+
+            delay(200)
+
+            // ---- ② 列目录 ----
+            val file = listFirstFile(c, site, pwdId, stoken)
+                ?: return@withContext Result.failure(IOException("分享里没有可下载的文件"))
+
+            delay(200)
+
+            // ---- ③ 取直链（这一步才真正需要登录）----
+            val url = downloadUrl(c, site, pwdId, stoken, file.fid, file.shareFidToken)
+            if (url == null) {
+                // 文档：无登录时返回 401 / 31001 / need_login
+                return@withContext Result.failure(NeedLogin(site.login))
+            }
+
+            Result.success(
+                NetdiskResolver.ResolvedLink(
+                    directUrl = url,
+                    fileName = file.name,
+                    sizeBytes = file.size,
+                    referer = site.referer,
+                    userAgent = UA,
+                    cookie = cookie,
+                )
+            )
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    // ============================================================
+    // 接口
+    // ============================================================
+
+    private data class FileEntry(
+        val fid: String,
+        val name: String,
+        val size: Long,
+        val shareFidToken: String,
+    )
+
+    private fun listFirstFile(
+        c: OkHttpClient,
+        site: Site,
+        pwdId: String,
+        stoken: String,
+        parentFid: String = "0",
+        depth: Int = 0,
+    ): FileEntry? {
+        if (depth > 8) return null
+
+        val url = buildString {
+            append("${site.host}/1/clouddrive/share/sharepage/detail")
+            append("?pr=ucpro&fr=pc&uc_param_str=")
+            append("&pwd_id=").append(pwdId)
+            append("&stoken=").append(enc(stoken))
+            append("&pdir_fid=").append(parentFid)
+            append("&force=0&_page=1&_size=50")
+            append("&_fetch_banner=0&_fetch_share=1&_fetch_total=1")
+            append("&_sort=file_type:asc,file_name:asc")
+        }
+
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", UA)
+            .header("Referer", site.referer)
+            .get()
+            .build()
+
+        val json = runCatching { callJson(c, req, site) }.getOrNull() ?: return null
+        val list = runCatching {
+            json.getAsJsonObject("data")?.getAsJsonArray("list")
+        }.getOrNull() ?: return null
+
+        val folders = mutableListOf<String>()
+
+        for (el in list) {
+            val o = runCatching { el.asJsonObject }.getOrNull() ?: continue
+            val dir = o.boolOrNull("dir") ?: false
+            val fid = o.strOrNull("fid") ?: continue
+            val name = o.strOrNull("file_name") ?: continue
+
+            if (dir) {
+                folders += fid
+            } else {
+                return FileEntry(
+                    fid = fid,
+                    name = name,
+                    size = o.longOrNull("size") ?: 0L,
+                    shareFidToken = o.strOrNull("share_fid_token") ?: "",
+                )
+            }
+        }
+
+        for (fid in folders) {
+            val found = listFirstFile(c, site, pwdId, stoken, fid, depth + 1)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    private fun downloadUrl(
+        c: OkHttpClient,
+        site: Site,
+        pwdId: String,
+        stoken: String,
+        fid: String,
+        fidToken: String,
+    ): String? {
+        val body = """{"fids":["$fid"],"pwd_id":"$pwdId","stoken":"${esc(stoken)}","fids_token":["${esc(fidToken)}"],"zip":0}"""
+        val req = Request.Builder()
+            .url("${site.host}/1/clouddrive/share/sharepage/download?pr=ucpro&fr=pc&uc_param_str=")
+            .header("User-Agent", UA)
+            .header("Referer", site.referer)
+            .header("Origin", site.host)
+            .post(body.toRequestBody("application/json".toMediaType()))
+            .build()
+
+        return runCatching {
+            c.newCall(req).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                // 文档：401 / 31001 / message:"need_login"
+                if (resp.code == 401) return@use null
+                if (text.contains("need_login")) return@use null
+                if (text.contains("\"31001\"")) return@use null
+
+                val json = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
+                    ?: return@use null
+                json.getAsJsonArray("data")
+                    ?.firstOrNull()
+                    ?.asJsonObject
+                    ?.strOrNull("download_url")
+            }
+        }.getOrNull()
+    }
+
+    // ============================================================
+    // 工具
+    // ============================================================
+
+    private fun client(cookie: String) = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .addInterceptor { chain ->
+            // 每个请求都注入登录 Cookie —— 这是能不能取到直链的关键
+            val req = chain.request().newBuilder()
+                .header("Cookie", cookie)
+                .build()
+            chain.proceed(req)
+        }
+        .also { NetConfig.apply(it) }
+        .build()
+
+    private fun callJson(
+        c: OkHttpClient,
+        url: String,
+        jsonBody: String,
+        site: Site,
+    ): JsonObject? {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", UA)
+            .header("Referer", site.referer)
+            .header("Origin", site.host)
+            .post(jsonBody.toRequestBody("application/json".toMediaType()))
+            .build()
+        return callJson(c, req, site)
+    }
+
+    private fun callJson(c: OkHttpClient, req: Request, site: Site): JsonObject? {
+        c.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (text.isBlank()) return null
+            return runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
+        }
+    }
+
+    private fun extractId(pattern: String, url: String): String? = runCatching {
+        val m = Pattern.compile(pattern).matcher(url)
+        if (m.find()) m.group(1) else null
+    }.getOrNull()
+
+    private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+
+    /** JSON 字符串里的转义 */
+    private fun esc(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"")
+
+    private fun JsonObject.strOrNull(k: String): String? =
+        get(k)?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+
+    private fun JsonObject.intOrNull(k: String): Int? =
+        runCatching { get(k)?.takeIf { !it.isJsonNull }?.asInt }.getOrNull()
+
+    private fun JsonObject.longOrNull(k: String): Long? =
+        runCatching { get(k)?.takeIf { !it.isJsonNull }?.asLong }.getOrNull()
+
+    private fun JsonObject.boolOrNull(k: String): Boolean? =
+        runCatching { get(k)?.takeIf { !it.isJsonNull }?.asBoolean }.getOrNull()
+}
+
+/**
+ * 需要登录才能继续。
+ *
+ * 单独做一个错误类型，是为了让 UI 能精准区分：
+ * "这条链接失败了"（可能是链接失效）vs "你需要登录夸克"（用户能自己解决）。
+ *
+ * 前者用户只能放弃，后者点一下登录就好了。混在一起会让用户以为是资源问题。
+ */
+class NeedLogin(val pan: NetdiskLogin.Pan) :
+    IOException("${pan.label}需要先登录才能取下载链接")

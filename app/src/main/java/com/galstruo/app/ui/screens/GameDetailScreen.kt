@@ -77,6 +77,8 @@ fun GameDetailScreen(
     detailViewModel: GameDetailViewModel = viewModel(key = "game-$gid") {
         GameDetailViewModel(gid, orgName)
     },
+    /** 打开网盘登录页（资源区发现需要登录时调用） */
+    onOpenNetdiskLogin: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -159,6 +161,7 @@ fun GameDetailScreen(
                     ResourceSection(
                         vm = detailViewModel,
                         tasks = tasks,
+                        onOpenNetdiskLogin = onOpenNetdiskLogin,
                     )
                 }
                 item {

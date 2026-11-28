@@ -514,15 +514,55 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                         }.onFailure { netdiskError = "下载启动失败：${it.message}" }
                     },
                     onFailure = { e ->
-                        netdiskError = e.message ?: "解析失败"
+                        // ============================================================
+                        // 需要登录：不是"失败"，是"用户能做点什么"
+                        // ============================================================
+                        //
+                        // 这两类错误的处理必须分开：
+                        // - 链接失效 / 提取码错 → 用户只能放弃或改提取码
+                        // - 需要登录 → 点一下登录就好了
+                        //
+                        // 混在一起会让用户以为资源坏了。所以 NeedLogin 单独拎出来，
+                        // 写进 pendingLoginPan 让 UI 弹出带圆角的登录引导框。
+                        val need = findNeedLogin(e)
+                        if (need != null) {
+                            pendingLoginPan = need.pan
+                            netdiskError = null
+                        } else {
+                            netdiskError = e.message ?: "解析失败"
+                        }
                     },
                 )
             } catch (e: Exception) {
-                netdiskError = e.message ?: "解析异常"
+                val need = findNeedLogin(e)
+                if (need != null) {
+                    pendingLoginPan = need.pan
+                    netdiskError = null
+                } else {
+                    netdiskError = e.message ?: "解析异常"
+                }
             } finally {
                 netdiskResolving = null
             }
         }
+    }
+
+    /**
+     * 从异常链里找 NeedLogin。
+     *
+     * 为什么要递归找：解析器内部可能把 NeedLogin 包在别的异常里
+     * （比如 `Result.failure` 再被 `runCatching` 套一层），
+     * 只看最外层会漏掉。
+     */
+    private fun findNeedLogin(e: Throwable?): com.galstruo.app.data.netdisk.NeedLogin? {
+        var cur = e
+        var guard = 0
+        while (cur != null && guard < 8) {
+            if (cur is com.galstruo.app.data.netdisk.NeedLogin) return cur
+            cur = cur.cause
+            guard++
+        }
+        return null
     }
 
     /**
@@ -559,7 +599,18 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
 
     /** 解析成功 / 已开始的提示 */
     var netdiskMessage by mutableStateOf<String?>(null)
-        private set
+
+    /**
+     * 解析时发现需要登录的网盘 —— UI 据此弹出圆角登录引导框。
+     *
+     * 单独一个状态而不是塞进 netdiskError：这两件事的**用户动作完全不同**。
+     * 错误 = 换个链接；需要登录 = 点一下登录。混着显示用户会以为是资源坏了。
+     */
+    var pendingLoginPan by mutableStateOf<com.galstruo.app.data.netdisk.NetdiskLogin.Pan?>(null)
+
+    fun clearPendingLogin() {
+        pendingLoginPan = null
+    }
 
     fun clearNetdiskMessage() {
         netdiskError = null

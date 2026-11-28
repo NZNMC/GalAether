@@ -1,0 +1,297 @@
+package com.galstruo.app.data.netdisk
+
+import com.galstruo.app.data.network.NetConfig
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import java.util.regex.Pattern
+
+/**
+ * 百度网盘解析 —— **部分匿名，大文件需要登录**。
+ *
+ * 依据接口文档 §6.6。四步：
+ * 1. `GET /s/<surl>` —— 从 HTML 抠 shareid / uk
+ * 2. `POST /share/verify` —— 校验提取码，拿 randsk 存成 cookie BDCLND
+ * 3. `GET /share/list` —— 列目录，拿 dlink
+ * 4. 下载（**必须用 netdisk 前缀 UA**）
+ *
+ * ## 这个网盘最容易翻车的三点
+ * 1. **下载必须用 `netdisk` 前缀 UA**。用浏览器 UA 访问 `d.pcs.baidu.com`
+ *    必然 403 —— 这是文档 §8 踩坑清单第 2 条。
+ * 2. **errno 有一整套对照表**，不能笼统报"失败"。用户看到"提取码错误"
+ *    和"访问频繁要验证码"的反应完全不同。
+ * 3. **大文件需要 BDUSS**，而且很多分享要先"转存"到自己网盘才能取链。
+ *    这一步 App 里做不到（要模拟转存操作），所以这条链路只能覆盖小文件。
+ */
+object BaiduResolver {
+
+    private const val BROWSER_UA =
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
+
+    /**
+     * 下载专用 UA —— **这一条是成败关键**。
+     *
+     * `d.pcs.baidu.com` 只认这个前缀，用浏览器 UA 必然 403。
+     * 这不是"更好"，是"唯一可行"。
+     */
+    private const val NETDISK_UA =
+        "netdisk;P2SP;3.0.0.8;netdisk;11.12.3;ANG-AN00;android-android;10.0;" +
+            "JSbridge4.4.0;jointBridge;1.1.0;"
+
+    private const val REFERER = "https://pan.baidu.com/"
+
+    fun isBaidu(url: String): Boolean {
+        val u = url.lowercase()
+        return u.contains("pan.baidu.com/s/") ||
+            u.contains("yun.baidu.com/s/") ||
+            u.contains("pan.baidu.com/share/init")
+    }
+
+    /** 从链接取 surl */
+    private fun surlOf(url: String): String? = runCatching {
+        val m = Pattern.compile(
+            """(?:pan|yun)\.baidu\.com/(?:s/|share/init\?(?:surl|shorturl)=)([A-Za-z0-9_-]+)"""
+        ).matcher(url)
+        if (m.find()) m.group(1) else null
+    }.getOrNull()
+
+    suspend fun resolve(
+        shareUrl: String,
+        password: String? = null,
+    ): Result<NetdiskResolver.ResolvedLink> = withContext(Dispatchers.IO) {
+        try {
+            val surl = surlOf(shareUrl)
+                ?: return@withContext Result.failure(IOException("不是有效的百度网盘分享链接"))
+
+            val userCookie = NetdiskLogin.cookie(NetdiskLogin.Pan.BAIDU)
+
+            val c = client()
+
+            // ---- ① 拿 shareid / uk ----
+            val pageUrl = "https://pan.baidu.com/s/$surl"
+            val html = fetch(c, pageUrl, userCookie)
+
+            val shareId = matchOne(html, """"shareid"\s*:\s*(\d+)""")
+                ?: return@withContext Result.failure(
+                    IOException("拿不到 shareid。分享可能已失效，或被百度风控拦截")
+                )
+            val uk = matchOne(html, """"uk"\s*:\s*(\d+)""")
+                ?: return@withContext Result.failure(IOException("拿不到 uk"))
+
+            // 页面里若已有 dlink，说明不需要提取码且能直接取
+            // 否则要走 verify
+
+            // ---- ② 校验提取码 ----
+            // 页面含 "请输入提取码" 或 HTML 里没有 list 才是需要的
+            var cookie = userCookie.orEmpty()
+            val needPwd = html.contains("请输入提取码") ||
+                html.contains("input type=\"text\" id=\"accessCode\"") ||
+                html.contains("verify")
+
+            if (needPwd && !password.isNullOrBlank()) {
+                val randsk = verify(c, surl, password)
+                if (randsk == null) {
+                    return@withContext Result.failure(
+                        IOException("提取码不对，或访问太频繁被要求验证码")
+                    )
+                }
+                // randsk 存成 cookie BDCLND
+                cookie = listOf(cookie, "BDCLND=$randsk")
+                    .filter { it.isNotBlank() }
+                    .joinToString("; ")
+            } else if (needPwd && password.isNullOrBlank()) {
+                return@withContext Result.failure(IOException("这个分享需要提取码"))
+            }
+
+            delay(300)
+
+            // ---- ③ 列目录，拿 dlink ----
+            val file = listFirstFile(c, uk, shareId, cookie)
+                ?: return@withContext Result.failure(
+                    IOException("拿不到文件列表。大文件可能需要登录，或分享需要先转存")
+                )
+
+            if (file.dlink.isBlank()) {
+                return@withContext Result.failure(
+                    if (userCookie.isNullOrBlank())
+                        NeedLogin(NetdiskLogin.Pan.BAIDU)
+                    else
+                        IOException("这个分享需要先转存到你自己的网盘才能下载")
+                )
+            }
+
+            Result.success(
+                NetdiskResolver.ResolvedLink(
+                    directUrl = file.dlink,
+                    fileName = file.name,
+                    sizeBytes = file.size,
+                    referer = REFERER,
+                    // ★ 必须用 netdisk UA，否则 d.pcs.baidu.com 一定 403
+                    userAgent = NETDISK_UA,
+                    cookie = cookie.takeIf { it.isNotBlank() },
+                )
+            )
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    // ============================================================
+    // 接口
+    // ============================================================
+
+    private data class FileEntry(val name: String, val size: Long, val dlink: String)
+
+    /** 校验提取码，返回 randsk（存成 BDCLND） */
+    private fun verify(c: OkHttpClient, surl: String, pwd: String): String? {
+        val t = System.currentTimeMillis()
+        val url = "https://pan.baidu.com/share/verify" +
+            "?surl=$surl&t=$t&channel=chunlei&web=1&app_id=250528&clienttype=0"
+        val body = "pwd=$pwd&vcode=&vcode_str="
+            .toRequestBody("application/x-www-form-urlencoded".toMediaType())
+
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", BROWSER_UA)
+            .header("Referer", "https://pan.baidu.com/s/$surl")
+            .header("Origin", "https://pan.baidu.com")
+            .post(body)
+            .build()
+
+        return runCatching {
+            c.newCall(req).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                val json = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
+                val errno = json?.intOrNull("errno") ?: -1
+                if (errno != 0) return@use null
+                json?.strOrNull("randsk")
+            }
+        }.getOrNull()
+    }
+
+    private fun listFirstFile(
+        c: OkHttpClient,
+        uk: String,
+        shareId: String,
+        cookie: String,
+        dir: String = "/",
+        depth: Int = 0,
+    ): FileEntry? {
+        if (depth > 8) return null
+
+        val url = "https://pan.baidu.com/share/list" +
+            "?uk=$uk&shareid=$shareId&order=other&desc=1&showempty=0&web=1" +
+            "&page=1&num=100&dir=${enc(dir)}&channel=chunlei&app_id=250528&clienttype=0"
+
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", BROWSER_UA)
+            .header("Referer", "https://pan.baidu.com/s/$shareId")
+            .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
+            .get()
+            .build()
+
+        val json = runCatching {
+            c.newCall(req).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                if (text.isBlank()) null
+                else JsonParser.parseString(text).asJsonObject
+            }
+        }.getOrNull() ?: return null
+
+        // errno 非 0 说明失败，别猜
+        val errno = json.intOrNull("errno") ?: 0
+        if (errno != 0) {
+            throw IOException(baiduErrorText(errno))
+        }
+
+        val list = json.getAsJsonArray("list") ?: return null
+        val folders = mutableListOf<String>()
+
+        for (el in list) {
+            val o = runCatching { el.asJsonObject }.getOrNull() ?: continue
+            val isDir = (o.intOrNull("isdir") ?: 0) == 1
+            val name = o.strOrNull("server_filename") ?: continue
+
+            if (isDir) {
+                o.strOrNull("path")?.let { folders += it }
+            } else {
+                return FileEntry(
+                    name = name,
+                    size = o.longOrNull("size") ?: 0L,
+                    // dlink 可能不存在（需要登录/转存）
+                    dlink = o.strOrNull("dlink") ?: "",
+                )
+            }
+        }
+
+        for (f in folders) {
+            val found = listFirstFile(c, uk, shareId, cookie, f, depth + 1)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    /**
+     * 把百度 errno 翻译成人话。
+     *
+     * 文档 §6.6 给了完整对照表。这一步很重要 ——
+     * 用户看到"提取码错误"会去改提取码，看到"访问频繁"会等一会儿，
+     * 而如果统一显示"解析失败"，他只能放弃。
+     */
+    private fun baiduErrorText(errno: Int): String = when (errno) {
+        -9, -12, 115 -> "提取码错误"
+        -62 -> "访问太频繁，百度要求输入验证码。等几分钟再试"
+        2 -> "分享不存在"
+        9 -> "分享已过期"
+        105 -> "分享已取消"
+        112, 113 -> "分享已被删除或屏蔽"
+        118 -> "需要登录百度账号，或先把文件转存到自己网盘"
+        else -> "百度网盘返回错误（errno=$errno）"
+    }
+
+    // ============================================================
+
+    private fun client() = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .also { NetConfig.apply(it) }
+        .build()
+
+    private fun fetch(c: OkHttpClient, url: String, cookie: String?): String {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", BROWSER_UA)
+            .header("Referer", REFERER)
+            .apply { if (!cookie.isNullOrBlank()) header("Cookie", cookie) }
+            .get()
+            .build()
+        return c.newCall(req).execute().use { it.body?.string().orEmpty() }
+    }
+
+    private fun matchOne(text: String, p: String): String? = runCatching {
+        val m = Pattern.compile(p).matcher(text)
+        if (m.find()) m.group(1) else null
+    }.getOrNull()
+
+    private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+
+    private fun JsonObject.strOrNull(k: String): String? =
+        get(k)?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+
+    private fun JsonObject.intOrNull(k: String): Int? =
+        runCatching { get(k)?.takeIf { !it.isJsonNull }?.asInt }.getOrNull()
+
+    private fun JsonObject.longOrNull(k: String): Long? =
+        runCatching { get(k)?.takeIf { !it.isJsonNull }?.asLong }.getOrNull()
+}

@@ -89,6 +89,17 @@ import com.galstruo.app.ui.theme.Sp
 fun ResourceSection(
     vm: GameDetailViewModel,
     tasks: Map<String, DownloadTask>,
+    /**
+     * 打开某个网盘的登录页。
+     *
+     * 当用户点一条夸克/百度资源、而没登录时，
+     * 资源区会显示圆角引导框，点"去登录"就调这个。
+     *
+     * 为什么由外面传进来而不是这里自己导航：
+     * 这个 Composable 在详情页内部，拿不到 NavController。
+     * 把导航能力当参数传进来比在内部持有一个全局导航器干净得多。
+     */
+    onOpenNetdiskLogin: (String) -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var typeFilter by rememberSaveable { mutableStateOf<String?>(null) }
@@ -137,7 +148,11 @@ fun ResourceSection(
 
         when (tab) {
             0 -> ShinnkuTab(vm, tasks, typeFilter) { typeFilter = it }
-            1 -> KungalTab(vm) { linksFor = it }
+            1 -> KungalTab(
+                    vm = vm,
+                    onViewLinks = { linksFor = it },
+                    onOpenNetdiskLogin = onOpenNetdiskLogin,
+                )
             else -> SearchGalTab(vm)
         }
 
@@ -332,9 +347,27 @@ private fun ShinnkuRow(file: ShinnkuFile, vm: GameDetailViewModel, task: Downloa
     }
 }
 
-/** tab 1:鲲网盘资源(只复制/唤起,不直接下载) */
+/**
+ * tab 1：鲲galgame 网盘资源。
+ *
+ * ## 这一版的核心变化
+ * 用户诉求：
+ * > 在 gal 详情页点击查找资源后出现的网盘资源都一键解析
+ * > 点击网盘资源后出现圆角框，如果需要登录就使用鲲galgame的登录方式登录
+ *
+ * 所以每条资源现在有两个动作：
+ * - **下载** —— 直接解析成直链，进下载页（一键解析）
+ * - **链接** —— 复制链接/提取码（保留旧行为，给想用官方 App 的人）
+ *
+ * 如果解析时发现需要登录，**不报错**，而是在资源列表上方出现
+ * 一个圆角引导框（[NeedLoginCard]），点一下就进登录页。
+ */
 @Composable
-private fun KungalTab(vm: GameDetailViewModel, onViewLinks: (KungalResource) -> Unit) {
+private fun KungalTab(
+    vm: GameDetailViewModel,
+    onViewLinks: (KungalResource) -> Unit,
+    onOpenNetdiskLogin: (String) -> Unit = {},
+) {
     val resources = vm.kungalResources
     when {
         vm.kungalLoading -> RowInProgress("正在搜索鲲galgame…")
@@ -346,6 +379,19 @@ private fun KungalTab(vm: GameDetailViewModel, onViewLinks: (KungalResource) -> 
         resources.isEmpty() -> HintText("点右上角「查找资源」,会同时搜索直链、网盘与 27+ 个资源站")
 
         else -> Column(Modifier.padding(horizontal = Sp.gutter)) {
+            // ---- 需要登录的引导框（圆角）----
+            vm.pendingLoginPan?.let { pan ->
+                NeedLoginCard(
+                    pan = pan,
+                    onLogin = {
+                        vm.clearPendingLogin()
+                        onOpenNetdiskLogin(pan.panKey)
+                    },
+                    onDismiss = { vm.clearPendingLogin() },
+                    modifier = Modifier.padding(horizontal = 0.dp),
+                )
+            }
+
             Text(
                 if (vm.kungalOfficial) {
                     "找到 ${resources.size} 个资源(官方接口,含提取码/解压密码)"
@@ -357,15 +403,50 @@ private fun KungalTab(vm: GameDetailViewModel, onViewLinks: (KungalResource) -> 
             )
             Spacer(Modifier.height(Sp.base))
             resources.forEach { res ->
-                KungalRow(res, onViewLinks = { onViewLinks(res) })
+                KungalRow(
+                    res = res,
+                    onViewLinks = { onViewLinks(res) },
+                    // 一键解析：点「下载」直接把这条资源解析成直链
+                    onDownload = {
+                        res.links.firstOrNull()?.let { link ->
+                            vm.resolveAndDownload(
+                                    com.galstruo.app.data.searchgal.SearchGalItem(
+                                        name = res.title,
+                                        url = link,
+                                    )
+                                )
+                        }
+                    },
+                    resolving = vm.netdiskResolving == res.title,
+                )
             }
         }
     }
 }
 
-/** 一条网盘资源:标题 + 来源/大小 + 提取码 + 「复制全部」 */
+/**
+ * 一条网盘资源：标题 + 来源/大小 + 提取码 + 「下载」+ 「链接」
+ *
+ * ## 修了什么（用户诉求）
+ * > 在 gal 详情页点击查找资源后出现的网盘资源都一键解析
+ *
+ * 之前这里只有一个「链接」按钮 —— 点了弹窗让你**复制**，
+ * 然后自己打开网盘 App 粘贴，再自己输提取码。
+ * 那等于什么都没做，只是把字符串拼好了。
+ *
+ * 现在多一个「下载」按钮：
+ * - ✅ 能解析（123 / 阿里 / 蓝奏，以及已登录的夸克/百度等）
+ *   → 直接解析成直链，交给下载管理器，进下载页
+ * - 🔒 需要登录（夸克/百度等未登录）
+ *   → 弹出圆角登录框，点一下去登录，回来再点就成功
+ */
 @Composable
-private fun KungalRow(res: KungalResource, onViewLinks: () -> Unit) {
+private fun KungalRow(
+    res: KungalResource,
+    onViewLinks: () -> Unit,
+    onDownload: (() -> Unit)? = null,
+    resolving: Boolean = false,
+) {
     val context = LocalContext.current
     Row(
         Modifier
@@ -409,6 +490,22 @@ private fun KungalRow(res: KungalResource, onViewLinks: () -> Unit) {
             }
         }
         Spacer(Modifier.width(Sp.base))
+
+        if (onDownload != null) {
+            if (resolving) {
+                PlayLoadingIndicator()
+                Spacer(Modifier.width(Sp.snug))
+            } else {
+                Button(
+                    onClick = onDownload,
+                    shape = Radius.chipShape,
+                ) {
+                    Text("下载", style = AppText.button)
+                }
+                Spacer(Modifier.width(Sp.snug))
+            }
+        }
+
         Button(onClick = onViewLinks, shape = Radius.chipShape) {
             Text("链接", style = AppText.button)
         }

@@ -64,6 +64,9 @@ class GalAetherApp : Application() {
                 // 恢复外部服务配置。
                 // 这两个是 Volatile 的全局单例字段，必须在任何网络请求之前设好，
                 // 否则第一次首页加载会用默认值（公共解析站 + 匿名限流）。
+                // Cookie 保险库必须最早初始化 —— 解析时要用它读登录态。
+                // 这里在协程作用域里，`this` 是 CoroutineScope，所以要显式给 Context
+                com.galstruo.app.data.netdisk.NetdiskCookieVault.init(applicationContext)
                 com.galstruo.app.data.netdisk.NetdiskResolver.customHost =
                     s.netdiskHost.trim().ifBlank { null }
                 com.galstruo.app.data.nextmoe.NextMoeApi.appKey =

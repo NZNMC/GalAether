@@ -106,6 +106,8 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 @OptIn(
     ExperimentalMaterial3Api::class,
@@ -117,6 +119,13 @@ fun ThemeSettingsScreen(
     settings: SettingsStore,
     uiSettings: UiSettings,
     onBack: () -> Unit,
+    /**
+     * 打开某个网盘的登录页（用 WebView 打开官网，用户自己登录）。
+     *
+     * 传 panKey（"quark" / "baidu" / …），主框架据此导航到
+     * `netdiskLogin/{pan}` 路由。
+     */
+    onOpenNetdiskLogin: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var hue by remember(uiSettings.seedHue) {
@@ -687,6 +696,95 @@ fun ThemeSettingsScreen(
                         )
                     }
                 }
+            }
+            GroupGap()
+
+            // ============================================================
+            // 网盘账号
+            // ============================================================
+            //
+            // ## 为什么这个必须放在设置里
+            // 用户原话：
+            // > 设置里面需要这几个网盘的登录方式，
+            // > 在设置登录了在查找资源那里就不用重新登录了
+            //
+            // 所以登录态是全局的、持久的、加密存的。
+            // 用户在设置里登录一次，之后资源搜索、详情页、下载全都复用它。
+            GroupedSection(title = "网盘账号") {
+                Text(
+                    "夸克 / UC / 天翼 / 百度 / 迅雷 把下载链接放在登录之后，所以要登录一次。" +
+                        "123 / 阿里 / 蓝奏 不需要登录。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+
+                // 登录状态变化时重组 —— 从资源区登录完回来，这里会立刻变"已登录"
+                val loginVersion by com.galstruo.app.data.netdisk.NetdiskLogin.version
+                    .collectAsStateWithLifecycle()
+
+                com.galstruo.app.data.netdisk.NetdiskLogin.Pan.entries.forEach { pan ->
+                    val logged = remember(loginVersion) {
+                        com.galstruo.app.data.netdisk.NetdiskLogin.isLoggedIn(pan)
+                    }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    pan.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                if (logged) {
+                                    Box(
+                                        Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(MaterialTheme.colorScheme.primaryContainer)
+                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    ) {
+                                        Text(
+                                            "已登录",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        )
+                                    }
+                                }
+                            }
+                            if (!logged) {
+                                Text(
+                                    pan.why,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (logged) {
+                            TextButton(
+                                onClick = {
+                                    com.galstruo.app.data.netdisk.NetdiskLogin.logout(pan)
+                                },
+                            ) { Text("退出") }
+                        }
+                        TextButton(
+                            onClick = { onOpenNetdiskLogin(pan.panKey) },
+                        ) { Text(if (logged) "重新登录" else "登录") }
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "登录页是各家官网，账号密码只在官网页面输入。" +
+                        "我们只保存登录后的 Cookie，用 Android Keystore 加密存在本机，不上传任何服务器。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.outline,
+                )
             }
             GroupGap()
 

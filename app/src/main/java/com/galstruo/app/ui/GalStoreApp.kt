@@ -288,6 +288,9 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             settings = settings,
                             uiSettings = uiSettings,
                             onBack = { navController.popBackStack() },
+                            onOpenNetdiskLogin = { panKey ->
+                                navController.navigate("netdiskLogin/$panKey")
+                            },
                         )
                     }
                     composable(
