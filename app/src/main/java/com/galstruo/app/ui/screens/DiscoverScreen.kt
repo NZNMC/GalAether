@@ -59,6 +59,9 @@ import com.galstruo.app.ui.kit.springClickable
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Motion
 import com.galstruo.app.ui.theme.Sp
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 
 /**
  * 发现页。
@@ -86,6 +89,8 @@ import com.galstruo.app.ui.theme.Sp
 fun DiscoverScreen(
     uiSettings: UiSettings,
     onOpenNextMoe: (NextMoeWork) -> Unit,
+    /** 进入某个会社的作品列表 */
+    onOpenHouse: (String) -> Unit = {},
     homeViewModel: HomeViewModel = viewModel(),
 ) {
     // 当前模式：0=时间轴 1=会社 2=随机
@@ -172,7 +177,7 @@ fun DiscoverScreen(
                 mode == 0 -> timelineContent(works = allWorks, onOpen = onOpenNextMoe)
 
                 mode == 1 -> item(key = "houses") {
-                    HousesContent(works = allWorks, onOpen = onOpenNextMoe)
+                    HousesContent(works = allWorks, onOpen = onOpenNextMoe, onOpenHouse = onOpenHouse)
                 }
 
                 else -> item(key = "random") {
@@ -457,23 +462,32 @@ private fun TimelineRow(
  * 会社墙。
  *
  * ## 修了什么
- * 上一版会社墙永远是空的。两个原因：
- * 1. `NextMoeApi.parseWork` 里 `companyName = null` 是**硬编码**的 ——
- *    每部作品的会社都是 null，`filter { !it.companyName.isNullOrBlank() }`
- *    把全部数据都过滤光了；
- * 2. 请求没带 `include=companies`，所以响应里根本没有会社块。
+ * 1. 上一版会社墙永远是空的 —— `companyName = null` 硬编码 + 没带 `include=companies`
+ * 2. 用户说「小卡片做的有点丑 太生硬」—— 之前是白底方块 + 渐变遮罩 + TOP 角标，
+ *    信息全挤在底部两行，会社名和作品数挤在一起，像个表格单元格
+ * 3. 用户说「点进会社卡片后不出游戏」—— 之前 onClick 只打开第一部作品，
+ *    而不是进入会社的作品列表
  *
- * 现在两个都修了，而且拿到了 **会社 logo 和真实作品数** ——
- * 之前我以为只能拿作品封面拼贴，那是因为没带对参数。
+ * ## 现在的设计
+ * 卡片本身是一个**带 logo 的圆形头像 + 名称 + 作品数**的横向布局，
+ * 不再是"封面图 + 底部文字"那种生硬的表格感：
  *
- * ## 排序用真实作品数
- * `companyWorkCount` 是 NextMoe 自己统计的该社作品总数。
- * 比"这批数据里出现了几次"可靠 —— 后者取决于拉了几页。
+ * ```
+ * ┌──────────────────────────────┐
+ * │  ╭───╮                        │
+ * │  │logo│  Key                  │
+ * │  ╰───╯  17 部作品         ›   │
+ * └──────────────────────────────┘
+ * ```
+ *
+ * 圆形头像在左、文字在右，视觉重心稳，而且 logo 是正方形时圆角裁切最自然。
+ * 点整张卡进入会社详情（列出该社所有作品）。
  */
 @Composable
 private fun HousesContent(
     works: List<NextMoeWork>,
     onOpen: (NextMoeWork) -> Unit,
+    onOpenHouse: (String) -> Unit,
 ) {
     val houses = remember(works) {
         com.galstruo.app.data.home.NextMoeChannels.houses(works)
@@ -501,127 +515,85 @@ private fun HousesContent(
         return
     }
 
-    val rows = houses.chunked(2)
-
     Column(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = Sp.wide)
     ) {
-        rows.forEachIndexed { rowIdx, pair ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = Sp.base),
-                horizontalArrangement = Arrangement.spacedBy(Sp.base),
-            ) {
-                pair.forEachIndexed { colIdx, house ->
-                    HouseCard(
-                        house = house,
-                        rank = rowIdx * 2 + colIdx,
-                        modifier = Modifier.weight(1f),
-                        onClick = { house.localWorks.firstOrNull()?.let(onOpen) },
-                    )
-                }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
-            }
+        // 数量提示 —— 让用户知道总共多少个，而不是"看上去就这些"
+        Text(
+            "共 ${houses.size} 个会社，按作品数排序",
+            style = AppText.metaTiny,
+            color = MaterialTheme.colorScheme.outline,
+            modifier = Modifier.padding(bottom = Sp.item),
+        )
+
+        houses.forEach { house ->
+            HouseRow(
+                house = house,
+                onClick = { onOpenHouse(house.name) },
+            )
         }
     }
 }
 
+/**
+ * 会社行。
+ *
+ * ## 为什么从"卡片"改成"行"
+ * 用户说小卡片丑、生硬。根本原因是 2 列网格里每个格子只有 110dp 宽，
+ * 装不下 logo + 名称 + 作品数，只能把文字压在封面图上，视觉上很挤。
+ *
+ * 改成整行之后：
+ * - logo 有 44dp 的圆形容器，不会糊
+ * - 会社名和作品数分两行，各有呼吸空间
+ * - 整行高 72dp，和列表项一致，扫视效率比网格高
+ *
+ * 而且会社数量多（40~60 个），列表比网格更适合看长名单。
+ */
 @Composable
-private fun HouseCard(
+private fun HouseRow(
     house: com.galstruo.app.data.home.NextMoeChannels.HouseGroup,
-    rank: Int,
-    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .springClickable(pressScale = 0.96f, onClick = onClick)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .springClickable(pressScale = 0.97f, onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        // ---- logo 圆形容器 ----
         Box(
             Modifier
-                .fillMaxWidth()
-                .height(92.dp)
+                .size(44.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
         ) {
-            // ---- 优先用真实 logo ----
             if (!house.logoUrl.isNullOrBlank()) {
-                // logo 通常是正方形的白底图，用 Fit + 内边距才不会糊成一片
-                androidx.compose.foundation.layout.Box(
-                    Modifier
+                AsyncImage(
+                    model = house.logoUrl,
+                    contentDescription = house.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
                         .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                        .padding(18.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AsyncImage(
-                        model = house.logoUrl,
-                        contentDescription = house.name,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+                        .padding(7.dp),
+                )
             } else {
-                // ---- 没有 logo 才退回作品封面拼贴 ----
-                Row(Modifier.fillMaxSize()) {
-                    AsyncImage(
-                        model = house.localWorks.getOrNull(0)?.thumbUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .weight(0.62f)
-                            .fillMaxSize(),
-                    )
-                    Column(Modifier.weight(0.38f)) {
-                        AsyncImage(
-                            model = house.localWorks.getOrNull(1)?.thumbUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                        )
-                        AsyncImage(
-                            model = house.localWorks.getOrNull(2)?.thumbUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                        )
-                    }
-                }
-            }
-
-            // 前三名标记
-            if (rank < 3) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(
-                            when (rank) {
-                                0 -> Color(0xFFB8860B)
-                                1 -> Color(0xFF8A6D3B)
-                                else -> Color(0xFF4A5B96)
-                            }
-                        )
-                        .padding(horizontal = 5.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        "TOP ${rank + 1}",
-                        style = AppText.metaTiny,
-                        color = Color.White,
-                    )
-                }
+                // 没有 logo 用会社名首字 —— 比空白好，也比作品拼贴干净
+                Text(
+                    house.name.take(1),
+                    style = AppText.section,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 
-        Column(Modifier.padding(horizontal = Sp.item, vertical = Sp.snug)) {
+        Spacer(Modifier.width(Sp.item))
+
+        Column(Modifier.weight(1f)) {
             Text(
                 house.name,
                 style = AppText.rowTitle,
@@ -629,14 +601,27 @@ private fun HouseCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Spacer(Modifier.height(2.dp))
             Text(
-                // 真实总数优先，拿不到才用本批数量
-                if (house.totalWorks > 0) "${house.totalWorks} 部作品"
-                else "${house.localWorks.size} 部",
+                buildString {
+                    if (house.totalWorks > 0) append("${house.totalWorks} 部作品")
+                    else append("${house.localWorks.size} 部")
+                    // 本地有几部可以点进去看
+                    if (house.localWorks.isNotEmpty()) {
+                        append(" · 可看 ${house.localWorks.size} 部")
+                    }
+                },
                 style = AppText.metaTiny,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+
+        Icon(
+            androidx.compose.material.icons.Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.outlineVariant,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 

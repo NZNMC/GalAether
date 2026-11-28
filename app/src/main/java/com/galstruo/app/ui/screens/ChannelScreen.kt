@@ -99,6 +99,26 @@ fun ChannelScreen(
     val library by LibraryStore.entries.collectAsStateWithLifecycle()
     val libMap = remember(library) { library.associateBy { it.gid } }
 
+    // ============================================================
+    // 数据没加载就自己拉一次
+    // ============================================================
+    //
+    // ## 之前的 bug
+    // > 学园日常等所有分类点全部按键全都加载不出游戏
+    //
+    // 频道页假设"首页已经加载好了数据"，但这个假设不成立：
+    // 用户可能直接从通知/深链进来，或者首页还在加载中就点了"全部"。
+    // 此时 `latest` 是空的，`HomeChannelBuilder.build()` 返回空列表，
+    // 于是每个频道都显示"这个频道暂时没有内容"。
+    //
+    // 现在：进频道页时如果数据为空就主动拉一次，
+    // 拉到之后再算这个频道。
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (homeViewModel.latest.isEmpty() && !homeViewModel.loading) {
+            homeViewModel.refresh()
+        }
+    }
+
     // 只算这一个频道。build() 是纯函数，重算成本可忽略。
     val games = remember(latest, libMap, uiSettings.showNsfw, channelKey) {
         val all = HomeChannelBuilder.build(latest, libMap, uiSettings.showNsfw)
@@ -109,6 +129,10 @@ fun ChannelScreen(
             .orEmpty()
     }
 
+    // 频道计算中（数据还在路上）—— 显示加载而不是"空"。
+    // 这个区分很重要：用户看到"加载中"会等，看到"没有内容"会走。
+    val stillLoading = games.isEmpty() && latest.isEmpty()
+
     Box(
         Modifier
             .fillMaxSize()
@@ -116,25 +140,44 @@ fun ChannelScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = navBarTotalHeight),
+            contentPadding = PaddingValues(
+                top = com.galstruo.app.ui.kit.scrollTitleTopPadding(),
+                bottom = navBarTotalHeight,
+            ),
         ) {
             item(key = "bar") {
-                com.galstruo.app.ui.components.OverlayTopBarWithBack(
+                com.galstruo.app.ui.kit.ScrollTitle(
                     title = channelTitle,
+                    subtitle = if (games.isEmpty()) null else "${games.size} 部",
                     onBack = onBack,
                 )
             }
 
-            if (games.isEmpty()) {
-                item(key = "empty") {
+            when {
+                // ---- 数据还在路上 ----
+                // 和"没有内容"区分开：用户看到加载中会等，看到空会走。
+                stillLoading -> item(key = "loading") {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(200.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        com.galstruo.app.ui.components.PlayLoadingIndicator()
+                    }
+                }
+
+                // ---- 真的空 ----
+                games.isEmpty() -> item(key = "empty") {
                     EmptyState(
                         icon = Icons.Rounded.Search,
                         title = "这个频道暂时没有内容",
-                        subtitle = "换一批或其他频道看看",
+                        subtitle = "这批 ${latest.size} 部里没有符合「$channelTitle」的作品。" +
+                            "试试其他频道，或者下拉首页刷新。",
                     )
                 }
-            } else {
-                items(games, key = { "ch_${it.gameId}" }) { game ->
+
+                else -> items(games, key = { "ch_${it.gameId}" }) { game ->
                     GameListRow(
                         item = game,
                         onClick = { onOpenGame(game) },

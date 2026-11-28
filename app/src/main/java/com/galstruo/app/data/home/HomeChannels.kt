@@ -337,6 +337,41 @@ object HomeChannels {
             .take(count)
     }
 
+    /**
+     * 按**任一**标签命中 —— 多标签组合频道用。
+     *
+     * ## 为什么需要这个
+     * `byTag` 要求精确等于某一个 key。但 ContentRadar 里根本没有
+     * `PURE_LOVE` 这种"纯爱"标签（真实标签只有 YURI/BL/HAREM/SCHOOL/
+     * DAILY/FANTASY/SCIFI/CRY/HISTORICAL/MILITARY/ALL_AGES/NUKIGE/UTSUTE）。
+     *
+     * 所以「纯爱」这种复合概念只能用组合近似：
+     * **学园 + 日常，且没有任何警告标签**。
+     *
+     * 这也是为什么上一版「纯爱至上」永远是空的 ——
+     * 它查的 `PURE_LOVE` 这个 key 压根不存在。
+     *
+     * @param anyKeys 命中其中任意一个就算
+     * @param excludeWarnings 是否排除带雷点的（纯爱必须排除，泣系不该排除）
+     */
+    fun byAnyTag(
+        pool: List<ChannelCandidate>,
+        anyKeys: List<String>,
+        excludeWarnings: Boolean = false,
+        count: Int = 9,
+    ): List<ChannelCandidate> {
+        if (anyKeys.isEmpty()) return emptyList()
+        val matched = pool.filter { c ->
+            isPresentableLoose(c) &&
+                c.tags.any { it.key in anyKeys } &&
+                (!excludeWarnings || c.tags.none { it.isWarning })
+        }
+        if (matched.isEmpty()) return emptyList()
+        return matched
+            .sortedByDescending { it.intro.length }
+            .take(count)
+    }
+
     /** 按时长分档筛选 */
     fun byDuration(
         pool: List<ChannelCandidate>,

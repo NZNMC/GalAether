@@ -71,6 +71,10 @@ import com.galstruo.app.ui.components.pressScale
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import com.galstruo.app.ui.kit.springClickable
+import com.galstruo.app.ui.theme.AppText
 
 /**
  * 下载管理:集中管理所有下载。
@@ -252,34 +256,117 @@ private fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 private fun ActiveRow(task: DownloadTask, modifier: Modifier = Modifier) {
-    Card(shape = RoundedCornerShape(24.dp), modifier = modifier.pressScale()) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+    // ============================================================
+    // 为什么不用 Card
+    // ============================================================
+    //
+    // 项目规范（item-group 契约 v5+v6）明确：列表项不套外容器、不加白色填充、
+    // 不加阴影、不加分隔线，纯靠留白分组。
+    //
+    // 之前这里是 `Card(shape = RoundedCornerShape(24.dp))` —— 24dp 圆角的
+    // 卡片在列表里会形成一个个"孤岛"，而且卡片的白底和页面底色不一致时
+    // 会产生用户之前抱怨的"色块分割感"。
+    //
+    // 现在改成无容器的行：左边图标块、中间信息、右边操作。
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = Sp.wide, vertical = 11.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // ---- 类型图标 ----
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    com.galstruo.app.ui.components.DownloadIcon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            Spacer(Modifier.width(Sp.item))
+
+            Column(Modifier.weight(1f)) {
+                Text(
+                    task.fileName,
+                    style = AppText.rowTitle,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(3.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // 类型标签 —— 让用户一眼分出"网盘"和"直链"
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            task.typeLabel,
+                            style = AppText.metaTiny,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
                     Text(
-                        task.fileName,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        buildString {
+                            append("${(task.progress * 100).toInt()}%")
+                            if (task.totalBytes > 0) {
+                                append(" · ")
+                                append(formatSize(task.downloadedBytes))
+                                append("/")
+                                append(formatSize(task.totalBytes))
+                            }
+                        },
+                        style = AppText.metaTiny,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "${task.typeLabel} · ${(task.progress * 100).toInt()}%" +
-                            if (task.totalBytes > 0) " · ${formatSize(task.downloadedBytes)}/${formatSize(task.totalBytes)}" else "",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                IconButton(onClick = { DownloadManager.cancel(task.id) }) {
-                    Icon(Icons.Rounded.Close, contentDescription = "取消下载")
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            LinearProgressIndicator(
-                progress = { task.progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(50)),
+
+            // ---- 取消 ----
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .springClickable(pressScale = 0.86f) {
+                        DownloadManager.cancel(task.id)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = "取消下载",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // ---- 进度条（细，压在信息下方）----
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(task.progress.coerceIn(0f, 1f))
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.primary)
             )
         }
     }

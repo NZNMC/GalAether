@@ -121,7 +121,17 @@ class HomeViewModel : ViewModel() {
                 val pool = mutableListOf<com.galstruo.app.data.nextmoe.NextMoeWork>()
                 var cursor: String? = null
                 var pages = 0
-                while (pages < 3) {
+                // 拉 6 页 × 40 = 240 部。
+                //
+                // ## 为什么从 3 页加到 6 页
+                // 用户：「发现页会社太少」。
+                // 3 页 120 部去重后只剩十几个会社，会社墙一眼看完就没有了。
+                // 6 页能覆盖大约 40~60 个会社，已经能撑满一屏多。
+                //
+                // 代价：多 3 次请求。但 NextMoe 有 5 分钟缓存（NextMoeRepository），
+                // 而且这几个请求是串行的，不会打满限流。
+                // 申请了 nmk_ 密钥的话是 60 次/分，完全够。
+                while (pages < 6) {
                     val page = runCatching {
                         NextMoeRepository.browse(nsfw = showNsfw, limit = 40, cursor = cursor)
                     }.getOrNull() ?: break
@@ -237,15 +247,47 @@ class HomeViewModel : ViewModel() {
     /** 「换一批」按钮:强制重新随机 */
     fun rerollDaily(showNsfw: Boolean) = doRoll(showNsfw)
 
+    /**
+     * 重摇今日推荐。
+     *
+     * ## 修了什么（用户报的 bug）
+     * > 点换一批后大卡片会消失一段时间后重新刷新
+     *
+     * 根因：`dailyJob?.cancel()` 会让旧协程抛 `CancellationException`，
+     * 而它被 `catch (e: Exception)` 捕到 —— 于是走进 `daily = emptyList()`，
+     * 界面上的卡片瞬间清空，等新数据回来才重新出现。
+     *
+     * 三个修法一起上：
+     * 1. **取消是正常控制流，不是错误** —— 单独 catch `CancellationException`
+     *    并直接 return，绝不清空数据
+     * 2. **保留旧数据直到新数据就绪** —— 新结果算完再整体替换，
+     *    中间不写 `daily = emptyList()`
+     * 3. **`dailyLoading` 只用于按钮转圈**，不再作为"要不要显示卡片"的依据
+     *    （见 HomeScreen：卡片只要 daily 非空就一直显示）
+     *
+     * 这样用户看到的是：点一下 → 按钮转圈 → 卡片原地换成新的。
+     * 没有中间的空档。
+     */
     private fun doRoll(showNsfw: Boolean) {
         lastShowNsfw = showNsfw
         dailyJob?.cancel()
         dailyJob = viewModelScope.launch {
             dailyLoading = true
             try {
-                daily = collectDaily(showNsfw)
+                // 先算到临时变量，成功了才赋值 ——
+                // 中途失败也不会把已有卡片弄没
+                val fresh = collectDaily(showNsfw)
+                if (fresh.isNotEmpty()) {
+                    daily = fresh
+                }
+                // 结果为空时保留旧数据：宁可不换，也不让用户面对一片空白
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // 用户又点了一次「换一批」→ 旧协程被取消。
+                // 这是正常控制流，不是错误。直接退出，不动 daily。
+                throw e
             } catch (e: Exception) {
-                daily = emptyList()
+                // 真正的网络/解析失败：保留旧卡片，只记日志
+                com.galstruo.app.core.AppLog.w("今日推荐重摇失败", e)
             } finally {
                 dailyLoading = false
             }

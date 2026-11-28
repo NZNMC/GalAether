@@ -231,11 +231,32 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             uiSettings = uiSettings,
                         )
                     }
-                    composable("discover") {
+                    composable(
+                        "house/{name}",
+                        arguments = listOf(
+                            androidx.navigation.navArgument("name") { type = androidx.navigation.NavType.StringType }
+                        ),
+                    ) { entry ->
+                        val houseName = Uri.decode(entry.arguments?.getString("name").orEmpty())
+                        // 复用同一个 HomeViewModel：会社作品就在已加载的 nmRecent 里，
+                        // 不需要重新拉一遍
+                        val vm: com.galstruo.app.ui.home.HomeViewModel =
+                            androidx.lifecycle.viewmodel.compose.viewModel()
+                        com.galstruo.app.ui.screens.HouseDetailScreen(
+                            houseName = houseName,
+                            pool = (vm.nmThisMonth + vm.nmRecent).distinctBy { it.id },
+                            onBack = { navController.popBackStack() },
+                            onOpenWork = { w -> navController.navigate("nm/" + Uri.encode(w.id)) },
+                        )
+                    }
+composable("discover") {
                         DiscoverScreen(
                             uiSettings = uiSettings,
                             onOpenNextMoe = { w ->
                                 navController.navigate("nm/" + Uri.encode(w.id))
+                            },
+                            onOpenHouse = { name ->
+                                navController.navigate("house/" + Uri.encode(name))
                             },
                         )
                     }

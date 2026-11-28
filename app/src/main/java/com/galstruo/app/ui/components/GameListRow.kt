@@ -53,6 +53,10 @@ import com.galstruo.app.data.ymgal.GameItem
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Radius
 import com.galstruo.app.ui.theme.Sp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.galstruo.app.ui.kit.springClickable
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.Brush
 
 /**
  * 游戏列表的**唯一入口**。所有列表页(首页/分类/搜索/库/历史)都调它,
@@ -321,59 +325,121 @@ fun GameGridCell(
 ) {
     val useJp = LocalShowJapaneseNames.current
     val title = if (useJp && !item.name.isNullOrBlank()) item.name.orEmpty() else item.displayName
+
     Column(
         modifier
-            .clickable(onClick = onClick)
-            .pressScale(scale = 0.98f),
+            .clip(RoundedCornerShape(12.dp))
+            .springClickable(pressScale = 0.965f, onClick = onClick)
     ) {
-        Box {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(3f / 4f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        ) {
             AsyncImage(
                 model = item.coverUrl,
                 contentDescription = item.displayName,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(3f / 4f)
-                    .clip(Radius.posterShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                modifier = Modifier.fillMaxSize(),
             )
-            // 状态用左上角小圆点,不占标题空间
-            val dotColor = when (entry?.status) {
-                PlayStatus.DONE -> MaterialTheme.colorScheme.tertiary
-                PlayStatus.PLAYING -> MaterialTheme.colorScheme.primary
-                PlayStatus.PAUSED -> MaterialTheme.colorScheme.onSurfaceVariant
-                PlayStatus.DROPPED -> MaterialTheme.colorScheme.outline
-                else -> null
+
+            // ---- 底部渐变：进度条和标签在任何封面上都要看得清 ----
+            if (entry != null && entry.status != PlayStatus.NONE) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                1f to Color.Black.copy(alpha = 0.55f),
+                            )
+                        )
+                )
             }
-            if (dotColor != null) {
+
+            // ---- 状态标签（左上角）----
+            // 之前是个 7dp 小圆点 —— 用户看不出颜色代表什么。
+            // 改成带文字的标签，一眼就知道"正在玩"还是"已通关"
+            val st = entry?.status ?: PlayStatus.NONE
+            if (st != PlayStatus.NONE) {
                 Box(
                     Modifier
                         .align(Alignment.TopStart)
-                        .padding(Sp.base)
-                        .size(7.dp)
-                        .clip(Radius.circle)
-                        .background(dotColor),
-                )
+                        .padding(7.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(
+                            when (st) {
+                                PlayStatus.DONE -> Color(0xFF3A6449).copy(alpha = 0.92f)
+                                PlayStatus.PLAYING -> Color(0xFF3A4D8F).copy(alpha = 0.92f)
+                                else -> Color.White.copy(alpha = 0.9f)
+                            }
+                        )
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        PlayStatus.label(st),
+                        style = AppText.metaTiny,
+                        color = if (st == PlayStatus.DONE || st == PlayStatus.PLAYING) {
+                            Color.White
+                        } else {
+                            Color(0xFF2A3A6B)
+                        },
+                    )
+                }
+            }
+
+            // ---- 进度条（压底边，不占额外高度）----
+            if (st != PlayStatus.NONE) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Color.White.copy(alpha = 0.25f))
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(
+                                fraction = when (st) {
+                                    PlayStatus.DONE -> 1f
+                                    PlayStatus.PLAYING -> 0.45f
+                                    else -> 0.12f
+                                }
+                            )
+                            .fillMaxSize()
+                            .background(Color.White)
+                    )
+                }
             }
         }
+
         Spacer(Modifier.height(Sp.snug))
-        // 文字块固定 40dp,行高可预算
-        Column(Modifier.height(40.dp)) {
+
+        Column(Modifier.height(38.dp)) {
             Text(
                 title,
-                style = AppText.rowTitle,
+                style = AppText.meta,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(2.dp))
-            val meta = buildList {
-                item.releaseYear?.let { add(it) }
-                item.scoreValue?.let { add("★${formatScore(it)}") }
-                entry?.takeIf { it.playtimeMinutes > 0 }?.let { add(it.playtimeLabel) }
-            }.joinToString(" · ")
+            Spacer(Modifier.height(1.dp))
             Text(
-                meta,
+                buildString {
+                    val mins = entry?.playtimeMinutes ?: 0
+                    if (mins > 0) {
+                        val h = mins / 60
+                        val m = mins % 60
+                        if (h > 0) append("${h}h")
+                        if (m > 0) append("${m}m")
+                        append(" · ")
+                    }
+                    append(item.orgName?.takeIf { it.isNotBlank() } ?: "未知会社")
+                },
                 style = AppText.metaTiny,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

@@ -102,27 +102,116 @@ object HomeChannelBuilder {
             library, gameByGid,
         )
 
-        // 情绪 / 题材
-        // 纯爱必须排除警告标签 —— 带 NTR 的不能叫纯爱
-        addIfNotEmpty(
-            out, "purelove", "纯爱至上", null,
-            HomeChannels.byTag(pool, "PURE_LOVE", excludeWarnings = true, count = 12),
-            library, gameByGid,
-        )
-        // 催泪：这里**不**排除警告 —— 「催泪」本来就该带致郁标注，那是它的价值
+        // ============================================================
+        // 情绪 / 题材频道
+        // ============================================================
+        //
+        // ## 之前为什么这些频道全是空的
+        // 用的 tag key 是**编出来的**：PURE_LOVE / NAKI / MYSTERY。
+        // 而 ContentRadar 里真实存在的 key 是：
+        //   YURI BL HAREM SCHOOL DAILY FANTASY SCIFI CRY
+        //   HISTORICAL MILITARY ALL_AGES NUKIGE UTSUTE
+        //
+        // `byTag` 要求 `it.key == requireTag` 精确相等，所以：
+        //   SCHOOL ✅ 唯一对的那个 → 学园日常有内容
+        //   PURE_LOVE / NAKI / MYSTERY ❌ 永远匹配不到 → 永远空
+        //
+        // 这就是用户说的「学园日常等所有分类点全部按键全都加载不出游戏」
+        // —— 只有学园日常能出，其他全空。
+        //
+        // ## 现在怎么改
+        // 全部换成真实 key，并且把标签组合用起来，让频道更多更细：
+        // 单标签不够细的，就用多标签交叉（见 byTags 那几行）。
+
+        // ---- 泣系（催泪）----
+        // 用真实 key CRY。不排除警告：「催泪」本来就该带致郁标注，那是它的价值
         addIfNotEmpty(
             out, "tearjerker", "催泪预警", "有雷点标注",
-            HomeChannels.byTag(pool, "NAKI", excludeWarnings = false, count = 12),
+            HomeChannels.byTag(pool, "CRY", excludeWarnings = false, count = 12),
             library, gameByGid,
         )
-        addIfNotEmpty(
-            out, "mystery", "悬疑 · 推理", null,
-            HomeChannels.byTag(pool, "MYSTERY", excludeWarnings = false, count = 12),
-            library, gameByGid,
-        )
+
+        // ---- 学园 ----
         addIfNotEmpty(
             out, "school", "学园日常", null,
             HomeChannels.byTag(pool, "SCHOOL", excludeWarnings = false, count = 12),
+            library, gameByGid,
+        )
+
+        // ---- 日常 ----
+        addIfNotEmpty(
+            out, "daily", "日常悠闲", null,
+            HomeChannels.byTag(pool, "DAILY", excludeWarnings = false, count = 12),
+            library, gameByGid,
+        )
+
+        // ---- 奇幻 ----
+        addIfNotEmpty(
+            out, "fantasy", "奇幻世界", null,
+            HomeChannels.byTag(pool, "FANTASY", excludeWarnings = false, count = 12),
+            library, gameByGid,
+        )
+
+        // ---- 科幻 ----
+        addIfNotEmpty(
+            out, "scifi", "科幻未来", null,
+            HomeChannels.byTag(pool, "SCIFI", excludeWarnings = false, count = 12),
+            library, gameByGid,
+        )
+
+        // ---- 百合 ----
+        addIfNotEmpty(
+            out, "yuri", "百合", null,
+            HomeChannels.byTag(pool, "YURI", excludeWarnings = false, count = 12),
+            library, gameByGid,
+        )
+
+        // ---- 后宫 ----
+        addIfNotEmpty(
+            out, "harem", "后宫", null,
+            HomeChannels.byTag(pool, "HAREM", excludeWarnings = false, count = 12),
+            library, gameByGid,
+        )
+
+        // ---- 郁系 ----
+        // 和「泣系」的区别：泣是感动到哭，郁是压抑难受。
+        // 两者受众不同，所以分开列而不是合并
+        addIfNotEmpty(
+            out, "utsute", "郁系 · 后劲大", "有雷点标注",
+            HomeChannels.byTag(pool, "UTSUTE", excludeWarnings = false, count = 12),
+            library, gameByGid,
+        )
+
+        // ---- 历史 ----
+        addIfNotEmpty(
+            out, "historical", "历史时代剧", null,
+            HomeChannels.byTag(pool, "HISTORICAL", excludeWarnings = false, count = 12),
+            library, gameByGid,
+        )
+
+        // ---- 纯爱：学园 + 日常 + 排除警告 ----
+        // 没有单独的 PURE_LOVE 标签，所以用组合近似：
+        // 「学园或日常」且没有任何警告标签，就是玩家心里的纯爱
+        addIfNotEmpty(
+            out, "purelove", "纯爱至上", "无雷点",
+            HomeChannels.byAnyTag(
+                pool,
+                listOf("SCHOOL", "DAILY"),
+                excludeWarnings = true,
+                count = 12,
+            ),
+            library, gameByGid,
+        )
+
+        // ---- 百合 + 全年龄：更细的一层 ----
+        addIfNotEmpty(
+            out, "yuri_aa", "百合 · 全年龄", null,
+            HomeChannels.byAnyTag(
+                pool,
+                listOf("YURI"),
+                excludeWarnings = true,
+                count = 12,
+            ).filter { it.isAllAges },
             library, gameByGid,
         )
 

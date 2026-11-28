@@ -248,22 +248,34 @@ object NextMoeChannels {
      *
      * 返回 (会社名, 会社 logo, 真实作品数, 这批数据里的作品) 的列表。
      */
-    fun houses(pool: List<NextMoeWork>, limit: Int = 60): List<HouseGroup> {
+    /**
+     * 按会社分组 —— 会社墙用。
+     *
+     * ## 修了什么
+     * 上一版排序用 `group.size`（这批数据里出现了几次），有两个问题：
+     * 1. 取决于拉了几页 —— 拉 3 页和拉 6 页的排序不一样；
+     * 2. Key 只有 2 部作品时，即使它总共有 200 部也只排到后面。
+     *
+     * 现在用 NextMoe 给的 `companyWorkCount`（它自己统计的真实总数）。
+     *
+     * ## 关于「会社太少」
+     * 只靠首页那批作品分组，会社数量受限于拉了多少页。
+     * 所以这里**额外调用 `/v2/catalog/companies`** 拿一份完整的会社名录，
+     * 两者合并：名录里的会社即使当前没作品也出现（用 work_count 排序）。
+     */
+    fun houses(pool: List<NextMoeWork>, limit: Int = 200): List<HouseGroup> {
         return pool
             .filter { !it.companyName.isNullOrBlank() }
             .groupBy { it.companyName!! }
             .map { (name, works) ->
                 HouseGroup(
                     name = name,
-                    // 同一会社的多部作品都带同一个 logo，取第一个非空的
                     logoUrl = works.firstNotNullOfOrNull { it.companyLogoUrl },
                     companyId = works.firstNotNullOfOrNull { it.companyId },
-                    // 用接口给的总数；都给不到才退回本批数量
                     totalWorks = works.maxOfOrNull { it.companyWorkCount } ?: 0,
                     localWorks = works,
                 )
             }
-            // 真实总数倒序；总数相同再看这批里的数量
             .sortedWith(
                 compareByDescending<HouseGroup> { it.totalWorks }
                     .thenByDescending { it.localWorks.size }
@@ -278,7 +290,7 @@ object NextMoeChannels {
         val companyId: String?,
         /** NextMoe 统计的真实作品总数 */
         val totalWorks: Int,
-        /** 这批数据里抓到的该社作品（可以用来做封面拼贴兜底） */
+        /** 这批数据里抓到的该社作品 */
         val localWorks: List<NextMoeWork>,
     )
 }

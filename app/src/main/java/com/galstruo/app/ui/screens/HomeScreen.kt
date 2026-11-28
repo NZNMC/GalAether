@@ -56,6 +56,8 @@ import coil.compose.AsyncImage
 import com.galstruo.app.ui.kit.springClickable
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.layout.ContentScale
 
 /**
  * 首页。
@@ -580,9 +582,26 @@ private fun buildNmIntro(w: com.galstruo.app.data.nextmoe.NextMoeWork): String {
 /**
  * 首页的会社区块。
  *
- * 为什么在首页只给一个横向入口，而不是把整个会社墙搬上来：
- * 会社墙是 2 列网格，横向滚动里塞网格会很怪。
- * 首页的职责是"让你知道有这么个东西"，点进去才是浏览。
+ * ## 修了什么
+ * 用户说「按会社分类的这个小卡片做的有点丑 太生硬」。
+ *
+ * 之前是 140dp 宽的方块，里头塞三张封面拼贴 + TOP 角标 + 两行文字。
+ * 问题在于：三张封面拼贴在 140dp 里根本看不清，反而变成一堆色块；
+ * TOP 角标又硬生生压在右上角，视觉上很挤。
+ *
+ * 现在换成**圆形 logo + 名字 + 作品数**，和发现页会社墙同一套语言：
+ *
+ * ```
+ * ┌──────────────┐
+ * │   ╭───╮      │
+ * │   │logo│     │
+ * │   ╰───╯      │
+ * │   Key        │
+ * │   17 部      │
+ * └──────────────┘
+ * ```
+ *
+ * 圆形 logo 在小尺寸下最耐看，而且 NextMoe 给的就是方 logo，圆角裁切天然合适。
  */
 @Composable
 private fun HomeHouseChip(
@@ -591,82 +610,56 @@ private fun HomeHouseChip(
     rank: Int,
     onClick: () -> Unit,
 ) {
+    val logo = remember(works) { works.firstNotNullOfOrNull { it.companyLogoUrl } }
+    val total = remember(works) { works.maxOfOrNull { it.companyWorkCount } ?: works.size }
+
     Column(
         Modifier
-            .width(140.dp)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .width(88.dp)
+            .clip(RoundedCornerShape(14.dp))
             .springClickable(pressScale = 0.95f, onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // ---- 圆形 logo ----
         Box(
             Modifier
-                .fillMaxWidth()
-                .height(64.dp)
+                .size(56.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
         ) {
-            Row(Modifier.fillMaxSize()) {
+            if (!logo.isNullOrBlank()) {
                 AsyncImage(
-                    model = works.firstOrNull()?.thumbUrl,
-                    contentDescription = null,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    model = logo,
+                    contentDescription = name,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .weight(0.6f)
-                        .fillMaxSize(),
+                        .fillMaxSize()
+                        .padding(9.dp),
                 )
-                Column(Modifier.weight(0.4f)) {
-                    AsyncImage(
-                        model = works.getOrNull(1)?.thumbUrl,
-                        contentDescription = null,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                    )
-                    AsyncImage(
-                        model = works.getOrNull(2)?.thumbUrl,
-                        contentDescription = null,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                    )
-                }
-            }
-            if (rank < 3) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(5.dp)
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
-                        .background(
-                            when (rank) {
-                                0 -> androidx.compose.ui.graphics.Color(0xFFB8860B)
-                                1 -> androidx.compose.ui.graphics.Color(0xFF8A6D3B)
-                                else -> androidx.compose.ui.graphics.Color(0xFF4A5B96)
-                            }
-                        )
-                        .padding(horizontal = 4.dp, vertical = 1.dp)
-                ) {
-                    Text(
-                        "TOP ${rank + 1}",
-                        style = AppText.metaTiny,
-                        color = androidx.compose.ui.graphics.Color.White,
-                    )
-                }
+            } else {
+                Text(
+                    name.take(1),
+                    style = AppText.section,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
-        Column(Modifier.padding(horizontal = Sp.snug, vertical = 6.dp)) {
-            Text(
-                name,
-                style = AppText.meta,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                "${works.size} 部",
-                style = AppText.metaTiny,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+
+        Spacer(Modifier.height(6.dp))
+
+        Text(
+            name,
+            style = AppText.metaTiny,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            "$total 部",
+            style = AppText.metaTiny,
+            color = MaterialTheme.colorScheme.outline,
+        )
     }
 }
