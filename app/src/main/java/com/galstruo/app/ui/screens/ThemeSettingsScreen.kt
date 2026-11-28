@@ -51,7 +51,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -92,15 +91,7 @@ import com.galstruo.app.ui.components.AppSectionPanel
 import com.galstruo.app.ui.components.GroupGap
 import com.galstruo.app.ui.components.PlayLoadingIndicator
 import com.galstruo.app.ui.components.OverlayTopBar
-import com.galstruo.app.ui.components.GroupedSection
-import com.galstruo.app.ui.components.AppSectionPanel
-import com.galstruo.app.ui.components.GroupGap
-import com.galstruo.app.ui.components.PlayLoadingIndicator
 import com.galstruo.app.ui.components.OverlayTopBarWithBackNav
-import com.galstruo.app.ui.components.GroupedSection
-import com.galstruo.app.ui.components.AppSectionPanel
-import com.galstruo.app.ui.components.GroupGap
-import com.galstruo.app.ui.components.PlayLoadingIndicator
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.theme.Sp
 import com.galstruo.app.ui.components.ColorWheel

@@ -55,34 +55,25 @@ import com.galstruo.app.ui.theme.Sp
  */
 
 /**
- * 页面背景色 —— **灰底**。
+ * 页面背景色 —— 近白，**不是灰**。
  *
- * 参照 iOS HIG 的 inset-grouped 布局:页面是浅灰,内容卡片是纯白。
- * 白卡浮在灰底上,不需要阴影也有明确的前后关系 —— 这正是用户要的"层次感"。
- *
- * 用 `surfaceContainerHigh`(#ECECEF)而不是更浅的 Low:浅色下必须让灰**看得见**,
- * 否则白卡和背景糊成一片,还是扁平。
+ * 这一条是「不要颜色分割线」的技术前提：一旦页面底色和被内容色拉开差距，
+ * 屏幕上就会自然而然地出现"色块边界"。所以底色必须几乎与内容同色。
  */
 val pageBackground: Color
-    @Composable get() = MaterialTheme.colorScheme.surfaceContainerHigh
+    @Composable get() = MaterialTheme.colorScheme.surfaceContainerLowest
 
-/**
- * 面板底色 —— **白卡**。
- *
- * 用 `surfaceContainerLowest`:浅色下是纯白 #FFFFFF,深色下是最深的 #0F1012。
- * 深色模式下"浮起"的方向相反(越深越靠前),这是 M3 深色主题的正确做法 ——
- * 深色里用更暗的表面表示抬高,而不是更亮。
- */
+/** 内容色（与页面底色只差一丝，靠 hairline 而不是色差区分） */
 val panelColor: Color
     @Composable get() = MaterialTheme.colorScheme.surfaceContainerLowest
 
-/** 可交互元素底色(chip / 输入框 / 行内按钮):白卡之上再压一层浅灰,能看出是"可点物" */
+/** 可交互元素底色（chip / 输入框底槽） */
 val interactiveColor: Color
     @Composable get() = MaterialTheme.colorScheme.surfaceContainerHigh
 
-/** 悬浮元素底色(底栏 / 弹层):最"近"的一层 */
+/** 悬浮元素底色（胶囊底栏） */
 val floatingColor: Color
-    @Composable get() = MaterialTheme.colorScheme.surfaceContainerHighest
+    @Composable get() = MaterialTheme.colorScheme.surfaceContainerLow
 
 /**
  * 内容面板:把一组相关信息收进一个视觉容器(白卡)。
@@ -102,15 +93,15 @@ fun AppPanel(
     Column(
         modifier
             .fillMaxWidth()
-            .shadow(elevation = if (bordered) 0.dp else 1.dp, shape = shape, clip = false)
-            .clip(shape)
-            .background(color)
+            // 无阴影。用户明确否掉了"有阴影的框"，所以这里只保留结构，不画容器
             .then(
                 if (bordered) {
-                    Modifier.border(
-                        BorderStroke(Sp.hairline, MaterialTheme.colorScheme.outlineVariant),
-                        shape,
-                    )
+                    Modifier
+                        .clip(shape)
+                        .border(
+                            BorderStroke(Sp.hairline, MaterialTheme.colorScheme.outlineVariant),
+                            shape,
+                        )
                 } else {
                     Modifier
                 }
@@ -286,23 +277,9 @@ fun GroupedSection(
             }
             action?.invoke()
         }
-        // ---- 白卡 ----
+        // ---- 内容：无容器，直接排 ----
         Column(
-            Modifier
-                .fillMaxWidth()
-                .then(
-                    if (elevated) {
-                        Modifier.shadow(
-                            elevation = 1.dp,
-                            shape = Radius.posterShape,
-                            clip = false,
-                        )
-                    } else {
-                        Modifier
-                    }
-                )
-                .clip(Radius.posterShape)
-                .background(panelColor),
+            Modifier.fillMaxWidth(),
             content = content,
         )
     }

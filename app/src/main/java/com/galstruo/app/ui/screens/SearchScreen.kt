@@ -57,7 +57,6 @@ import com.galstruo.app.data.tags.RadarEngine
 import com.galstruo.app.data.ymgal.GameItem
 import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.components.EmptyState
-import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.components.ErrorState
 import com.galstruo.app.ui.components.FilterChip
 import com.galstruo.app.ui.components.GameListRow

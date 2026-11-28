@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
@@ -103,6 +104,21 @@ private val bottomItems = listOf(
 
 private val bottomRoutes = bottomItems.map { it.route }.toSet()
 
+/**
+ * 把 [BottomItem] 映射成新底栏组件需要的 [NavItem]。
+ *
+ * 为什么不直接改 [BottomItem]：它被 `bottomRoutes` 和导航图引用着，
+ * 改它要动三处；映射一次便宜得多，而且两个类型的职责本来就不同
+ * （一个是"应用内的导航定义"，一个是"底栏组件的数据入参"）。
+ */
+private val navItems = bottomItems.map {
+    com.galstruo.app.ui.kit.NavItem(
+        route = it.route,
+        label = it.label,
+        icon = it.icon,
+    )
+}
+
 private fun openGameRoute(game: GameItem): String =
     "game/${game.gameId}?orgName=${Uri.encode(game.orgName.orEmpty())}"
 
@@ -147,33 +163,20 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
         }
         Box(Modifier.fillMaxSize()) {
             Scaffold(
-                // 页面底色用最"远"的那一层(surfaceContainerLowest),
-                // 这样内容面板(surfaceContainerLow)、可交互元素(surfaceContainerHigh)
-                // 和悬浮底栏(surfaceContainerHighest)才有一层层浮起来的关系。
-                // 之前全部铺同一个 surface,视觉上就是一张平纸 —— 即"过于扁平"。
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                 // 关键:只让 Scaffold 负责**底部**系统栏 inset。
                 // 顶部状态栏由各页面自己的顶栏消费(OverlayTopBar 会读 statusBars)。
-                // 旧代码用默认 contentWindowInsets(= systemBars)又把 innerPadding 整块
-                // 加到 NavHost 上,导致每个页面顶部被补了两次状态栏高度 ——
-                // 这就是「顶栏下面一大片空白」和「顶栏盖住内容」两个 bug 的共同根因。
                 contentWindowInsets = WindowInsets.navigationBars,
-                bottomBar = {
-                    if (currentRoute in bottomRoutes) {
-                        FloatingBottomBar(
-                            currentRoute = currentRoute,
-                            onNavigate = { route ->
-                                navController.navigate(route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                        )
-                    }
-                },
+                // **不再用 bottomBar**。
+                //
+                // 之前底栏挂在 Scaffold.bottomBar 上，而 Scaffold 会给 bottomBar 一个
+                // 全宽的布局槽 —— 即使你自己不画背景，它所在的位置也会把内容推开一条。
+                // 那就是用户说的「底部白条」。
+                //
+                // 现在底栏是浮在 Box 最上层的一个独立元素：
+                // - 它不参与 Scaffold 的布局计算，所以不会推挤内容
+                // - 它自己只有胶囊有背景，胶囊左右两侧完全透明
+                // - 内容会从胶囊底下滚过去，靠 BottomFadeScrim 柔和淡出
             ) { innerPadding ->
                 NavHost(
                     navController = navController,
@@ -285,95 +288,34 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                     }
                 }
             }
+
+            // ============ 悬浮胶囊底栏 ============
+            // 放在 NavHost **之后**、Box 的最上层：
+            // - 不参与 Scaffold 布局 → 不会推挤内容 → 没有"底部白条"
+            // - 只有胶囊自己有背景 → 两侧透明 → 内容从底下透出来
+            // - 只在 5 个一级页面显示
+            if (currentRoute in bottomRoutes) {
+                androidx.compose.foundation.layout.Box(
+                    Modifier
+                        .fillMaxSize()
+                        .wrapContentHeight(androidx.compose.ui.Alignment.Bottom)
+                ) {
+                    com.galstruo.app.ui.kit.FloatingNavBar(
+                        items = navItems,
+                        currentRoute = currentRoute.orEmpty(),
+                        onNavigate = { route ->
+                            navController.navigate(route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                    )
+                }
+            }
         }
     }
 }
 
-/**
- * 悬浮胶囊底栏。
- *
- * 全 App **唯一**允许的 pill 形状与唯一允许的阴影(elevation 6dp) —— 别的元素都不许浮。
- * 图标 24dp,label 11sp Medium;选中态用 primaryContainer 底 + 加粗 label。
- */
-@Composable
-private fun FloatingBottomBar(
-    currentRoute: String?,
-    onNavigate: (String) -> Unit,
-) {
-    // 底栏必须坐在**不透明**的页面底色上,否则列表内容会从胶囊两侧的
-    // 透明区域"透出来",滚动时看起来就是"白条带着内容一起动"。
-    // navigationBarsPadding 让导航栏区域也被底色填满(而不是露出 Activity 的 window 背景)。
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .background(pageBackground)
-            .navigationBarsPadding(),
-    ) {
-        androidx.compose.foundation.layout.Box(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = Sp.wide, end = Sp.wide, top = Sp.snug, bottom = Sp.item),
-        ) {
-            Surface(
-                shape = RoundedCornerShape(percent = 50),
-                color = floatingColor,
-                tonalElevation = 0.dp,
-                shadowElevation = 6.dp,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(64.dp)
-                    .padding(horizontal = Sp.snug),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                bottomItems.forEach { item ->
-                    val selected = currentRoute == item.route
-                    val interaction = androidx.compose.runtime.remember { MutableInteractionSource() }
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(Radius.posterShape)
-                            .background(
-                                if (selected) MaterialTheme.colorScheme.primaryContainer
-                                else Color.Transparent,
-                                Radius.posterShape,
-                            )
-                            .clickable(
-                                interactionSource = interaction,
-                                indication = null,
-                            ) { onNavigate(item.route) }
-                            .padding(vertical = Sp.base),
-                    ) {
-                        BounceIcon(
-                            selected = selected,
-                            icon = item.icon,
-                            contentDescription = item.label,
-                            modifier = Modifier.size(24.dp),
-                            selectedIcon = item.selectedIcon,
-                            tint = if (selected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            item.label,
-                            style = AppText.navLabel,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    }
-                }
-            }
-            }
-        }
-    }
-}

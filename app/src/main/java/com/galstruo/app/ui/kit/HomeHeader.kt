@@ -1,0 +1,239 @@
+package com.galstruo.app.ui.kit
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.galstruo.app.ui.theme.AppText
+
+/**
+ * 首页大标题区:应用名 + 收录数 + 右上角鲲galgame 头像。
+ *
+ * ## 这不是固定顶栏
+ * 它**是列表的第 0 项**,跟着内容一起滚走。这样顶部完全不需要背景色 ——
+ * 之前那条"白带"就是因为有一个固定的背景条。
+ *
+ * ## 滚动时的收回
+ * 调用方把 [scrollOffset](已滚动的 dp 数)传进来,这里按下表插值:
+ *
+ * | 滚动距离 | 标题字号 | 副标题 | 头像 |
+ * |---|---|---|---|
+ * | 0 | 27sp | 可见 | 1.00 缩放 / 100% 不透明 |
+ * | 30dp | 24sp | 淡出中 | 0.97 / 82% |
+ * | 56dp+ | 22sp | 隐藏 | 0.88 / 0% |
+ *
+ * 因为整个区块本身会滚出屏幕,所以这些插值只是"滚走前的一点点交代",
+ * 不需要它承担导航功能。
+ *
+ * @param loggedInAvatar 鲲galgame 头像 URL。为空则显示人形剪影（未登录）
+ * @param loginState 登录状态:0 未登录 / 1 已登录 / 2 登录过期
+ */
+@Composable
+fun HomeHeader(
+    scrollOffset: Float,
+    totalCount: Int,
+    loggedInAvatar: String?,
+    loginState: Int,
+    onAvatarClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // 0 → 1 的进度,56dp 走完
+    val p = (scrollOffset / 56f).coerceIn(0f, 1f)
+
+    // 字号:27sp → 22sp。用 lerp 而不是离散切换,滚动时不会有跳变
+    val titleSize = (27f - 5f * p)
+
+    // 副标题:前 40% 就淡完,它是最不重要的
+    val subAlpha = (1f - p / 0.4f).coerceIn(0f, 1f)
+
+    // 头像:后 60% 才淡,因为它同时是入口按钮,不该太早消失
+    val avatarAlpha = (1f - ((p - 0.4f) / 0.6f).coerceIn(0f, 1f))
+    val avatarScale = 1f - 0.12f * ((p - 0.4f) / 0.6f).coerceIn(0f, 1f)
+
+    // 无动画版本:直接用计算值。加 animateFloatAsState 反而会让滚动"拖后腿"
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                "GalAether",
+                style = AppText.pageTitle.copy(fontSize = AppText.pageTitle.fontSize * (titleSize / 27f)),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subAlpha > 0.01f) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "已收录 ${formatCount(totalCount)} 部",
+                    style = AppText.metaTiny,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = subAlpha),
+                    maxLines = 1,
+                )
+            }
+        }
+
+        // ---- 鲲galgame 头像 ----
+        if (avatarAlpha > 0.01f) {
+            KungalAvatar(
+                avatarUrl = loggedInAvatar,
+                loginState = loginState,
+                onClick = onAvatarClick,
+                modifier = Modifier
+                    .scale(avatarScale)
+                    .then(Modifier),
+                alpha = avatarAlpha,
+            )
+        }
+    }
+}
+
+/**
+ * 鲲galgame 账号头像。点击进账号页。
+ *
+ * 三种状态用小圆点表达,不占额外空间:
+ * - 已登录:右下角绿点
+ * - 登录过期:右下角黄点
+ * - 未登录:灰底剪影,无点
+ */
+@Composable
+fun KungalAvatar(
+    avatarUrl: String?,
+    loginState: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    alpha: Float = 1f,
+) {
+    // 状态点颜色。
+    //
+    // 这里是**唯一**允许硬编码色值的地方，理由是：这个点的语义是
+    // 「账号状态」（在线/过期），不是「品牌/主题」。如果让它跟着主题色走，
+    // 用户把主题改成绿色时，"过期"的警示就失效了。
+    // 所以用固定的语义色：绿 = 正常，琥珀 = 需要处理。
+    val dotColor = when (loginState) {
+        1 -> AccountStatusOnline       // 已登录
+        2 -> AccountStatusExpired      // 过期
+        else -> null                   // 未登录
+    }
+
+    Box(
+        modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        // 底层:头像图或剪影
+        if (!avatarUrl.isNullOrBlank() && loginState != 0) {
+            AsyncImage(
+                model = avatarUrl,
+                contentDescription = "鲲galgame 账号",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .then(
+                        // 过期时整体降透明度,一眼看出"要重新登录"
+                        if (loginState == 2) Modifier.background(Color.Black.copy(alpha = 0.35f))
+                        else Modifier
+                    ),
+                alpha = alpha,
+            )
+        } else {
+            // 未登录:灰底人形剪影
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.Person,
+                    contentDescription = "登录鲲galgame",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha * 0.8f),
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+
+        // 白色描边:保证在浅色封面上也有轮廓
+        Box(
+            Modifier
+                .size(40.dp)
+                .border(
+                    width = 1.5.dp,
+                    color = Color.White.copy(alpha = 0.75f * alpha),
+                    shape = CircleShape,
+                )
+        )
+
+        // 状态点
+        if (dotColor != null && alpha > 0.5f) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(11.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+                    .border(2.dp, MaterialTheme.colorScheme.surfaceContainerLowest, CircleShape),
+            )
+        }
+    }
+}
+
+/** 12000 → "12,847" 这样的千分位。数字用 tnum 对齐,读起来更稳 */
+private fun formatCount(n: Int): String {
+    if (n < 1000) return n.toString()
+    val s = n.toString()
+    val sb = StringBuilder()
+    for ((i, ch) in s.withIndex()) {
+        if (i > 0 && (s.length - i) % 3 == 0) sb.append(',')
+        sb.append(ch)
+    }
+    return sb.toString()
+}
+
+// ============================================================
+// 账号状态的语义色
+// ============================================================
+// 这两个色值不放进主题调色板,因为它们表达的不是「品牌调性」而是「状态」。
+// 放进主题的话,用户换主题时状态含义就会漂移 ——
+// 比如主题改成绿色,那「在线」的绿点就失去了区分度。
+
+/** 已登录:绿 */
+private val AccountStatusOnline = Color(0xFF3A6449)
+
+/** 登录过期:琥珀 */
+private val AccountStatusExpired = Color(0xFFB8860B)

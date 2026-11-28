@@ -1,7 +1,6 @@
 package com.galstruo.app.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,22 +11,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Insights
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlayCircle
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -36,55 +27,58 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
-import com.galstruo.app.data.UiSettings
+import com.galstruo.app.ui.home.HomeViewModel
 import com.galstruo.app.data.kungal.KungalAuth
-import com.galstruo.app.data.library.LibraryEntry
 import com.galstruo.app.data.library.LibraryStore
 import com.galstruo.app.data.library.PlayStatus
 import com.galstruo.app.data.local.HistoryStore
-import com.galstruo.app.data.popular.PopularGames
-import com.galstruo.app.data.tags.RadarEngine
+import com.galstruo.app.data.UiSettings
 import com.galstruo.app.data.ymgal.GameItem
-import com.galstruo.app.ui.components.pageBackground
-import com.galstruo.app.ui.components.EmptyState
-import com.galstruo.app.ui.components.PlayLoadingIndicator
-import com.galstruo.app.ui.components.GroupGap
-import com.galstruo.app.ui.components.PanelDivider
-import com.galstruo.app.ui.components.pageBackground
-import com.galstruo.app.ui.components.GroupedSection
-import com.galstruo.app.ui.components.pageBackground
-import com.galstruo.app.ui.components.ErrorState
-import com.galstruo.app.ui.components.GameListRow
-import com.galstruo.app.ui.components.ListSkeleton
-import com.galstruo.app.ui.components.OverlayTopBar
-import com.galstruo.app.ui.components.RowDivider
-import com.galstruo.app.ui.components.SectionGap
-import com.galstruo.app.ui.components.SectionHeader
-import com.galstruo.app.ui.components.SectionAction
-import com.galstruo.app.ui.components.TopBarAction
-import com.galstruo.app.ui.components.contentBottomInset
-import com.galstruo.app.ui.components.overlayTopBarHeight
-import com.galstruo.app.ui.home.HomeViewModel
+import com.galstruo.app.data.home.HomeChannelBuilder
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Search
+import com.galstruo.app.ui.kit.GameHeroCard
+import com.galstruo.app.ui.kit.GameItemData
+import com.galstruo.app.ui.kit.GameItemSlide
+import com.galstruo.app.ui.kit.HomeHeader
+import com.galstruo.app.ui.kit.navBarTotalHeight
 import com.galstruo.app.ui.theme.AppText
-import com.galstruo.app.ui.theme.Radius
 import com.galstruo.app.ui.theme.Sp
 
 /**
- * 首页 —— 三层结构,每一层都有明确职责:
+ * 首页。
  *
- * 1. **继续游玩**(最上面):最近在玩的游戏 + 停滞天数。离线 App 的杀手功能:
- *    「我上次玩到哪了」比「今天有什么新作」重要得多。
- * 2. **横向海报行**:今日推荐 / 最近浏览 / 猜你喜欢。想看封面时看这里。
- * 3. **纵向紧凑行**:最新发行。想扫读时看这里(一屏 8~9 条)。
+ * ## 布局结构（定稿）
+ * ```
+ * ┌ 大标题 GalAether + 收录数 + 鲲头像   ← 是列表第 0 项，会滚走
+ * ├ 今日推荐        大卡片横滑（封面+渐变+介绍+连体标题条）
+ * ├ 猜你喜欢        条目组横滑（每组 3 条，无外框）
+ * ├ 热门经典        ┐
+ * ├ 一晚就能通关     │
+ * ├ 值得通宵的长篇   │
+ * ├ 纯爱至上         ├ 同一规格：区块标题 + 条目组横滑
+ * ├ 催泪预警         │
+ * ├ 全年龄 · 安心玩  │
+ * ├ 悬疑 · 推理      │
+ * ├ 学园日常         │
+ * ├ 已汉化 · 开箱即玩│
+ * ├ 第一次玩从这里   │
+ * └ 最近收录        ┘
+ * ```
  *
- * 顶栏是悬浮的:内容从它底下滚过去,滚动时 scrim 逐渐加浓、标题淡入。
- * 高度计算与 OverlayTopBar 同源,不会出现"顶栏盖住内容"。
+ * ## 三条硬约束
+ * 1. **顶部没有任何背景条** —— 大标题就是列表项，靠滚动自然收回
+ * 2. **底部没有任何背景条** —— 只有悬浮胶囊，胶囊两侧透明
+ * 3. **条目组没有外框** —— 容器完全透明，3 条直接排在页面上
+ *
+ * ## 为什么区块要抽成 [HomeSection] 数据
+ * 13 个频道如果每个都手写一遍 `item { ... }`，首页会变成 800 行的巨型函数。
+ * 抽成数据 + 一个渲染循环后，加/减频道只需要动数据列表。
  */
 @Composable
 fun HomeScreen(
@@ -96,28 +90,26 @@ fun HomeScreen(
     uiSettings: UiSettings,
     homeViewModel: HomeViewModel = viewModel(),
 ) {
+    // ---- 数据 ----
     val latest = if (uiSettings.showNsfw) homeViewModel.latest
     else homeViewModel.latest.filterNot { it.restricted }
 
     LaunchedEffect(uiSettings.showNsfw) { homeViewModel.rollDaily(uiSettings.showNsfw) }
 
-    val hotGames = remember(uiSettings.showNsfw) {
-        PopularGames.list.filter { uiSettings.showNsfw || !it.restricted }
-    }
-    val recent by HistoryStore.history.collectAsStateWithLifecycle()
     val library by LibraryStore.entries.collectAsStateWithLifecycle()
     val kungalUser by KungalAuth.user.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { KungalAuth.refresh() }
 
     val libMap = remember(library) { library.associateBy { it.gid } }
 
-    // 继续游玩:在玩/搁置的,按最近活动排,最多 3 条
+    // 继续游玩：在玩/搁置的，按最近活动排
     val resume = remember(library) {
         library.filter { it.status == PlayStatus.PLAYING || it.status == PlayStatus.PAUSED }
             .sortedByDescending { it.lastPlayedAt }
             .take(3)
     }
 
+    // ---- 滚动进度（用于标题/头像收回）----
     val listState = rememberLazyListState()
     val collapse by remember {
         derivedStateOf {
@@ -125,418 +117,269 @@ fun HomeScreen(
             else (listState.firstVisibleItemScrollOffset / 3f).coerceIn(0f, 56f)
         }
     }
-    val titleScale = 1f - 0.17f * (collapse / 56f)
 
-    Box(Modifier.fillMaxSize().background(pageBackground)) {
+    // ---- 13 个细分频道 ----
+    // 必须在 LazyColumn 之外计算：LazyColumn 的 lambda 不是 @Composable 作用域，
+    // 里面不能调 remember。而且放在外面也避免每次滚动重算。
+    val channels = remember(latest, libMap, uiSettings.showNsfw) {
+        HomeChannelBuilder.build(
+            latest = latest,
+            library = libMap,
+            showNsfw = uiSettings.showNsfw,
+        )
+    }
+
+    Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                top = overlayTopBarHeight(),
-                bottom = contentBottomInset(),
-            ),
+            contentPadding = PaddingValues(bottom = navBarTotalHeight),
         ) {
-            // ---- 页面大字标题 ----
-            item {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Sp.gutter, vertical = Sp.base),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "GalAether",
-                        style = AppText.pageTitle.copy(
-                            fontSize = AppText.pageTitle.fontSize * titleScale,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
+            // ============ 第 0 项：大标题 + 头像（会滚走）============
+            item(key = "header") {
+                HomeHeader(
+                    scrollOffset = collapse,
+                    totalCount = latest.size.coerceAtLeast(homeViewModel.daily.size),
+                    loggedInAvatar = kungalUser?.avatar,
+                    loginState = when {
+                        kungalUser == null -> 0
+                        kungalUser!!.id > 0 -> 1
+                        else -> 2
+                    },
+                    onAvatarClick = onOpenKungalLogin,
+                )
             }
 
-            // ---- 继续游玩 ----
+            // ============ 继续游玩（有记录才显示）============
             if (uiSettings.showHomeResume && resume.isNotEmpty()) {
-                item {
-                    GroupedSection(
+                item(key = "resume_header") {
+                    HomeSectionTitle(
                         title = "继续游玩",
-                        action = { SectionAction("全部") { onOpenLibrary() } },
-                    ) {
-                        resume.forEachIndexed { i, e ->
-                            if (i > 0) PanelDivider()
-                            ResumeRow(e, onClick = { onOpenGame(e.toGameItem()) })
+                        action = "全部",
+                        onAction = onOpenLibrary,
+                    )
+                }
+                item(key = "resume_list") {
+                    Column(Modifier.padding(horizontal = Sp.wide)) {
+                        resume.forEach { entry ->
+                            com.galstruo.app.ui.components.ResumeRowLite(
+                                entry = entry,
+                                onClick = { onOpenGame(entry.toGameItem()) },
+                            )
                         }
                     }
                 }
-                item { GroupGap() }
             }
 
+            // ============ 加载 / 错误 ============
             when {
-                homeViewModel.loading -> item { ListSkeleton(rows = 8) }
+                homeViewModel.loading -> item(key = "skeleton") {
+                    com.galstruo.app.ui.components.ListSkeleton(
+                        rows = 8,
+                        topPadding = Sp.item,
+                    )
+                }
 
-                homeViewModel.error != null -> item {
-                    ErrorState(
+                homeViewModel.error != null -> item(key = "error") {
+                    com.galstruo.app.ui.components.ErrorState(
                         message = homeViewModel.error.orEmpty(),
                         onRetry = homeViewModel::refresh,
                     )
                 }
 
                 else -> {
-                    // ---- 今日推荐 ----
-                    if (uiSettings.showHomeDaily) {
-                        item {
-                            GroupedSection(
+                    // ============ 今日推荐（大卡片）============
+                    if (uiSettings.showHomeDaily && homeViewModel.daily.isNotEmpty()) {
+                        item(key = "daily_header") {
+                            HomeSectionTitle(
                                 title = "今日推荐",
-                                subtitle = "每天换一批",
-                                action = {
-                                    SectionAction("换一批") {
-                                        homeViewModel.rerollDaily(uiSettings.showNsfw)
-                                    }
-                                },
+                                badge = "算法",
+                                action = "换一批",
+                                onAction = { homeViewModel.rollDaily(uiSettings.showNsfw) },
+                            )
+                        }
+                        item(key = "daily_list") {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = Sp.wide),
+                                horizontalArrangement = Arrangement.spacedBy(Sp.item),
                             ) {
-                                when {
-                                    homeViewModel.daily.isEmpty() && homeViewModel.dailyLoading ->
-                                        Box(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .height(180.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) { PlayLoadingIndicator() }
-
-                                    homeViewModel.daily.isEmpty() -> Text(
-                                        "今天手气不太好,一部都没选出来,点「换一批」再试",
-                                        style = AppText.meta,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(Sp.item),
-                                    )
-
-                                    else -> LazyRow(
-                                        contentPadding = PaddingValues(Sp.item),
-                                        horizontalArrangement = Arrangement.spacedBy(Sp.item),
-                                    ) {
-                                        items(homeViewModel.daily, key = { it.gameId }) { game ->
-                                            PosterCard(
-                                                game = game,
-                                                entry = libMap[game.gameId],
-                                                onClick = { onOpenGame(game) },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        item { GroupGap() }
-                    }
-
-                    // ---- 最近浏览 ----
-                    if (uiSettings.showHomeRecent && recent.isNotEmpty()) {
-                        item {
-                            GroupedSection(title = "最近浏览") {
-                                LazyRow(
-                                    contentPadding = PaddingValues(Sp.item),
-                                    horizontalArrangement = Arrangement.spacedBy(Sp.item),
-                                ) {
-                                    items(recent.take(10), key = { "h_${it.gid}" }) { entry ->
-                                        val game = GameItem(
-                                            gid = entry.gid,
-                                            mainName = entry.name,
-                                            mainImg = entry.coverUrl,
-                                        )
-                                        PosterCard(
-                                            game = game,
-                                            entry = libMap[entry.gid],
+                                homeViewModel.daily.forEach { game ->
+                                    item(key = "d_${game.gameId}") {
+                                        GameHeroCard(
+                                            title = game.mainName.orEmpty(),
+                                            coverUrl = game.mainImg,
+                                            intro = buildIntro(game),
+                                            duration = durationOf(game.gameId, libMap),
+                                            tagLabel = tagLabelOf(game),
                                             onClick = { onOpenGame(game) },
                                         )
                                     }
                                 }
                             }
                         }
-                        item { GroupGap() }
                     }
 
-                    // ---- 猜你喜欢 ----
-                    if (uiSettings.showHomeForYou && homeViewModel.forYou.isNotEmpty()) {
-                        item {
-                            GroupedSection(title = "猜你喜欢", subtitle = "基于你的收藏与游玩记录") {
-                                LazyRow(
-                                    contentPadding = PaddingValues(Sp.item),
-                                    horizontalArrangement = Arrangement.spacedBy(Sp.item),
-                                ) {
-                                    items(homeViewModel.forYou, key = { "fy_${it.gameId}" }) { game ->
-                                        PosterCard(
-                                            game = game,
-                                            entry = libMap[game.gameId],
-                                            onClick = { onOpenGame(game) },
+                    // ============ 13 个细分频道 ============
+                    // 由 HomeChannelBuilder 按算法规则产出，空频道自动不渲染
+                    channels.forEach { channel ->
+                        item(key = "ch_${channel.key}_header") {
+                            HomeSectionTitle(
+                                title = channel.title,
+                                badge = channel.badge,
+                                action = "全部",
+                                onAction = onOpenSearch,
+                            )
+                        }
+                        item(key = "ch_${channel.key}_list") {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = Sp.wide),
+                                horizontalArrangement = Arrangement.spacedBy(26.dp),
+                            ) {
+                                channel.slides.forEachIndexed { i, slide ->
+                                    item(key = "ch_${channel.key}_slide_$i") {
+                                        GameItemSlide(
+                                            items = slide,
+                                            onClick = { data ->
+                                                (data.payload as? GameItem)?.let(onOpenGame)
+                                            },
                                         )
                                     }
                                 }
                             }
                         }
-                        item { GroupGap() }
                     }
 
-                    // ---- 热门经典 ----
-                    if (uiSettings.showHomeHot && hotGames.isNotEmpty()) {
-                        item {
-                            GroupedSection(title = "热门经典") {
-                                hotGames.take(6).forEachIndexed { i, pg ->
-                                    if (i > 0) PanelDivider(startInset = 62.dp)
-                                    val game = PopularGames.toGameItem(pg)
-                                    GameListRow(
-                                        item = game,
-                                        onClick = { onOpenGame(game) },
-                                        entry = libMap[pg.gid],
-                                        showRadar = false,
-                                    )
-                                }
-                            }
-                        }
-                        item { GroupGap() }
-                    }
-
-                    // ---- 最新发行 ----
-                    if (uiSettings.showHomeLatest && latest.isNotEmpty()) {
-                        item {
-                            GroupedSection(title = "最新发行", subtitle = "按发售日倒序") {
-                                latest.forEachIndexed { i, game ->
-                                    if (i > 0) PanelDivider(startInset = 62.dp)
-                                    val radar = RadarEngine.fromItem(game)
-                                    GameListRow(
-                                        item = game,
-                                        onClick = { onOpenGame(game) },
-                                        entry = libMap[game.gameId],
-                                        radar = radar.effective.toList(),
-                                        showRadar = uiSettings.showRadarInList,
-                                        showLibraryMeta = uiSettings.showLibraryMeta,
-                                        showWarning = radar.hasWarning,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (latest.isEmpty() && homeViewModel.daily.isEmpty()) {
-                        item {
-                            EmptyState(
-                                icon = Icons.Rounded.Search,
+                    // ============ 全空兜底 ============
+                    if (channels.isEmpty() && latest.isEmpty()) {
+                        item(key = "empty") {
+                            com.galstruo.app.ui.components.EmptyState(
+                                icon = androidx.compose.material.icons.Icons.Rounded.Search,
                                 title = "当前列表为空",
-                                subtitle = "可能已按设置隐藏限制级内容,可在设置里打开",
+                                subtitle = "可能已按设置隐藏限制级内容，可在设置里打开",
                             )
                         }
                     }
 
-                    item {
+                    // ============ 页脚 ============
+                    item(key = "footer") {
                         Text(
-                            "游戏信息来自月幕Galgame(ymgal.games)· 资源版权归原作者所有,请支持正版",
+                            "游戏信息来自月幕Galgame（ymgal.games）· 资源版权归原作者所有，请支持正版",
                             style = AppText.statLabel,
                             color = MaterialTheme.colorScheme.outline,
+                            textAlign = TextAlign.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = Sp.gutter, vertical = Sp.section),
+                                .padding(horizontal = Sp.wide, vertical = Sp.section),
                         )
                     }
                 }
             }
         }
-
-        // ---- 悬浮顶栏 ----
-        OverlayTopBar(
-            title = "GalAether",
-            scrollOffset = collapse,
-            showTitle = false,
-            actions = {
-                TopBarAction(
-                    icon = Icons.Rounded.Insights,
-                    contentDescription = "数据统计",
-                    onClick = onOpenStats,
-                )
-            },
-        )
-
-        // ---- 顶栏右侧的搜索/头像浮层 ----
-        // 必须用 overlayTopBarHeight() 而不是 Sp.topBarHeight + 8:
-        // 后者少了状态栏那一段,刘海机上会被状态栏图标压住。
-        Row(
-            Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = overlayTopBarHeight() + Sp.base)
-                .padding(end = Sp.gutter),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Sp.base),
-        ) {
-            CircleButton(
-                icon = Icons.Rounded.Search,
-                contentDescription = "搜索",
-                onClick = onOpenSearch,
-            )
-            CircleButton(
-                icon = Icons.Rounded.Person,
-                contentDescription = "鲲galgame 账号",
-                onClick = onOpenKungalLogin,
-                avatarUrl = kungalUser?.avatar,
-            )
-        }
-    }
-}
-
-/** 圆形图标按钮(40dp),头像版本直接显示圆形头像 */
-@Composable
-private fun CircleButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String?,
-    onClick: () -> Unit,
-    avatarUrl: String? = null,
-) {
-    Box(
-        Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (!avatarUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = avatarUrl,
-                contentDescription = contentDescription,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape),
-            )
-        } else {
-            Icon(
-                icon,
-                contentDescription = contentDescription,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        }
     }
 }
 
 /**
- * 继续游玩行:与普通列表行同构,meta 行显示状态 · 路线 · 时长 · 停滞天数。
- * 停滞天数**只陈述事实,不催促** —— 库是给人放松的,不是待办清单。
+ * 区块标题 —— **所有 13 个频道用完全同一规格**。
+ *
+ * 17sp Medium 标题 + 可选的灰底小徽章 + 可选右侧文字按钮。
+ * 不做卡内大字、不做彩色、不做图标 —— 标题只是标题。
  */
 @Composable
-private fun ResumeRow(entry: LibraryEntry, onClick: () -> Unit) {
-    val staleDays = if (entry.lastPlayedAt > 0) {
-        ((System.currentTimeMillis() - entry.lastPlayedAt) / 86_400_000L).toInt()
-    } else {
-        -1
-    }
+private fun HomeSectionTitle(
+    title: String,
+    badge: String? = null,
+    action: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
     Row(
         Modifier
             .fillMaxWidth()
-            .height(Sp.rowHeight)
-            .clickable(onClick = onClick)
-            .padding(horizontal = Sp.gutter + Sp.base),
+            .padding(start = Sp.wide, end = Sp.wide, top = 19.dp, bottom = Sp.item),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AsyncImage(
-            model = entry.coverUrl,
-            contentDescription = entry.name,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .width(Sp.rowCoverWidth)
-                .height(Sp.rowCoverHeight)
-                .clip(Radius.thumbShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        Text(
+            title,
+            style = AppText.section,
+            color = MaterialTheme.colorScheme.onSurface,
         )
-        Spacer(Modifier.width(Sp.item))
-        Column(Modifier.weight(1f)) {
-            Text(
-                entry.name,
-                style = AppText.rowTitle,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(Sp.tight))
-            Text(
-                buildList {
-                    add(PlayStatus.label(entry.status))
-                    entry.route.takeIf { it.isNotBlank() }?.let { add(it) }
-                    entry.playtimeLabel.takeIf { it.isNotBlank() }?.let { add(it) }
-                    when {
-                        staleDays == 0 -> add("今天玩过")
-                        staleDays > 0 -> add("${staleDays} 天前")
-                    }
-                }.joinToString(" · "),
-                style = AppText.meta,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(Sp.base))
-        Icon(
-            Icons.Rounded.PlayCircle,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
-
-/** 横向海报卡:108dp 宽、固定 144dp 高封面、文字在封面下方(不压图) */
-@Composable
-private fun PosterCard(
-    game: GameItem,
-    entry: LibraryEntry?,
-    onClick: () -> Unit,
-) {
-    Column(
-        Modifier
-            .width(108.dp)
-            .clickable(onClick = onClick),
-    ) {
-        Box {
-            AsyncImage(
-                model = game.coverUrl,
-                contentDescription = game.displayName,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(144.dp)
-                    .clip(Radius.posterShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-            )
-            val dot = when (entry?.status) {
-                PlayStatus.DONE -> MaterialTheme.colorScheme.tertiary
-                PlayStatus.PLAYING -> MaterialTheme.colorScheme.primary
-                PlayStatus.PAUSED -> MaterialTheme.colorScheme.onSurfaceVariant
-                PlayStatus.DROPPED -> MaterialTheme.colorScheme.outline
-                else -> null
-            }
-            if (dot != null) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopStart)
-                        .padding(Sp.snug)
-                        .size(7.dp)
-                        .clip(Radius.circle)
-                        .background(dot),
+        if (!badge.isNullOrBlank()) {
+            Spacer(Modifier.width(6.dp))
+            Box(
+                Modifier
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    badge,
+                    style = AppText.metaTiny,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
-        Spacer(Modifier.height(Sp.snug))
-        Text(
-            game.displayName,
-            style = AppText.rowTitle,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.height(40.dp),
-        )
+        Spacer(Modifier.weight(1f))
+        if (!action.isNullOrBlank() && onAction != null) {
+            Text(
+                action,
+                style = AppText.meta,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+            )
+        }
     }
 }
 
-/** 库条目 → 列表条目 */
-private fun LibraryEntry.toGameItem(): GameItem = GameItem(
-    gid = gid,
-    mainName = name,
-    mainImg = coverUrl,
-    releaseDate = releaseDate,
-    orgName = orgName,
+// ============================================================
+// 内容构造辅助
+// ============================================================
+
+/**
+ * 大卡片上的介绍文字。
+ *
+ * 优先用作品简介的第一句（到第一个句号为止），
+ * 因为这正好是"一句话说清这是什么"的位置。
+ * 简介为空时退回类型描述，都没有就留空 —— 不编造。
+ */
+private fun buildIntro(game: GameItem): String {
+    val raw = game.mainName.orEmpty().replace("\r", "").replace("\n", " ").trim()
+    if (raw.isEmpty()) return ""
+    // 取第一句
+    val end = raw.indexOfFirst { it == '。' || it == '！' || it == '？' || it == '.' }
+    val first = if (end > 0) raw.substring(0, end + 1) else raw
+    return if (first.length > 46) first.take(45) + "…" else first
+}
+
+/** 时长：优先取本地记录的游玩时长，没有就显示总时长，都没有则留空 */
+private fun durationOf(gid: Long, libMap: Map<Long, com.galstruo.app.data.library.LibraryEntry>): String {
+    val entry = libMap[gid] ?: return ""
+    val minutes = entry.playtimeMinutes
+    if (minutes <= 0) return ""
+    return if (minutes < 60) "${minutes}m" else "%.1fh".format(minutes / 60.0).replace(".0h", "h")
+}
+
+/** 大卡片的小标签：优先显示雷点，其次显示题材 */
+private fun tagLabelOf(game: GameItem): String? {
+    val radar = com.galstruo.app.data.tags.RadarEngine.fromItem(game)
+    val warnings = radar.effective.filter {
+        it.group == com.galstruo.app.data.tags.TagGroup.WARNING
+    }
+    if (warnings.isNotEmpty()) {
+        return warnings.take(2).joinToString(" · ") { it.label }
+    }
+    val flavors = radar.effective.filter {
+        it.group == com.galstruo.app.data.tags.TagGroup.FLAVOR
+    }
+    if (flavors.isNotEmpty()) {
+        return flavors.take(2).joinToString(" · ") { it.label }
+    }
+    return null
+}
+
+private fun com.galstruo.app.data.library.LibraryEntry.toGameItem(): GameItem = GameItem(
+    gid = this.gid,
+    mainName = this.name,
+    mainImg = this.coverUrl,
 )

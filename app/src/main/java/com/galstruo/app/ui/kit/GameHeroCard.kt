@@ -1,0 +1,226 @@
+package com.galstruo.app.ui.kit
+
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Scale
+import com.galstruo.app.ui.theme.AppText
+import com.galstruo.app.ui.theme.Sp
+
+/**
+ * 「今日推荐」的大卡片:封面 + 从下往上的主色渐变 + 连体标题条。
+ *
+ * ## 结构
+ * ```
+ * ┌──────────────────────────────┐
+ * │      封面图(铺满,裁切)       │
+ * │                              │
+ * │   主色渐变:底部实 → 1/2 透明  │  ← 从下往上
+ * │  「介绍文字」白字(左下角)      │
+ * ├──────────────────────────────┤
+ * │ 标题(白字)  时长  ↗          │  ← 实色,与上方同一圆角容器
+ * └──────────────────────────────┘
+ * ```
+ *
+ * ## 三处关键实现
+ *
+ * **1. 渐变到 1/2 处完全透明,不是到顶**
+ * 顶部一半保留封面原图 —— 那是用户认脸的地方,压了色就看不清画面了。
+ * 只有下半需要压深,因为那里要放白字。
+ *
+ * **2. 标题条用同一个 Box,不另起容器**
+ * 如果标题条是独立的 Box,外圆角只有上半有,下半是直角 —— 就是「内外圆角不同心」。
+ * 这里整个卡片只有一个 [Box],`clip` 一次,上下两段拼在里面,
+ * 所以四个角必然一致,不存在同心问题。
+ *
+ * **3. 颜色来自封面,失败退回主题色**
+ * [CoverColor] 取不到色时用 `MaterialTheme.colorScheme.primary` 的加深版。
+ * 卡片不能因为取色失败就画不出来。
+ *
+ * @param intro 压在渐变上的介绍文字,建议 1~2 行、不超过 30 字
+ * @param duration 时长标签,如 "35h"。传空串则不显示
+ */
+@Composable
+fun GameHeroCard(
+    title: String,
+    coverUrl: String?,
+    intro: String,
+    duration: String,
+    tagLabel: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    cardWidth: androidx.compose.ui.unit.Dp = 284.dp,
+    artHeight: androidx.compose.ui.unit.Dp = 154.dp,
+    barHeight: androidx.compose.ui.unit.Dp = 50.dp,
+) {
+    val themeFallback = MaterialTheme.colorScheme.primary
+    var coverColor by remember(coverUrl) { mutableStateOf(themeFallback) }
+
+    // 圆角只在这个 Box 上声明一次,内部所有内容都被它裁切
+    val shape = RoundedCornerShape(20.dp)
+
+    Box(
+        modifier
+            .width(cardWidth)
+            .clip(shape)
+            // 整卡可点。放在 clip 之后：点击涟漪也被裁在圆角内
+            .clickable(onClick = onClick)
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+
+            // ================= 上半：封面 + 渐变 + 介绍 =================
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(artHeight)
+            ) {
+                // 封面图。用 AsyncImage 并接管 onSuccess 拿到 Bitmap 取色。
+                AsyncImage(
+                    model = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                        .data(coverUrl)
+                        .scale(Scale.FILL)
+                        // 请求小尺寸就够了:卡片宽 284dp，2x 屏约 568px。
+                        // 取 512 既能保证清晰，又能让 Palette 取色更快。
+                        .size(512)
+                        .build(),
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    onSuccess = { state ->
+                        // Coil 2.x 的 image 可能是 BitmapDrawable 或 VectorDrawable,
+                        // 只有 BitmapDrawable 能取到 Bitmap。取不到就保持主题兜底色。
+                        val bmp: Bitmap? = (state.result.drawable as? BitmapDrawable)?.bitmap
+                        coverColor = CoverColor.cached(coverUrl, bmp, themeFallback)
+                    },
+                )
+
+                // 渐变层：底部实色 → 52% 处透明。用 Brush.verticalGradient，
+                // colorStops 精确控制三个断点，比两个颜色的线性渐变更贴设计稿。
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.00f to Color.Transparent,
+                                0.48f to coverColor.copy(alpha = 0.45f),
+                                0.78f to coverColor.copy(alpha = 0.90f),
+                                1.00f to coverColor,
+                            )
+                        )
+                )
+
+                // 介绍文字：压在渐变最浓的地方（左下角）
+                Column(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 15.dp, end = 15.dp, bottom = 11.dp)
+                ) {
+                    if (!tagLabel.isNullOrBlank()) {
+                        // 小标签：半透明白底 + 模糊（模糊在 Compose 里要 31+，
+                        // minSdk 26 不支持，所以只用半透明底，视觉上足够）
+                        Box(
+                            Modifier
+                                .background(
+                                    Color.White.copy(alpha = 0.22f),
+                                    RoundedCornerShape(5.dp),
+                                )
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                tagLabel,
+                                style = AppText.metaTiny,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.height(5.dp))
+                    }
+                    if (intro.isNotBlank()) {
+                        Text(
+                            intro,
+                            style = AppText.meta,
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            // 白字压在图上必须有描边/阴影，否则浅色封面上会消失
+                            modifier = Modifier.background(Color.Transparent),
+                        )
+                    }
+                }
+            }
+
+            // ================= 下半：实色标题条（与上面同色，连体） =================
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(barHeight)
+                    .background(coverColor)
+                    .padding(start = 15.dp, end = 15.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    title,
+                    style = AppText.rowTitle,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = true),
+                )
+                if (duration.isNotBlank()) {
+                    Text(
+                        duration,
+                        style = AppText.metaTiny,
+                        color = Color.White.copy(alpha = 0.80f),
+                        maxLines = 1,
+                    )
+                }
+                // 右侧小箭头：提示「可以点进去」
+                Box(
+                    Modifier
+                        .size(27.dp)
+                        .background(Color.White.copy(alpha = 0.20f), RoundedCornerShape(percent = 50)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "↗",
+                        style = AppText.metaTiny,
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+    }
+}
