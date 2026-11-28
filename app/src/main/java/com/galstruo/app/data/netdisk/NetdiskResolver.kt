@@ -53,6 +53,9 @@ object NetdiskResolver {
     @Volatile
     var customHost: String? = null
 
+    /** 当前会用的第一个公共实例（探测用） */
+    fun publicHost(): String = publicHosts.first()
+
     private fun hosts(): List<String> {
         val custom = customHost?.trim()?.trimEnd('/')
         return if (!custom.isNullOrBlank()) listOf(custom) else publicHosts
@@ -133,8 +136,10 @@ object NetdiskResolver {
      */
     fun canResolve(url: String): Boolean {
         if (url.isBlank()) return false
-        // 蓝奏云本地就能解析，优先算作可解析
+        // 这三家本地就能解析，优先算作可解析（不需要配置任何服务器）
         if (LanzouResolver.isLanzou(url)) return true
+        if (Pan123Resolver.is123(url)) return true
+        if (AliyunResolver.isAliyun(url)) return true
         val pan = Pan.of(url)
         return pan != Pan.OTHER
     }
@@ -157,30 +162,40 @@ object NetdiskResolver {
             }
 
             // ============================================================
-            // 第一层：纯本地解析（不需要任何服务器）
+            // 第一层：纯本地解析（三家完全匿名，不需要任何服务器）
             // ============================================================
             //
-            // 蓝奏云的分享页是普通 HTML，直链明文写在响应里，
-            // 解析流程完全确定 —— 所以整个逻辑可以塞进 APK。
+            // 依据 `网盘分享解析接口文档.md` §0 的表：
+            //   123 云盘  ✅ 匿名完整可用
+            //   阿里云盘  ✅ 匿名完整可用
+            //   蓝奏云    ✅ 匿名完整可用
             //
-            // 这是优先路径：普通人不需要配置任何东西，
-            // 蓝奏云链接（galgame 资源里最常见）就能直接下载。
-            if (LanzouResolver.isLanzou(shareUrl)) {
-                val local = LanzouResolver.resolve(shareUrl, password)
-                if (local.isSuccess) return@withContext local
+            // 这三家覆盖了 galgame 资源里绝大多数网盘分享，
+            // 而且**全程普通 HTTP，能完整塞进 APK** —— 用户不需要配置任何东西。
+            val local: Result<ResolvedLink>? = when {
+                LanzouResolver.isLanzou(shareUrl) ->
+                    LanzouResolver.resolve(shareUrl, password)
 
-                // 本地失败时才落到服务端。
-                // 但如果是"需要提取码"这种明确错误，直接返回 ——
-                // 换服务端也一样要密码，没必要多打一次请求。
-                val err = local.exceptionOrNull()
-                if (err is LanzouResolver.LanzouPasswordRequired) {
-                    return@withContext local
-                }
-                // 其他失败（结构变化）继续尝试服务端
+                Pan123Resolver.is123(shareUrl) ->
+                    Pan123Resolver.resolve(shareUrl, password)
+
+                AliyunResolver.isAliyun(shareUrl) ->
+                    AliyunResolver.resolve(shareUrl, password)
+
+                else -> null
+            }
+
+            if (local != null && local.isSuccess) return@withContext local
+
+            // 本地失败时：如果是"需要提取码/提取码错误"这种**明确且换服务端也没用**的错误，
+            // 直接返回。否则继续尝试服务端（本地解析可能只是被改版打挂了）。
+            val localErr = local?.exceptionOrNull()
+            if (localErr != null && isTerminalError(localErr)) {
+                return@withContext local!!
             }
 
             // ============================================================
-            // 第二层：服务端解析（覆盖本地做不到的网盘）
+            // 第二层：服务端解析（覆盖夸克/UC/百度/天翼这些必须登录的）
             // ============================================================
             var lastError: Throwable? = null
 
@@ -190,21 +205,29 @@ object NetdiskResolver {
                     if (r != null) return@withContext Result.success(r)
                 } catch (e: Throwable) {
                     lastError = e
-                    // 这个 host 不行就换下一个
                 }
             }
 
-            // 两层都失败：把本地错误优先抛出去，因为它更具体
-            val localErr = runCatching {
-                LanzouResolver.resolve(shareUrl, password).exceptionOrNull()
-            }.getOrNull()
-
+            // 两层都失败：本地错误更具体，优先抛它
             Result.failure(
                 localErr
                     ?: lastError
                     ?: IOException("解析失败。可在设置里填写自建解析服务地址")
             )
         }
+
+    /**
+     * 这个错误是不是"终点错误"—— 换服务端也一样会失败。
+     *
+     * 提取码问题就是典型：本地说"需要提取码"，服务端也一样要密码。
+     * 多打一次请求纯属浪费，而且会让用户多等几秒才看到正确提示。
+     */
+    private fun isTerminalError(e: Throwable): Boolean {
+        if (e is LanzouResolver.LanzouPasswordRequired) return true
+        if (e is LanzouResolver.LanzouPasswordWrong) return true
+        val msg = e.message.orEmpty()
+        return msg.contains("提取码") || msg.contains("密码")
+    }
 
     /**
      * 在指定 host 上解析。
@@ -319,11 +342,36 @@ object NetdiskResolver {
     private fun JsonObject.strOrNull(key: String): String? =
         get(key)?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
 
-    /** 解析结果 */
+    /**
+     * 解析结果。
+     *
+     * ## referer / userAgent 为什么必须带出去
+     *
+     * 接口文档 §1.2 写得很清楚：
+     * > **直链不是裸 URL 就能下。** 解析出来时必须同时记录
+     * > `Referer` / `User-Agent` / `Cookie`，下载的每个请求都原样带上，
+     * > 否则 403 或返回一段 HTML 错误页。
+     *
+     * 这是最常见的踩坑点：浏览器里复制直链能下，App 里直接 GET 就失败。
+     *
+     * 所以 [ResolvedLink] 不只是"一个 URL"，它是"URL + 下载所需的全部上下文"。
+     * 下载器必须把这些头带上，一个都不能省。
+     */
     data class ResolvedLink(
         /** 可以直接下载的直链 */
         val directUrl: String,
         val fileName: String,
         val sizeBytes: Long,
+        /**
+         * 下载时必须带的 Referer。
+         *
+         * 蓝奏云要求 `https://{host}/`，不带会拿到 HTML。
+         * null 表示这个网盘不校验 Referer。
+         */
+        val referer: String? = null,
+        /** 下载时必须带的 User-Agent（百度必须用 netdisk 前缀，浏览器 UA 会 403） */
+        val userAgent: String? = null,
+        /** 下载时必须带的 Cookie（部分网盘需要） */
+        val cookie: String? = null,
     )
 }

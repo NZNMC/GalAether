@@ -129,6 +129,9 @@ fun ThemeSettingsScreen(
     var nextMoeKey by rememberSaveable(uiSettings.nextMoeKey) {
         mutableStateOf(uiSettings.nextMoeKey)
     }
+    // 解析服务的连通性测试状态
+    var probing by remember { mutableStateOf(false) }
+    var probeResult by remember { mutableStateOf<String?>(null) }
     // 数据统计:收藏数、下载完成数、图片缓存大小
     val context = LocalContext.current
     val favorites by FavoriteStore.favorites.collectAsStateWithLifecycle()
@@ -692,10 +695,12 @@ fun ThemeSettingsScreen(
             // ============================================================
             GroupedSection(title = "外部服务") {
                 // ---- 网盘解析服务 ----
-                Text("网盘解析服务", style = MaterialTheme.typography.bodyLarge)
+                Text("网盘解析服务（可选）", style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    "资源区里的网盘链接要靠它转成直链，才能在软件里直接下载。" +
-                        "留空用公共实例（能用但可能不稳，且不共享需要登录的网盘账号）。",
+                    "大多数情况下不需要填。123 云盘、阿里云盘、蓝奏云的链接" +
+                        "在本机就能直接解析下载，不用连任何服务器。\n\n" +
+                        "只有夸克、UC、百度、天翼这些「必须登录才能取直链」的网盘才需要服务端 —— " +
+                        "即使填了，它们也要求你自己的网盘账号在上述服务里登着。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -703,13 +708,24 @@ fun ThemeSettingsScreen(
                 OutlinedTextField(
                     value = netdiskHost,
                     onValueChange = { netdiskHost = it },
-                    label = { Text("自建解析服务地址") },
-                    placeholder = { Text("https://你的域名") },
+                    label = { Text("自建解析服务地址（一般不用填）") },
+                    placeholder = { Text("http://192.168.1.10:6400") },
                     supportingText = {
                         Text(
-                            if (netdiskHost.isBlank()) "当前使用公共实例"
-                            else "已启用自建地址（点保存生效）",
+                            when {
+                                netdiskHost.isBlank() ->
+                                    "未填。本地解析已覆盖 123 / 阿里 / 蓝奏"
+                                probeResult != null -> probeResult!!
+                                else -> "填了就只用它，不再走公共实例"
+                            },
                             style = MaterialTheme.typography.bodySmall,
+                            color = when {
+                                probeResult?.startsWith("✓") == true ->
+                                    MaterialTheme.colorScheme.primary
+                                probeResult?.startsWith("✗") == true ->
+                                    MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         )
                     },
                     singleLine = true,
@@ -724,9 +740,32 @@ fun ThemeSettingsScreen(
                         TextButton(
                             onClick = {
                                 netdiskHost = ""
+                                probeResult = null
                                 scope.launch { settings.setNetdiskHost("") }
                             },
                         ) { Text("恢复默认") }
+                    }
+                    // 测试连接：填完能立刻知道通不通，不用等真正下载才发现
+                    TextButton(
+                        enabled = !probing,
+                        onClick = {
+                            scope.launch {
+                                probing = true
+                                probeResult = null
+                                val r = com.galstruo.app.data.netdisk.NetdiskProbe.probe(netdiskHost)
+                                probeResult = when (r) {
+                                    is com.galstruo.app.data.netdisk.NetdiskProbe.Result.Ok ->
+                                        "✓ 连接正常（${r.latencyMs}ms）"
+                                    is com.galstruo.app.data.netdisk.NetdiskProbe.Result.ServiceError ->
+                                        "✗ ${r.hint}"
+                                    is com.galstruo.app.data.netdisk.NetdiskProbe.Result.Unreachable ->
+                                        "✗ ${r.reason}"
+                                }
+                                probing = false
+                            }
+                        },
+                    ) {
+                        Text(if (probing) "测试中…" else "测试连接")
                     }
                     TextButton(
                         onClick = {

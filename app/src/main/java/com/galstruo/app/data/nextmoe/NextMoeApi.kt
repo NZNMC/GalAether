@@ -144,7 +144,7 @@ object NextMoeApi {
      */
     suspend fun works(
         q: String? = null,
-        include: String = "covers",
+        include: String = "covers,companies",
         companyId: String? = null,
         nsfw: Boolean = false,
         limit: Int = 20,
@@ -173,7 +173,7 @@ object NextMoeApi {
     }
 
     /** 单个作品详情。带复数 include 块 */
-    suspend fun work(id: String, include: String = "covers,tags,releases,ratings"): WorkDetail? {
+    suspend fun work(id: String, include: String = "covers,companies,tags,releases,ratings"): WorkDetail? {
         return runCatching {
             val json = get("/catalog/works/$id", mapOf("include" to include))
             parseDetail(json)
@@ -217,6 +217,29 @@ object NextMoeApi {
         val cover = o.getAsJsonObject("cover")
         val banner = o.getAsJsonObject("banner")
 
+        // ---- 会社：从 companies 数组取 ----
+        //
+        // ## 之前这里是 `companyName = null` 硬编码
+        // 结果会社墙永远是空的 —— 因为每一部作品的 companyName 都是 null，
+        // filter { !it.companyName.isNullOrBlank() } 把全部数据都过滤掉了。
+        //
+        // 正确做法：带 `include=companies` 之后，响应里有 `companies` 数组，
+        // 每项含 display_name / work_count / logo.url。
+        //
+        // 一个作品可能挂多个会社（开发商 + 发行商），所以：
+        // - 优先取 attribution_role == "developer" 的（那才是玩家心里的"会社"）
+        // - 没有就取第一个
+        val companiesArr = o.getAsJsonArray("companies")
+        var company: JsonObject? = null
+        if (companiesArr != null && companiesArr.size() > 0) {
+            val list = companiesArr.mapNotNull { runCatching { it.asJsonObject }.getOrNull() }
+            company = list.firstOrNull {
+                it.str("attribution_role") == "developer"
+            } ?: list.firstOrNull()
+        }
+
+        val companyLogo = company?.getAsJsonObject("logo")
+
         return NextMoeWork(
             id = o.str("id"),
             displayName = o.str("display_name"),
@@ -236,9 +259,12 @@ object NextMoeApi {
             bannerUrl = banner?.strOrNull("url"),
             coverWidth = cover?.intOrNull("width"),
             coverHeight = cover?.intOrNull("height"),
-            // 主营会社（claim 里没有，从 companies 块拿，这里先留空）
-            companyName = null,
-            companyId = null,
+            companyName = company?.strOrNull("display_name"),
+            companyId = company?.strOrNull("id"),
+            // 会社 logo —— 这是真图标，比作品封面拼贴准确得多
+            companyLogoUrl = companyLogo?.strOrNull("url"),
+            // 该会社名下作品总数（NextMoe 自己统计的，可直接用来排热度）
+            companyWorkCount = company?.intOrNull("work_count") ?: 0,
         )
     }
 
@@ -363,6 +389,22 @@ data class NextMoeWork(
     val coverHeight: Int?,
     val companyName: String?,
     val companyId: String?,
+    /**
+     * 会社 logo 的真实图片地址。
+     *
+     * 之前我以为 NextMoe 不给 logo，只能拿作品封面拼贴假装"会社的脸"。
+     * 那是**因为没带 `include=companies`** —— 带上之后它就给了，
+     * 而且是 image.kungal.iloveren.link 上的正式图标。
+     * 这比拼贴准确得多，也快得多（一张图 vs 三张图）。
+     */
+    val companyLogoUrl: String? = null,
+    /**
+     * 该会社名下的作品总数（NextMoe 自己统计的）。
+     *
+     * 这个数字比"我这一批数据里出现了几次"可靠 ——
+     * 后者取决于拉了多少页，会社墙的排序会随分页数量漂移。
+     */
+    val companyWorkCount: Int = 0,
 ) {
     /** 优先中文名，其次原名 */
     val title: String get() = localizedName?.takeIf { it.isNotBlank() } ?: displayName

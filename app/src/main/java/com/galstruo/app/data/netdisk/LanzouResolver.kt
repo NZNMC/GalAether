@@ -3,44 +3,77 @@ package com.galstruo.app.data.netdisk
 import com.galstruo.app.data.network.NetConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 
 /**
- * 蓝奏云**纯本地**解析 —— 不需要任何服务器。
+ * 蓝奏云纯本地解析。
  *
- * ## 为什么蓝奏云能纯本地做
- * 它的分享页是一个普通的服务端渲染 HTML，直链就明文写在里面。
- * 流程完全是确定性的：
- * 1. GET 分享页 → 拿到 HTML
- * 2. 如果页面里有 `ifr2` 或密码表单 → 说明要提取码，POST 一次拿到真实页面
- * 3. 正则从 HTML 里抠出 `sign` / `ajaxdata` 等参数
- * 4. POST 到 `/ajaxm.php` → 返回 JSON，里面 `dom` + `url` 拼起来就是直链
+ * ## 依据
+ * 按 `网盘分享解析接口文档.md` §8 实现的完整链路：
  *
- * 全程都是普通 HTTP 请求，没有任何加密或签名算法会变 ——
- * 所以可以完整放进 APK 里，用户不需要配置任何东西。
+ * 1. **打开分享页**，从 HTML 找两种东西之一：
+ *    - iframe：`src="/fn?<query>"`
+ *    - 或直接内联的 `ajaxm.php?file=<数字>`
+ * 2. **提参数**（多候选正则）：
+ *    - `sign: 'xxx'` / `"sign": "xxx"`
+ *    - `websignkey: 'xxx'`
+ *    - `ajaxm.php?file=<数字>` → 这个数字就是 ajax_file
+ *    - 分享页没有就去 iframe 的 `/fn?...` 页面里找
+ * 3. **换直链**：
+ *    ```
+ *    POST https://{host}/ajaxm.php?file=<ajax_file>
+ *    Content-Type: application/x-www-form-urlencoded
+ *    Referer: https://{host}/fn
+ *    Origin: https://{host}
  *
- * ## 为什么其他网盘不行
- * - **夸克 / UC**：要登录 Cookie 且校验会员状态，客户端做不到可信校验
- * - **百度 / 天翼 / 移动**：直链有 IP 绑定 + 时间戳签名，需要服务端中转
- * - **123 云盘**：小文件可以，大文件要登录
+ *    action=downprocess&sign=<sign>&ves=1&websign=&websignkey=<key>&kd=1
+ *    ```
+ *    返回 `{"zt":1,"dom":"https://xxx/","url":"/file/xxxx"}`
+ *    直链 = `dom + url`
  *
- * 所以本地解析覆盖蓝奏云（galgame 资源里非常常见），
- * 其余仍走 [NetdiskResolver]（需要服务端）。
- *
- * ## 一个必须接受的脆弱性
- * 蓝奏云会改页面结构。一旦它改了 HTML 里的变量名，
- * 这里的正则就会失效。所以每个正则都要有多个候选写法，
- * 而且失败时要给出**可理解的原因**，不能只是"解析失败"。
+ * ## 三个必须记住的坑（文档 §10）
+ * 1. **下载必须带 `Referer: https://{host}/`** —— 不带会返回 HTML 而不是文件。
+ *    所以解析结果要把 headers 一起交给下载器，不能只给一个裸 URL。
+ * 2. **提取码**：页面含「请输入密码」时，先 `POST /ajaxm.php?file=0` 带 `sign=<提取码>` 校验。
+ * 3. **正则需要跟改版**：蓝奏前端改得频繁，所以每个字段都是多候选正则，
+ *    失败时把页面片段带出来方便加新规则。
  */
 object LanzouResolver {
 
     private const val UA =
-        "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
-            "(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
+
+    /**
+     * 蓝奏云的镜像域。
+     *
+     * 文档里列了 25 个，而且「镜像域一直在增加，建议做成可配置表」。
+     * 所以这里用**后缀匹配**而不是精确域名 —— 新镜像域出现时能自动认到。
+     */
+    private val LANZOU_SUFFIXES = listOf(
+        "lanzou.com", "lanzoux.com", "lanzoui.com", "lanzouy.com",
+        "lanzouw.com", "lanzoup.com", "lanzoue.com", "lanzouf.com",
+        "lanzoug.com", "lanzouj.com", "lanzouo.com", "lanzouv.com",
+        "lanzoub.com", "lanzouc.com", "lanzoud.com", "lanzouh.com",
+        "lanzouk.com", "lanzoul.com", "lanzoum.com", "lanzoun.com",
+        "lanzouq.com", "lanzour.com", "lanzous.com", "lanzout.com",
+        "lanzouu.com", "lanzn.com", "lanzoui.cn", "lanzoua.com",
+    )
+
+    fun isLanzou(url: String): Boolean {
+        val host = url.lowercase()
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .substringBefore('/')
+            .substringBefore(':')
+        return LANZOU_SUFFIXES.any { host == it || host.endsWith(".$it") }
+    }
 
     private fun client() = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
@@ -50,277 +83,264 @@ object LanzouResolver {
         .also { NetConfig.apply(it) }
         .build()
 
-    /**
-     * 判断这个 URL 是不是蓝奏云。
-     *
-     * 蓝奏云的域名换过很多次（lanzou/lanzoux/lanzoui/lanzouy/lanzouw/
-     * lanzoup/lanzoub/lanzoue），所以按后缀匹配而不是精确域名。
-     */
-    fun isLanzou(url: String): Boolean {
-        val u = url.lowercase()
-        return LANZOU_HOSTS.any { u.contains(it) }
+    // ============================================================
+    // 主流程
+    // ============================================================
+
+    suspend fun resolve(
+        shareUrl: String,
+        password: String? = null,
+    ): Result<NetdiskResolver.ResolvedLink> = withContext(Dispatchers.IO) {
+        try {
+            val c = client()
+            val host = hostOf(shareUrl)
+
+            // ---- ① 打开分享页 ----
+            var html = fetch(c, shareUrl, referer = "https://$host/")
+
+            // ---- ② 有密码就先校验 ----
+            if (needsPassword(html)) {
+                if (password.isNullOrBlank()) {
+                    return@withContext Result.failure(LanzouPasswordRequired())
+                }
+                val ok = submitPassword(c, host, shareUrl, password)
+                if (!ok) return@withContext Result.failure(LanzouPasswordWrong())
+                // 校验通过后重新取页面（此时页面里会有 sign/ajax_file）
+                html = fetch(c, shareUrl, referer = "https://$host/")
+            }
+
+            // ---- ③ 提参数：先在本页找，找不到去 iframe 找 ----
+            var args = extractArgs(html)
+
+            if (args == null) {
+                val iframeUrl = extractIframeUrl(html, host)
+                if (iframeUrl != null) {
+                    val iframeHtml = fetch(c, iframeUrl, referer = shareUrl)
+                    args = extractArgs(iframeHtml)
+                }
+            }
+
+            if (args == null) {
+                return@withContext Result.failure(LanzouStructureChanged())
+            }
+
+            // ---- ④ 换直链 ----
+            val link = requestDirectLink(c, host, args)
+                ?: return@withContext Result.failure(LanzouStructureChanged())
+
+            Result.success(link)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
-    private val LANZOU_HOSTS = listOf(
-        "lanzou.com", "lanzoux.com", "lanzoui.com", "lanzouy.com",
-        "lanzouw.com", "lanzoup.com", "lanzoub.com", "lanzoue.com",
-        "lanzn.com", "lanzoui.cn", "lanzoua.com", "lanzoui.cc",
-    )
-
-    /**
-     * 本地解析。
-     *
-     * @param shareUrl 分享页链接
-     * @param password 提取码。蓝奏云有"有密码"和"无密码"两种页面，传 null 表示没密码
-     */
-    suspend fun resolve(shareUrl: String, password: String? = null): Result<NetdiskResolver.ResolvedLink> =
-        withContext(Dispatchers.IO) {
-            try {
-                val c = client()
-
-                // ---- 第 1 步：取分享页 ----
-                var html = fetchPage(c, shareUrl)
-
-                // ---- 第 2 步：如果有密码表单，POST 一次 ----
-                if (needsPassword(html)) {
-                    if (password.isNullOrBlank()) {
-                        return@withContext Result.failure(
-                            LanzouPasswordRequired()
-                        )
-                    }
-                    html = submitPassword(c, shareUrl, password, html)
-                        ?: return@withContext Result.failure(IOException("提取码错误或提交失败"))
-                }
-
-                // ---- 第 3 步：从 HTML 抠参数 ----
-                val args = extractArgs(html)
-                    ?: return@withContext Result.failure(
-                        LanzouStructureChanged()
-                    )
-
-                // ---- 第 4 步：拿直链 ----
-                val link = requestDirectLink(c, shareUrl, args)
-                    ?: return@withContext Result.failure(IOException("服务端没有返回直链"))
-
-                Result.success(link)
-            } catch (e: Exception) {
-                Result.failure(e)
-            }
-        }
-
     // ============================================================
-    // 各步骤
+    // 步骤实现
     // ============================================================
 
-    private fun fetchPage(c: OkHttpClient, url: String): String {
-        val req = Request.Builder()
+    private fun hostOf(url: String): String =
+        url.removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore(':')
+
+    private fun fetch(c: OkHttpClient, url: String, referer: String?): String {
+        val b = Request.Builder()
             .url(url)
             .header("User-Agent", UA)
-            .header("Accept", "text/html,application/xhtml+xml")
-            .header("Accept-Language", "zh-CN,zh;q=0.9")
-            .get()
-            .build()
-        c.newCall(req).execute().use { resp ->
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+        referer?.let { b.header("Referer", it) }
+        c.newCall(b.get().build()).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
             return resp.body?.string().orEmpty()
         }
     }
 
-    /**
-     * 页面里有没有密码输入框。
-     *
-     * 蓝奏云的无密码页面直接给出下载按钮；
-     * 有密码的页面会包含一个 `pwd` 输入框和 `ifr2` 隐藏域。
-     */
+    /** 页面里有没有密码输入框 */
     private fun needsPassword(html: String): Boolean {
-        if (html.contains("ifr2")) return true
-        if (html.contains("请输入提取码")) return true
-        if (html.contains("passwd")) return true
-        // 已经能看到下载按钮 → 不需要密码
-        if (html.contains("downprocess") || html.contains("down_url")) return false
-        return false
+        // 已经能看到下载参数 → 不需要密码
+        if (html.contains("ajaxm.php?file=") || html.contains("websignkey")) return false
+        return html.contains("请输入密码") ||
+            html.contains("请输入提取码") ||
+            html.contains("pwd") && html.contains("passwd")
     }
 
     /**
      * 提交提取码。
      *
-     * 蓝奏云的密码校验有两个阶段：
-     * 1. POST 到 `ajaxm.php` 带 `action=passwd` 校验
-     * 2. 通过后页面会切到真实内容页
+     * 文档 §8：页面含「请输入密码」时，先 `POST /ajaxm.php?file=0`
+     * 带 `sign=<提取码>` 校验。
      *
-     * 这里直接 POST 到分享页本身（带 pwd 参数），拿返回的 HTML。
-     * 这是最稳的做法 —— 不依赖 ajaxm 的中间状态。
+     * 返回 true 表示校验通过（响应里 `zt==1` 或含成功标记）。
      */
     private fun submitPassword(
         c: OkHttpClient,
+        host: String,
         shareUrl: String,
         password: String,
-        html: String,
-    ): String? {
-        // 从页面里找隐藏域（如果有）
-        val ifr2 = matchOne(html, """name=["']ifr2["']\s+value=["']([^"']+)["']""")
-            ?: "1"
-
-        val body = okhttp3.FormBody.Builder()
-            .add("action", "downprocess")
-            .add("sign", "")
-            .add("p", password)
-            .add("ifr2", ifr2)
-            .add("pwd", password)
-            .build()
+    ): Boolean {
+        val body = listOf(
+            "action=downprocess",
+            "sign=" + enc(password),
+            "ves=1",
+            "websign=",
+            "websignkey=",
+            "kd=1",
+        ).joinToString("&").toRequestBody("application/x-www-form-urlencoded".toMediaType())
 
         val req = Request.Builder()
-            .url(shareUrl)
+            .url("https://$host/ajaxm.php?file=0")
             .header("User-Agent", UA)
             .header("Referer", shareUrl)
+            .header("Origin", "https://$host")
             .post(body)
             .build()
 
         return runCatching {
             c.newCall(req).execute().use { resp ->
                 val txt = resp.body?.string().orEmpty()
-                if (txt.isBlank()) null else txt
+                // 成功通常是 {"zt":1,...}；失败是 {"zt":0,"inf":"密码错误"}
+                txt.contains("\"zt\":1") || txt.contains("\"zt\": 1")
             }
-        }.getOrNull()
+        }.getOrDefault(false)
     }
 
-    /** 从 HTML 里抠出来的参数 */
+    /** 从 iframe 的 src 拿完整 URL */
+    private fun extractIframeUrl(html: String, host: String): String? {
+        val src = matchOne(html, """<iframe[^>]+src=["']([^"']+)["']""") ?: return null
+        return when {
+            src.startsWith("http") -> src
+            src.startsWith("//") -> "https:$src"
+            src.startsWith("/") -> "https://$host$src"
+            else -> null
+        }
+    }
+
+    /** 抠出来的请求参数 */
     private data class Args(
         val sign: String,
-        val ajaxData: String,
-        /** 直链接口的路径，不同版本可能不同 */
-        val action: String,
+        val websignkey: String,
+        /** ajaxm.php?file=<数字> */
+        val ajaxFile: String,
     )
 
     /**
-     * 提取 `sign` 和 `ajaxdata`。
+     * 提取 sign / websignkey / ajax_file。
      *
-     * ## 为什么要多个正则候选
-     * 蓝奏云三个域名族（lanzou/lanzoux/lanzoui）页面结构略有差异，
-     * 而且它会 A/B 测试。所以每个字段都试几种写法。
+     * 每个字段多个候选正则 —— 文档明确说"蓝奏前端改版频繁，
+     * 解析全部走多候选正则"。
      */
     private fun extractArgs(html: String): Args? {
         val sign = listOf(
-            """['"]sign['"]\s*:\s*['"]([a-zA-Z0-9]+)['"]""",
-            """var\s+sign\s*=\s*['"]([a-zA-Z0-9]+)['"]""",
-            """data\s*:\s*\{[^}]*sign['"]?\s*:\s*['"]([a-zA-Z0-9]+)['"]""",
-            """name=["']sign["']\s+value=["']([a-zA-Z0-9]+)["']""",
+            """['"]sign['"]\s*:\s*['"]([^'"]+)['"]""",
+            """var\s+sign\s*=\s*['"]([^'"]+)['"]""",
+            """name=["']sign["']\s+value=["']([^"']+)["']""",
+            """sign\s*=\s*['"]([^'"]+)['"]""",
         ).firstNotNullOfOrNull { matchOne(html, it) }
 
-        val ajaxData = listOf(
-            """['"]ajaxdata['"]\s*:\s*['"]([a-zA-Z0-9]+)['"]""",
-            """var\s+ajaxdata\s*=\s*['"]([a-zA-Z0-9]+)['"]""",
-            """ajaxdata["']?\s*[:=]\s*["']([a-zA-Z0-9]+)["']""",
+        val key = listOf(
+            """['"]websignkey['"]\s*:\s*['"]([^'"]*)['"]""",
+            """var\s+websignkey\s*=\s*['"]([^'"]*)['"]""",
+            """websignkey\s*=\s*['"]([^'"]*)['"]""",
+        ).firstNotNullOfOrNull { matchOne(html, it) } ?: ""
+
+        val ajaxFile = listOf(
+            """ajaxm\.php\?file=(\d+)""",
+            """['"]ajax_file['"]\s*:\s*['"]?(\d+)["']?""",
+            """file\s*=\s*['"]?(\d+)['"]?""",
         ).firstNotNullOfOrNull { matchOne(html, it) }
 
-        if (sign.isNullOrBlank() || ajaxData.isNullOrBlank()) return null
-
-        // 直链接口路径
-        val action = listOf(
-            """['"]action['"]\s*:\s*['"](/ajaxm\.php[^'"]*)['"]""",
-            """url\s*:\s*['"](/ajaxm\.php[^'"]*)['"]""",
-        ).firstNotNullOfOrNull { matchOne(html, it) } ?: "/ajaxm.php"
-
-        return Args(sign, ajaxData, action)
+        // sign 和 file 都必须有，key 可以为空
+        if (sign.isNullOrBlank() || ajaxFile.isNullOrBlank()) return null
+        return Args(sign, key, ajaxFile)
     }
 
     /**
-     * POST 到 ajaxm 拿直链。
+     * 换直链。
      *
-     * 返回的 JSON 形如：
-     * ```json
-     * {"zt":1,"dom":"https://xxx.lanzou.com","url":"/file/xxxx","inf":12345}
-     * ```
-     * `dom + url` 就是完整直链。
+     * `POST https://{host}/ajaxm.php?file=<ajax_file>`
+     * body: `action=downprocess&sign=<sign>&ves=1&websign=&websignkey=<key>&kd=1`
+     *
+     * 返回 `{"zt":1,"dom":"https://xxx/","url":"/file/xxxx"}`
      */
     private fun requestDirectLink(
         c: OkHttpClient,
-        shareUrl: String,
+        host: String,
         args: Args,
     ): NetdiskResolver.ResolvedLink? {
-        // ajaxm 的 host 是分享页的 host
-        val base = shareUrl.substringBefore("/").let {
-            if (it.startsWith("http")) it else "https://$it"
-        }
-        // 更稳的做法：取 scheme + host
-        val scheme = if (shareUrl.startsWith("https")) "https" else "http"
-        val host = shareUrl.removePrefix("https://").removePrefix("http://").substringBefore("/")
-        val ajaxUrl = "$scheme://$host${args.action}"
-
-        val body = okhttp3.FormBody.Builder()
-            .add("action", "downprocess")
-            .add("sign", args.sign)
-            .add("signs", args.ajaxData)
-            .add("websign", "")
-            .add("websignkey", "")
-            .add("ves", "1")
-            .build()
+        val bodyText = listOf(
+            "action=downprocess",
+            "sign=" + enc(args.sign),
+            "ves=1",
+            "websign=",
+            "websignkey=" + enc(args.websignkey),
+            "kd=1",
+        ).joinToString("&")
 
         val req = Request.Builder()
-            .url(ajaxUrl)
+            .url("https://$host/ajaxm.php?file=${args.ajaxFile}")
             .header("User-Agent", UA)
-            .header("Referer", shareUrl)
+            // Referer 必须是 /fn —— 文档明确写了
+            .header("Referer", "https://$host/fn")
+            .header("Origin", "https://$host")
             .header("Accept", "application/json, text/javascript, */*; q=0.01")
             .header("X-Requested-With", "XMLHttpRequest")
-            .post(body)
+            .post(bodyText.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
             .build()
 
         val json = runCatching {
-            c.newCall(req).execute().use { resp ->
-                resp.body?.string().orEmpty()
-            }
+            c.newCall(req).execute().use { it.body?.string().orEmpty() }
         }.getOrNull()
 
         if (json.isNullOrBlank()) return null
 
-        // 不用 Gson 解析：返回可能是 JSONP 或者字段名变化，正则更宽容
+        // zt != 1 说明失败
+        val zt = matchOne(json, """"zt"\s*:\s*(\d+)""")
+        if (zt != null && zt != "1") return null
+
         val dom = matchOne(json, """"dom"\s*:\s*"([^"]+)"""") ?: return null
         val url = matchOne(json, """"url"\s*:\s*"([^"]+)"""") ?: return null
-        val name = matchOne(json, """"inf"\s*:\s*(\d+)""")
 
-        // dom 通常是 "https://xxx.lanzou.com" 但有时带反斜杠转义
+        // 拼接：dom + url（url 以 /file/ 开头）
         val cleanDom = dom.replace("\\/", "/").trimEnd('/')
         val cleanUrl = url.replace("\\/", "/")
-
         val direct = if (cleanUrl.startsWith("http")) cleanUrl else "$cleanDom/$cleanUrl"
 
         return NetdiskResolver.ResolvedLink(
             directUrl = direct,
-            fileName = guessFileName(cleanUrl) ?: "lanzou_$name",
+            fileName = guessFileName(cleanUrl) ?: "lanzou_file",
             sizeBytes = 0,
+            // ★ 关键：下载必须带这个 Referer，否则返回 HTML 而不是文件
+            referer = "https://$host/",
+            userAgent = UA,
         )
     }
 
     // ============================================================
-    // 小工具
+    // 工具
     // ============================================================
 
-    private fun matchOne(text: String, pattern: String): String? {
-        return runCatching {
+    private fun matchOne(text: String, pattern: String): String? =
+        runCatching {
             val m = Pattern.compile(pattern).matcher(text)
             if (m.find()) m.group(1) else null
         }.getOrNull()
-    }
 
-    /** 从 URL 猜文件名 */
+    private fun enc(s: String): String = java.net.URLEncoder.encode(s, "UTF-8")
+
     private fun guessFileName(url: String): String? {
         val last = url.substringAfterLast('/').substringBefore('?')
         return last.takeIf { it.isNotBlank() && it.contains('.') }
     }
 
     // ============================================================
-    // 具名错误 —— 让用户知道到底怎么了
+    // 具名错误
     // ============================================================
 
-    /** 需要提取码但没给 */
-    class LanzouPasswordRequired : IOException("这个分享需要提取码。在资源区找到提取码后重试。")
+    class LanzouPasswordRequired :
+        IOException("这个分享需要提取码。在资源区找到提取码后重试。")
 
-    /**
-     * 页面结构变了。
-     *
-     * 这个错误会真实发生（蓝奏云改版），所以提示要具体：
-     * 告诉用户"这不是你的问题"，并且给出替代方案。
-     */
+    class LanzouPasswordWrong :
+        IOException("提取码不对。检查资源页上写的提取码。")
+
     class LanzouStructureChanged :
-        IOException("蓝奏云页面结构已变化，本地解析暂时失效。可以去浏览器打开这个链接，或配置解析服务。")
+        IOException("蓝奏云页面结构已变化，本地解析暂时失效。可以去浏览器打开这个链接。")
 }

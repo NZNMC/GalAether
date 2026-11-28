@@ -483,17 +483,33 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
 
                 result.fold(
                     onSuccess = { link ->
-                        // 文件名：解析器给不到就用条目标题，至少要有个有意义的名字，
-                        // 否则下载页会显示一串 hash
                         val name = link.fileName
                             .takeIf { it.isNotBlank() && it != "未命名文件" }
                             ?: item.name
+
+                        // ============================================================
+                        // 把解析出的请求头一起交给下载器
+                        // ============================================================
+                        //
+                        // 网盘直链不是裸 URL 就能下：
+                        // - 蓝奏云不带 Referer 会返回 HTML 而不是文件
+                        // - 百度不用 netdisk 前缀的 UA 直接 403
+                        //
+                        // 所以这里必须把 referer / userAgent / cookie 全部传下去。
+                        // 少传一个，下载下来的可能是 4KB 的网页 —— 而且用户会以为成功了。
+                        val headers = buildMap {
+                            link.referer?.takeIf { it.isNotBlank() }?.let { put("Referer", it) }
+                            link.userAgent?.takeIf { it.isNotBlank() }?.let { put("User-Agent", it) }
+                            link.cookie?.takeIf { it.isNotBlank() }?.let { put("Cookie", it) }
+                        }
+
                         netdiskMessage = "开始下载 $name"
                         runCatching {
                             DownloadManager.startDirect(
                                 url = link.directUrl,
                                 fileName = name,
                                 typeLabel = "网盘",
+                                headers = headers,
                             )
                         }.onFailure { netdiskError = "下载启动失败：${it.message}" }
                     },

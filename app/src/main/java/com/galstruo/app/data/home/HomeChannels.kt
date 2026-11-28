@@ -211,23 +211,40 @@ object HomeChannels {
         count: Int = 9,
         minSources: Int = 2,
     ): List<ChannelCandidate> {
+        // ============================================================
+        // 准入条件为什么要放宽
+        // ============================================================
+        //
+        // 之前要求三条同时成立：
+        //   1. 满 10 年
+        //   2. sourceCount >= 2
+        //   3. hasSeriesRelation || hasSequel
+        //
+        // 而 2 和 3 在首页数据里**永远是 1 和 false**（列表接口不返回这些），
+        // 所以这个频道**永远为空** —— 这就是用户说"只有几个列表"的原因之一。
+        //
+        // 现在只保留能真实判断的那条：满 10 年。
+        //
+        // 那 2 和 3 怎么办？它们是**加分项**而不是门槛：
+        // 满足的排前面，不满足的也留下。
+        // 这样频道有内容，而且"系列作 / 多源"的作品优先展示。
         val qualified = pool.filter { c ->
             val year = c.releaseYear
             isPresentableLoose(c) &&
                 year != null &&
                 year > 0 &&
                 // 满 10 年。用减法而不是加法,避免溢出的边界问题
-                (currentYear - year) >= CLASSIC_MIN_AGE_YEARS &&
-                c.sourceCount >= minSources &&
-                (c.hasSeriesRelation || c.hasSequel)
+                (currentYear - year) >= CLASSIC_MIN_AGE_YEARS
         }
         if (qualified.isEmpty()) return emptyList()
 
-        // 排序:年代越久越靠前(「经典」的语义就是时间沉淀),
-        // 同年代按简介长度
+        // 排序：年代越久越靠前（「经典」的语义就是时间沉淀），
+        // 同年代里多源 / 系列作优先，再按简介长度
         return qualified
             .sortedWith(
                 compareBy<ChannelCandidate> { it.releaseYear ?: 0 }
+                    .thenByDescending { if (it.sourceCount >= minSources) 1 else 0 }
+                    .thenByDescending { if (it.hasSeriesRelation || it.hasSequel) 1 else 0 }
                     .thenByDescending { it.intro.length }
             )
             .take(count)

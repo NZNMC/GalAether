@@ -456,14 +456,19 @@ private fun TimelineRow(
 /**
  * 会社墙。
  *
- * ## 排序用作品数，不猜「热门」
- * 没有别的客观数据能判断会社热度 —— 作品数是唯一能算的。
- * 所以按它在库里的作品数倒序，前三名带标记。
+ * ## 修了什么
+ * 上一版会社墙永远是空的。两个原因：
+ * 1. `NextMoeApi.parseWork` 里 `companyName = null` 是**硬编码**的 ——
+ *    每部作品的会社都是 null，`filter { !it.companyName.isNullOrBlank() }`
+ *    把全部数据都过滤光了；
+ * 2. 请求没带 `include=companies`，所以响应里根本没有会社块。
  *
- * ## 封面用作品拼贴而不是 logo
- * 月幕和 NextMoe 的列表接口都**不返回会社 logo**。
- * 用该社作品的封面拼成网格，视觉上就是「会社的脸」，
- * 而且数据一定有。
+ * 现在两个都修了，而且拿到了 **会社 logo 和真实作品数** ——
+ * 之前我以为只能拿作品封面拼贴，那是因为没带对参数。
+ *
+ * ## 排序用真实作品数
+ * `companyWorkCount` 是 NextMoe 自己统计的该社作品总数。
+ * 比"这批数据里出现了几次"可靠 —— 后者取决于拉了几页。
  */
 @Composable
 private fun HousesContent(
@@ -471,24 +476,31 @@ private fun HousesContent(
     onOpen: (NextMoeWork) -> Unit,
 ) {
     val houses = remember(works) {
-        works
-            .filter { !it.companyName.isNullOrBlank() }
-            .groupBy { it.companyName!! }
-            .entries
-            .sortedByDescending { it.value.size }
+        com.galstruo.app.data.home.NextMoeChannels.houses(works)
     }
 
     if (houses.isEmpty()) {
-        Text(
-            "这批作品没有会社信息",
-            style = AppText.meta,
-            color = MaterialTheme.colorScheme.outline,
-            modifier = Modifier.padding(Sp.wide),
-        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(Sp.chunk),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                "还没有加载到会社数据",
+                style = AppText.body,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(Sp.base))
+            Text(
+                "会社信息来自 NextMoe，需要联网加载",
+                style = AppText.metaTiny,
+                color = MaterialTheme.colorScheme.outline,
+            )
+        }
         return
     }
 
-    // 会社墙用两列手动排 —— LazyVerticalGrid 不能嵌套在 LazyColumn 里
     val rows = houses.chunked(2)
 
     Column(
@@ -503,17 +515,14 @@ private fun HousesContent(
                     .padding(bottom = Sp.base),
                 horizontalArrangement = Arrangement.spacedBy(Sp.base),
             ) {
-                pair.forEachIndexed { colIdx, entry ->
-                    val rank = rowIdx * 2 + colIdx
+                pair.forEachIndexed { colIdx, house ->
                     HouseCard(
-                        name = entry.key,
-                        works = entry.value,
-                        rank = rank,
+                        house = house,
+                        rank = rowIdx * 2 + colIdx,
                         modifier = Modifier.weight(1f),
-                        onClick = { onOpen(entry.value.first()) },
+                        onClick = { house.localWorks.firstOrNull()?.let(onOpen) },
                     )
                 }
-                // 奇数个时补空位，保持左对齐
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
@@ -522,8 +531,7 @@ private fun HousesContent(
 
 @Composable
 private fun HouseCard(
-    name: String,
-    works: List<NextMoeWork>,
+    house: com.galstruo.app.data.home.NextMoeChannels.HouseGroup,
     rank: Int,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
@@ -537,13 +545,30 @@ private fun HouseCard(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(78.dp)
+                .height(92.dp)
         ) {
-            if (works.size >= 3) {
-                Row(Modifier.fillMaxSize()) {
-                    // 主封面占 62%
+            // ---- 优先用真实 logo ----
+            if (!house.logoUrl.isNullOrBlank()) {
+                // logo 通常是正方形的白底图，用 Fit + 内边距才不会糊成一片
+                androidx.compose.foundation.layout.Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                        .padding(18.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
                     AsyncImage(
-                        model = works[0].thumbUrl,
+                        model = house.logoUrl,
+                        contentDescription = house.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            } else {
+                // ---- 没有 logo 才退回作品封面拼贴 ----
+                Row(Modifier.fillMaxSize()) {
+                    AsyncImage(
+                        model = house.localWorks.getOrNull(0)?.thumbUrl,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -552,7 +577,7 @@ private fun HouseCard(
                     )
                     Column(Modifier.weight(0.38f)) {
                         AsyncImage(
-                            model = works[1].thumbUrl,
+                            model = house.localWorks.getOrNull(1)?.thumbUrl,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -560,7 +585,7 @@ private fun HouseCard(
                                 .weight(1f),
                         )
                         AsyncImage(
-                            model = works[2].thumbUrl,
+                            model = house.localWorks.getOrNull(2)?.thumbUrl,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -569,27 +594,7 @@ private fun HouseCard(
                         )
                     }
                 }
-            } else {
-                AsyncImage(
-                    model = works.first().coverUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
             }
-
-            // 白色渐变遮罩 —— 保证会社名在任何封面上都能读
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(78.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            0.35f to Color.Transparent,
-                            1.0f to MaterialTheme.colorScheme.surfaceContainerHigh,
-                        )
-                    )
-            )
 
             // 前三名标记
             if (rank < 3) {
@@ -618,14 +623,16 @@ private fun HouseCard(
 
         Column(Modifier.padding(horizontal = Sp.item, vertical = Sp.snug)) {
             Text(
-                name,
+                house.name,
                 style = AppText.rowTitle,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                "${works.size} 部作品",
+                // 真实总数优先，拿不到才用本批数量
+                if (house.totalWorks > 0) "${house.totalWorks} 部作品"
+                else "${house.localWorks.size} 部",
                 style = AppText.metaTiny,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

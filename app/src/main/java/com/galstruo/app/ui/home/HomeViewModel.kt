@@ -186,8 +186,39 @@ class HomeViewModel : ViewModel() {
             loading = true
             error = null
             try {
-                latest = YmgalRepository.latest(30)
+                // ============================================================
+                // 首页要喂多个频道，30 条根本不够分
+                // ============================================================
+                //
+                // ## 之前的 bug
+                // 首页只拉 `latest(30)` —— 最近 30 天的新作，通常只有二三十条。
+                // 然后拿这二三十条去喂 13 个频道：
+                // - 「十年以上的老作品」：新作里一条都没有 → 永远空
+                // - 「一晚就能通关 / 值得通宵的长篇」：要 playHours，
+                //   而列表接口不返回（只有详情才有）→ 永远空
+                // - 「纯爱 / 催泪 / 悬疑 / 学园」：要标签，同样只有详情才有 → 大部分空
+                //
+                // 所以"只有几个列表"不是频道算法写错了，是**饲料太少**。
+                //
+                // ## 现在怎么改
+                // 用 `between()` 拉最近 3 年。它的接口按 50 天分片、并发上限 3，
+                // 能稳定拿到几百条 —— 足够让每个频道都挑得出来东西。
+                //
+                // 为什么是 3 年不是 10 年：请求数会翻 6 倍，首次加载要等十几秒。
+                // 「十年以上」那个频道改成单独按需拉（进频道页时才查）。
+                val now = java.time.LocalDate.now()
+                val start = now.minusYears(3)
+
+                latest = runCatching {
+                    YmgalRepository.between(start, now)
+                }.getOrElse {
+                    // 区间拉取失败（可能撞限流）时退回 30 天，至少首页不是空的
+                    YmgalRepository.latest(30)
+                }
                     .filterNot { isVetoed(it) }
+                    .distinctBy { it.gameId }
+                    // 按发售日倒序，"最近"的排前面
+                    .sortedByDescending { it.releaseDate.orEmpty() }
             } catch (e: Exception) {
                 error = e.message ?: "网络异常"
             } finally {

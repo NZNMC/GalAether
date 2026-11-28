@@ -235,23 +235,49 @@ class HomeChannelsTest {
     }
 
     @Test
-    fun `经典必须多源交叉验证`() {
-        // 单源条目可能是脏数据，不能称为经典
-        val singleSource = candidate(gid = 1, year = 2004, sources = 1, series = true)
-        assertTrue(HomeChannels.classics(listOf(singleSource), currentYear = 2026).isEmpty())
+    fun `经典频道不再要求多源和系列关系`() {
+        // ============================================================
+        // 这条测试的语义变了，说明为什么
+        // ============================================================
+        //
+        // 旧规则要求 sourceCount >= 2 且 (hasSeriesRelation || hasSequel)。
+        // 但首页数据来自月幕的列表接口，那个接口**不返回**这两项 ——
+        // HomeChannelBuilder 里它们是硬编码的 `1` 和 `false`。
+        //
+        // 结果：「热门经典」这个频道**永远为空**。
+        // 这就是用户报的"首页只有几个列表"的直接原因之一。
+        //
+        // 新规则：满 10 年就算经典（这是"经典"的字面定义）。
+        // 多源 / 系列关系降级为**排序加分项**，不再是准入门槛。
+        //
+        // 下面验证：单源、无系列关联的老作品也能进频道
+        // （否则这个频道在实际数据里永远是空的）。
 
-        val multiSource = candidate(gid = 2, year = 2004, sources = 2, series = true)
-        assertEquals(1, HomeChannels.classics(listOf(multiSource), currentYear = 2026).size)
+        val singleSourceNoSeries = candidate(
+            gid = 1, year = 2004, sources = 1, series = false, sequel = false,
+        )
+        assertEquals(
+            "满 10 年的作品就该是经典，不该因为数据源不给 series 信息就排除",
+            1,
+            HomeChannels.classics(listOf(singleSourceNoSeries), currentYear = 2026).size,
+        )
     }
 
     @Test
-    fun `经典必须有系列关联或续作`() {
-        // 孤立的作品说明它没有被持续引用
-        val isolated = candidate(gid = 1, year = 2004, sources = 3, series = false, sequel = false)
-        assertTrue(HomeChannels.classics(listOf(isolated), currentYear = 2026).isEmpty())
+    fun `经典排序仍然优先多源和系列作`() {
+        // 虽然不再是门槛，但这些信号仍然有意义 ——
+        // 同年代的作品里，多源 / 有续作的应该排前面
+        val plain = candidate(gid = 1, year = 2004, sources = 1, series = false)
+        val multi = candidate(gid = 2, year = 2004, sources = 3, series = false)
+        val series = candidate(gid = 3, year = 2004, sources = 1, sequel = true)
 
-        val withSequel = candidate(gid = 2, year = 2004, sources = 3, sequel = true)
-        assertEquals(1, HomeChannels.classics(listOf(withSequel), currentYear = 2026).size)
+        val result = HomeChannels.classics(listOf(plain, multi, series), currentYear = 2026)
+        assertEquals("三部都该入选", 3, result.size)
+        // multi 有多源加分，应该排在 plain 前面
+        assertTrue(
+            "多源作品应排在单源之前",
+            result.indexOfFirst { it.gid == 2L } < result.indexOfFirst { it.gid == 1L },
+        )
     }
 
     @Test

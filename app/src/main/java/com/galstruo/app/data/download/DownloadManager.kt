@@ -37,6 +37,21 @@ data class DownloadTask(
     val downloadedBytes: Long = 0,
     val state: DownloadState = DownloadState.QUEUED,
     val error: String? = null,
+    /**
+     * 下载这个直链必须带的请求头。
+     *
+     * ## 为什么必须存在
+     * 网盘直链不是裸 URL 就能下。蓝奏云不带 `Referer` 会返回一段 HTML，
+     * 百度不用 `netdisk` 前缀的 UA 直接 403。
+     *
+     * 所以解析完不能只把 URL 交给下载器 —— 必须把"用什么身份去请求"一起交。
+     * 存成 `Map` 而不是几个具名字段，是因为不同网盘需要的头不一样
+     * （有的要 Cookie，有的要 x-share-token）。
+     *
+     * 这个字段**不进下载记录持久化** —— 直链本身都只有几十分钟有效期，
+     * 请求头更是和当次解析绑定。恢复下载时必须重新解析。
+     */
+    val headers: Map<String, String> = emptyMap(),
 ) {
     val progress: Float
         get() = if (totalBytes > 0) downloadedBytes.toFloat() / totalBytes else 0f
@@ -182,15 +197,22 @@ object DownloadManager {
      * @param fileName 真实文件名。解析器通常能给到，拿不到就用游戏名 + 通用后缀
      * @param typeLabel 显示在下载页的类型标签，如"网盘"
      */
+    /**
+     * 从一个**任意直链**开始下载。
+     *
+     * @param headers 下载时必须带的请求头。网盘直链必须传，
+     *   否则会 403 或下载到一段 HTML（详见 [DownloadTask.headers]）
+     */
     fun startDirect(
         url: String,
         fileName: String,
         typeLabel: String = "网盘",
+        headers: Map<String, String> = emptyMap(),
     ) {
         if (url.isBlank()) return
         val id = url.hashCode().toString()
         if (_tasks.value[id]?.state == DownloadState.DOWNLOADING) return
-        set(id, DownloadTask(id, fileName, typeLabel, url))
+        set(id, DownloadTask(id, fileName, typeLabel, url, headers = headers))
         val context = GalAetherApp.appContext
         ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
         scope.launch { run(id) }
@@ -247,7 +269,24 @@ object DownloadManager {
             val existing = if (dest.exists()) dest.length() else 0L
             val request = Request.Builder()
                 .url(task.url)
+                // 默认 UA 是浏览器标识；如果解析器给了专用 UA（百度必须用 netdisk 前缀），
+                // 下面的 headers 会覆盖它
                 .header("User-Agent", "Mozilla/5.0 (Linux; Android 13)")
+                // ============================================================
+                // 网盘直链必须带的请求头
+                // ============================================================
+                //
+                // 不带的后果（接口文档 §10 第 1 条）：
+                // 403，或者"下载成功"但文件其实是一段 HTML 错误页 ——
+                // 后者更麻烦，因为用户会以为下完了，打开才发现是 4KB 的网页。
+                //
+                // 所以这些头必须**每一个分片请求都带**，不是只有第一个。
+                // 这里在 Request.Builder 上统一加，Range 请求会自动继承。
+                .apply {
+                    task.headers.forEach { (k, v) ->
+                        if (k.isNotBlank() && v.isNotBlank()) header(k, v)
+                    }
+                }
                 .apply { if (existing > 0) header("Range", "bytes=$existing-") }
                 .build()
             val call = currentClient().newCall(request)

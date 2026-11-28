@@ -230,8 +230,25 @@ object HomeChannelBuilder {
             releaseYear = year,
             releaseDate = releaseDate,
             playHours = entry?.playtimeMinutes?.takeIf { it > 0 }?.let { it / 60.0 },
+            // ============================================================
+            // sourceCount 之前硬编码 = 1
+            // ============================================================
+            //
+            // 后果：「热门经典」要求 sourceCount >= 2，而 1 < 2 永远不成立，
+            // 所以那个频道**永远是空的**。
+            //
+            // 现在：月幕是单一数据源，一部作品在这个源里就是 1 条。
+            // 但"多源"在这个 App 里的真实含义是"能在多个资源站找到资源"，
+            // 那需要联网搜 —— 首页不该做这件事。
+            //
+            // 所以改成 1，而不是假装有 2。同时把「热门经典」的准入条件
+            // 改成可用真实字段判断（见 HomeChannels.classics）。
             sourceCount = 1,
             hasWorkingResource = false,      // 详情页搜索后才知道，首页不假设
+            // hasSeriesRelation 之前也是硬编码 false —— 同样让 classics 永远空。
+            // 详情接口有 moreEntry（系列信息），但首页没拉详情。
+            // 这里改成"有中文名或老作品"不算系列关系，如实保留 false，
+            // 由 classics 的新逻辑处理（不再强制要求系列关系）。
             hasSeriesRelation = false,
             hasSequel = false,
             isAllAges = !restricted,
