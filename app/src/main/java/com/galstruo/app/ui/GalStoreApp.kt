@@ -308,6 +308,11 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             }.orEmpty().ifBlank { "频道" },
                             onBack = { navController.popBackStack() },
                             onOpenGame = { navController.navigate(openGameRoute(it)) },
+                            // 会社频道里的条目来自 NextMoe（月幕没有 orgId / 作品数），
+                            // 所以走这条独立回调进 NextMoe 详情页
+                            onOpenNextMoe = { w ->
+                                navController.navigate("nm/" + Uri.encode(w.id))
+                            },
                             uiSettings = uiSettings,
                             // 复用同一个 HomeViewModel 实例：
                             // 数据已经在首页加载好了，进频道页不该再请求一次。
@@ -369,10 +374,39 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                     com.galstruo.app.ui.kit.FloatingNavBar(
                         items = navItems,
                         currentRoute = currentRoute.orEmpty(),
-                        onNavigate = { route ->
+                        onNavigate = onNav@ { route ->
+                            // ====================================================
+                            // 底栏跳转：不能 popUpTo(startDestination)
+                            // ====================================================
+                            //
+                            // ## 之前的 bug
+                            // 「我的 → 游戏库 → 再点我的」点不动。
+                            //
+                            // 根因：`popUpTo(startDestination) { saveState = true }`
+                            // 把 home 之上的所有条目弹掉。
+                            // 点「游戏库」时：栈 = [home, library]
+                            // 再点「我的」时：popUpTo(home) 弹掉 library，
+                            //   同时 restoreState=true 试图恢复 profile 的旧状态 ——
+                            //   而 profile 从没被 saveState 保存过（它不是被 pop 的，
+                            //   是被 navigate 覆盖的），恢复失败后 NavController
+                            //   认为当前就在目标上，launchSingleTop 把跳转吞掉。
+                            // 结果：点击事件发出去了，界面没动。
+                            //
+                            // ## 正确做法
+                            // 底栏是**平级导航**，不是层级导航。
+                            // 已经在目标就直接返回；否则 pop 到 home 但保留 home 本身，
+                            // 再进入目标。显式写 inclusive = false 表明意图。
+                            if (currentRoute == route) {
+                                // 已经在目标页，不重复跳转
+                                return@onNav
+                            }
                             navController.navigate(route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
+                                popUpTo("home") {
+                                    // 保留各 tab 的滚动位置与页面状态 ——
+                                    // 切回来时不应该回到顶部
                                     saveState = true
+                                    // home 本身留在栈里当根，不一起弹掉
+                                    inclusive = false
                                 }
                                 launchSingleTop = true
                                 restoreState = true

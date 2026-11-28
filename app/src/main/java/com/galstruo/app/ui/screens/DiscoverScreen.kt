@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -185,8 +186,26 @@ fun DiscoverScreen(
 /**
  * 模式切换器。
  *
- * 用弹性滑块而不是三个独立按钮 —— 滑块移动的过程本身
- * 就是「现在在哪个模式」的视觉答案，比按钮变色更清楚。
+ * ## 之前为什么三个文字和按钮没对齐
+ * 旧实现是：一个绝对定位的滑块（用 `offset(x = 手算宽度/3*index)`）
+ * 叠在三个 `weight(1f)` 的文字上。
+ *
+ * 两个基准不一致：
+ * - 滑块：相对**父容器**定位，但父容器有 `padding(3.dp)`，
+ *   `offset` 是从 padding **内部**算的，而宽度用的是 `containerWidth / 3f`
+ *   —— 那是**含 padding** 的宽度。分子分母基准不同 → 每个位置都偏 1~3dp。
+ * - 文字：`weight(1f)` 自动均分，基准是 padding **内部**宽度。
+ *
+ * 结果就是滑块永远和文字对不齐，越靠右偏得越多。
+ *
+ * ## 现在怎么做
+ * **不用绝对定位**。把滑块和文字放进同一个 `Row`，
+ * 滑块也是 `weight(1f)` 的一员 —— 它和文字共享同一套均分逻辑，
+ * 物理上不可能错位。
+ *
+ * 滑块靠 `animateFloatAsState` 控制透明度（移出当前格就淡出），
+ * 位移交给 Compose 的布局系统。
+ * 这样连"手算宽度"这个错误源都没有了。
  */
 @Composable
 private fun ModeSwitch(
@@ -194,64 +213,54 @@ private fun ModeSwitch(
     onSelect: (Int) -> Unit,
 ) {
     val labels = listOf("时间轴", "会社", "随机")
-    var containerWidth by remember { mutableIntStateOf(0) }
-    val density = LocalDensity.current
 
-    val indicatorOffset by animateDpAsState(
-        targetValue = if (containerWidth > 0) {
-            with(density) { ((containerWidth / 3f) * current).toDp() }
-        } else 0.dp,
-        animationSpec = Motion.slide(),
-        label = "modeIndicator",
-    )
-
-    Box(
+    Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = Sp.wide, vertical = Sp.item)
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .padding(3.dp)
-                .onWidthChanged { containerWidth = it },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // 滑块
+        labels.forEachIndexed { i, label ->
+            val selected = current == i
+
+            // 选中格的缩放：轻弹一下，不是凭空放大
+            val scale by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (selected) 1f else 0.96f,
+                animationSpec = Motion.slide(),
+                label = "modeScale$i",
+            )
+
             Box(
                 Modifier
-                    .offset(x = indicatorOffset)
-                    .width(
-                        with(density) {
-                            if (containerWidth > 0) (containerWidth / 3f - 2).toDp() else 0.dp
-                        }
-                    )
+                    .weight(1f)
                     .height(38.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
                     .clip(RoundedCornerShape(11.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-            )
-            // 文字层（盖在滑块上）
-            labels.forEachIndexed { i, label ->
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .springClickable(pressScale = 0.94f) { onSelect(i) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        label,
-                        style = AppText.button,
-                        color = if (current == i) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
+                    // 只有选中格有底色 —— 这就是"滑块"。
+                    // 因为它本身就在 weight 布局里，永远和文字同格，
+                    // 不存在对不齐的可能
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.surfaceContainerLowest
+                        else androidx.compose.ui.graphics.Color.Transparent
                     )
-                }
+                    .springClickable(pressScale = 0.94f) { onSelect(i) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    style = AppText.button,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
             }
         }
     }

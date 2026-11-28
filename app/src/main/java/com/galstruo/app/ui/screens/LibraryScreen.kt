@@ -63,6 +63,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.ui.text.style.TextOverflow
 
 /** 库页的排序方式 */
 private enum class LibrarySort(val label: String) {
@@ -92,6 +96,7 @@ private enum class LibrarySort(val label: String) {
  * 那样内层没有虚拟化,库大了会一次性组合全部格子;
  * 而且单元格高度随屏宽与字体缩放变化,任何硬编码的行高总和都会算错。
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     onOpenGame: (Long, String?) -> Unit,
@@ -106,6 +111,9 @@ fun LibraryScreen(
     var grid by rememberSaveable {
         mutableStateOf(uiSettings.listStyle == ListStyle.GRID)
     }
+    // 长按/点击后要操作哪个条目 —— null 表示没弹菜单
+    var actionTarget by remember { mutableStateOf<LibraryEntry?>(null) }
+
     var sortMenuOpen by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
@@ -192,7 +200,7 @@ fun LibraryScreen(
                 gridItems(shown, key = { it.gid }) { e ->
                     GameGridCell(
                         item = e.toGameItem(),
-                        onClick = { onOpenGame(e.gid, e.orgName) },
+                        onClick = { actionTarget = e },
                         entry = e,
                     )
                 }
@@ -217,7 +225,7 @@ fun LibraryScreen(
                 items(shown, key = { it.gid }) { e ->
                     GameListRow(
                         item = e.toGameItem(),
-                        onClick = { onOpenGame(e.gid, e.orgName) },
+                        onClick = { actionTarget = e },
                         entry = e,
                     )
                     RowDivider()
@@ -267,6 +275,104 @@ fun LibraryScreen(
                 }
             }
         }
+
+        // ============================================================
+        // 条目操作表
+        // ============================================================
+        //
+        // ## 为什么需要这个
+        // 之前点游戏库任何一项只能"进详情页"，**没有任何办法把游戏从库里去掉**。
+        // 用户在详情页改了状态之后，库里就永远留着，删不掉。
+        //
+        // ## 为什么点一下弹菜单而不是长按
+        // 长按是隐藏手势，用户不会主动去发现（尤其这是个人应用，
+        // 不会有人去读文档）。点一下弹菜单更直白。
+        // 代价是多一次点击才能进详情，但菜单里第一条就是"打开详情"，
+        // 所以实际路径没变长。
+        actionTarget?.let { target ->
+            androidx.compose.material3.ModalBottomSheet(
+                onDismissRequest = { actionTarget = null },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                Column(Modifier.padding(bottom = Sp.chunk)) {
+                    // 标题
+                    Column(Modifier.padding(horizontal = Sp.wide, vertical = Sp.item)) {
+                        Text(
+                            target.name,
+                            style = AppText.section,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            PlayStatus.label(target.status),
+                            style = AppText.metaTiny,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                    )
+
+                    // 打开详情
+                    SheetAction("打开详情", tint = null) {
+                        actionTarget = null
+                        onOpenGame(target.gid, target.orgName)
+                    }
+
+                    // 改状态：所有可选状态列出来，当前状态标出来
+                    Text(
+                        "改状态",
+                        style = AppText.metaTiny,
+                        color = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.padding(start = Sp.wide, top = Sp.item, bottom = Sp.tight),
+                    )
+                    PlayStatus.filterable.forEach { st ->
+                        if (st != target.status) {
+                            SheetAction(PlayStatus.label(st), tint = null) {
+                                LibraryStore.setStatus(target.gid, st, target)
+                                actionTarget = null
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(Sp.base))
+
+                    // 移除 —— 这是用户最需要的那个动作
+                    SheetAction("从游戏库移除", tint = MaterialTheme.colorScheme.error) {
+                        LibraryStore.remove(target.gid)
+                        actionTarget = null
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 操作表里的一行。
+ *
+ * 不用 ListItem：它自带 72dp 高 + 图标槽，在底部弹层里太占地方。
+ * 这里只要一行文字 + 48dp 触控高度。
+ */
+@Composable
+private fun SheetAction(
+    label: String,
+    tint: androidx.compose.ui.graphics.Color?,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .springClickable(pressScale = 0.98f, onClick = onClick)
+            .padding(horizontal = Sp.wide, vertical = 14.dp)
+    ) {
+        Text(
+            label,
+            style = AppText.body,
+            color = tint ?: MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 

@@ -52,6 +52,10 @@ import com.galstruo.app.ui.kit.HomeHeader
 import com.galstruo.app.ui.kit.navBarTotalHeight
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Sp
+import coil.compose.AsyncImage
+import com.galstruo.app.ui.kit.springClickable
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.size
 
 /**
  * 首页。
@@ -230,7 +234,14 @@ fun HomeScreen(
                                 title = "今日推荐",
                                 badge = "算法",
                                 action = "换一批",
-                                onAction = { homeViewModel.rollDaily(uiSettings.showNsfw) },
+                                // 必须用 rerollDaily 而不是 rollDaily。
+                                //
+                                // rollDaily 首行是
+                                // `if (daily.isNotEmpty() && lastShowNsfw == showNsfw) return`
+                                // —— 数据已经有了就直接返回，什么都不做。那是给「首次加载」
+                                // 用的幂等守卫，绑到按钮上就变成"点了没反应"。
+                                // rerollDaily 没有守卫，强制重新随机。
+                                onAction = { homeViewModel.rerollDaily(uiSettings.showNsfw) },
                             )
                         }
                         item(key = "daily_list") {
@@ -258,163 +269,48 @@ fun HomeScreen(
                         }
                     }
 
-                    // ============ NextMoe 频道（真实标签 + banner）============
-                    // 这一组才是"细分品类"真正可用的部分。
-                    // 每个频道的作品都来自 NextMoe，带 banner 横版图，大卡片不再被裁。
-                    run {
-                        // 1) 最近发售 —— 不依赖标签，一定有空
-                        if (homeViewModel.nmRecent.isNotEmpty()) {
-                            item(key = "nm_recent_header") {
-                                HomeSectionTitle(
-                                    title = "最近发售",
-                                    badge = null,
-                                    action = "全部",
-                                    onAction = { onOpenChannel("nm_recent", "最近发售") },
-                                )
-                            }
-                            item(key = "nm_recent_list") {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = Sp.wide),
-                                    horizontalArrangement = Arrangement.spacedBy(Sp.item),
-                                ) {
-                                    homeViewModel.nmRecent.forEach { w ->
-                                        item(key = "nmr_${w.id}") {
-                                            GameHeroCard(
-                                                title = w.title,
-                                                coverUrl = w.coverUrl,
-                                                // 关键：传 banner。它是 1920×1080 横构图，
-                                                // 正好填满 284×154 的横向区域，不会被裁成一条
-                                                bannerUrl = w.bannerUrl,
-                                                intro = buildNmIntro(w),
-                                                duration = "",
-                                                tagLabel = if (w.isAdult) "限制级" else "全年龄",
-                                                onClick = { onOpenNextMoe(w) },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                    // ============ 会社区（NextMoe 唯一的用途）============
+                    //
+                    // ## 为什么只在这里用 NextMoe
+                    // 它的匿名限流是 30 次/分（硬限制，只有申请 nmk_ 密钥能提到 60 次/分）。
+                    // 而加载一整套频道需要「3 页列表 + N 次详情」，很容易打满。
+                    //
+                    // 会社数据是它唯一**月幕给不了**的东西：
+                    // 月幕列表接口只有 orgName 字符串，没有 orgId、没有作品数、没有 logo。
+                    // 所以 NextMoe 只负责会社墙这一个频道，其余全部走月幕 —— 
+                    // 这样既拿到会社数据，又不会因为限流让首页变空。
+                    //
+                    // 首页只显示一个入口，点进去是完整的会社墙页面。
+                    if (homeViewModel.nmRecent.isNotEmpty()) {
+                        item(key = "houses_entry_header") {
+                            HomeSectionTitle(
+                                title = "按会社浏览",
+                                badge = "算法",
+                                action = "全部",
+                                onAction = { onOpenChannel("houses", "按会社浏览") },
+                            )
                         }
+                        item(key = "houses_entry_list") {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = Sp.wide),
+                                horizontalArrangement = Arrangement.spacedBy(Sp.item),
+                            ) {
+                                // 用已有作品按会社分组，只显示前 6 个会社
+                                val houses = homeViewModel.nmRecent
+                                    .filter { !it.companyName.isNullOrBlank() }
+                                    .groupBy { it.companyName!! }
+                                    .entries
+                                    .sortedByDescending { it.value.size }
+                                    .take(6)
 
-                        // 2) 本月发售 —— 严格当月
-                        if (homeViewModel.nmThisMonth.isNotEmpty()) {
-                            item(key = "nm_month_header") {
-                                HomeSectionTitle(
-                                    title = "本月发售",
-                                    badge = "${homeViewModel.nmThisMonth.size} 部",
-                                    action = "全部",
-                                    onAction = { onOpenChannel("nm_month", "本月发售") },
-                                )
-                            }
-                            item(key = "nm_month_list") {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = Sp.wide),
-                                    horizontalArrangement = Arrangement.spacedBy(26.dp),
-                                ) {
-                                    homeViewModel.nmThisMonth.chunked(3).forEachIndexed { i, group ->
-                                        item(key = "nmm_slide_$i") {
-                                            GameNmSlide(
-                                                works = group,
-                                                onClick = onOpenNextMoe,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // 3) 题材频道（纯爱/催泪/悬疑/学园/奇幻/科幻/暗黑/百合）
-                        // 这些能出现，正是因为 NextMoe 给了正典标签
-                        homeViewModel.nmChannels.forEach { ch ->
-                            item(key = "nm_${ch.key}_header") {
-                                HomeSectionTitle(
-                                    title = ch.title,
-                                    badge = ch.badge,
-                                    action = "全部",
-                                    onAction = { onOpenChannel("nm_${ch.key}", ch.title) },
-                                )
-                            }
-                            item(key = "nm_${ch.key}_list") {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = Sp.wide),
-                                    horizontalArrangement = Arrangement.spacedBy(26.dp),
-                                ) {
-                                    ch.works.chunked(3).forEachIndexed { i, group ->
-                                        item(key = "nm_${ch.key}_slide_$i") {
-                                            GameNmSlide(
-                                                works = group,
-                                                onClick = onOpenNextMoe,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // 4) 十年以上
-                        if (homeViewModel.nmClassics.isNotEmpty()) {
-                            item(key = "nm_classic_header") {
-                                HomeSectionTitle(
-                                    title = "十年以上的老作品",
-                                    action = "全部",
-                                    onAction = { onOpenChannel("nm_classic", "十年以上的老作品") },
-                                )
-                            }
-                            item(key = "nm_classic_list") {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = Sp.wide),
-                                    horizontalArrangement = Arrangement.spacedBy(26.dp),
-                                ) {
-                                    homeViewModel.nmClassics.chunked(3).forEachIndexed { i, group ->
-                                        item(key = "nmc_slide_$i") {
-                                            GameNmSlide(works = group, onClick = onOpenNextMoe)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // 5) 全年龄
-                        if (homeViewModel.nmAllAges.isNotEmpty()) {
-                            item(key = "nm_aa_header") {
-                                HomeSectionTitle(
-                                    title = "全年龄 · 安心玩",
-                                    action = "全部",
-                                    onAction = { onOpenChannel("nm_aa", "全年龄 · 安心玩") },
-                                )
-                            }
-                            item(key = "nm_aa_list") {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = Sp.wide),
-                                    horizontalArrangement = Arrangement.spacedBy(26.dp),
-                                ) {
-                                    homeViewModel.nmAllAges.chunked(3).forEachIndexed { i, group ->
-                                        item(key = "nma_slide_$i") {
-                                            GameNmSlide(works = group, onClick = onOpenNextMoe)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // 6) 有中文名
-                        if (homeViewModel.nmLocalized.isNotEmpty()) {
-                            item(key = "nm_cn_header") {
-                                HomeSectionTitle(
-                                    title = "有中文名",
-                                    action = "全部",
-                                    onAction = { onOpenChannel("nm_cn", "有中文名") },
-                                )
-                            }
-                            item(key = "nm_cn_list") {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = Sp.wide),
-                                    horizontalArrangement = Arrangement.spacedBy(26.dp),
-                                ) {
-                                    homeViewModel.nmLocalized.chunked(3).forEachIndexed { i, group ->
-                                        item(key = "nmz_slide_$i") {
-                                            GameNmSlide(works = group, onClick = onOpenNextMoe)
-                                        }
+                                houses.forEachIndexed { i, entry ->
+                                    item(key = "house_${entry.key}") {
+                                        HomeHouseChip(
+                                            name = entry.key,
+                                            works = entry.value,
+                                            rank = i,
+                                            onClick = { onOpenChannel("houses", "按会社浏览") },
+                                        )
                                     }
                                 }
                             }
@@ -679,4 +575,98 @@ private fun buildNmIntro(w: com.galstruo.app.data.nextmoe.NextMoeWork): String {
         parts.add(w.localizedName!!)
     }
     return parts.joinToString(" · ")
+}
+
+/**
+ * 首页的会社区块。
+ *
+ * 为什么在首页只给一个横向入口，而不是把整个会社墙搬上来：
+ * 会社墙是 2 列网格，横向滚动里塞网格会很怪。
+ * 首页的职责是"让你知道有这么个东西"，点进去才是浏览。
+ */
+@Composable
+private fun HomeHouseChip(
+    name: String,
+    works: List<com.galstruo.app.data.nextmoe.NextMoeWork>,
+    rank: Int,
+    onClick: () -> Unit,
+) {
+    Column(
+        Modifier
+            .width(140.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .springClickable(pressScale = 0.95f, onClick = onClick)
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+        ) {
+            Row(Modifier.fillMaxSize()) {
+                AsyncImage(
+                    model = works.firstOrNull()?.thumbUrl,
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier
+                        .weight(0.6f)
+                        .fillMaxSize(),
+                )
+                Column(Modifier.weight(0.4f)) {
+                    AsyncImage(
+                        model = works.getOrNull(1)?.thumbUrl,
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    )
+                    AsyncImage(
+                        model = works.getOrNull(2)?.thumbUrl,
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    )
+                }
+            }
+            if (rank < 3) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+                        .background(
+                            when (rank) {
+                                0 -> androidx.compose.ui.graphics.Color(0xFFB8860B)
+                                1 -> androidx.compose.ui.graphics.Color(0xFF8A6D3B)
+                                else -> androidx.compose.ui.graphics.Color(0xFF4A5B96)
+                            }
+                        )
+                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        "TOP ${rank + 1}",
+                        style = AppText.metaTiny,
+                        color = androidx.compose.ui.graphics.Color.White,
+                    )
+                }
+            }
+        }
+        Column(Modifier.padding(horizontal = Sp.snug, vertical = 6.dp)) {
+            Text(
+                name,
+                style = AppText.meta,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "${works.size} 部",
+                style = AppText.metaTiny,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }

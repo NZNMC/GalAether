@@ -133,6 +133,8 @@ object NetdiskResolver {
      */
     fun canResolve(url: String): Boolean {
         if (url.isBlank()) return false
+        // 蓝奏云本地就能解析，优先算作可解析
+        if (LanzouResolver.isLanzou(url)) return true
         val pan = Pan.of(url)
         return pan != Pan.OTHER
     }
@@ -154,6 +156,32 @@ object NetdiskResolver {
                 return@withContext Result.failure(IllegalArgumentException("链接为空"))
             }
 
+            // ============================================================
+            // 第一层：纯本地解析（不需要任何服务器）
+            // ============================================================
+            //
+            // 蓝奏云的分享页是普通 HTML，直链明文写在响应里，
+            // 解析流程完全确定 —— 所以整个逻辑可以塞进 APK。
+            //
+            // 这是优先路径：普通人不需要配置任何东西，
+            // 蓝奏云链接（galgame 资源里最常见）就能直接下载。
+            if (LanzouResolver.isLanzou(shareUrl)) {
+                val local = LanzouResolver.resolve(shareUrl, password)
+                if (local.isSuccess) return@withContext local
+
+                // 本地失败时才落到服务端。
+                // 但如果是"需要提取码"这种明确错误，直接返回 ——
+                // 换服务端也一样要密码，没必要多打一次请求。
+                val err = local.exceptionOrNull()
+                if (err is LanzouResolver.LanzouPasswordRequired) {
+                    return@withContext local
+                }
+                // 其他失败（结构变化）继续尝试服务端
+            }
+
+            // ============================================================
+            // 第二层：服务端解析（覆盖本地做不到的网盘）
+            // ============================================================
             var lastError: Throwable? = null
 
             for (host in hosts()) {
@@ -166,8 +194,15 @@ object NetdiskResolver {
                 }
             }
 
+            // 两层都失败：把本地错误优先抛出去，因为它更具体
+            val localErr = runCatching {
+                LanzouResolver.resolve(shareUrl, password).exceptionOrNull()
+            }.getOrNull()
+
             Result.failure(
-                lastError ?: IOException("所有解析服务都不可用，可在设置里填写自建解析服务地址")
+                localErr
+                    ?: lastError
+                    ?: IOException("解析失败。可在设置里填写自建解析服务地址")
             )
         }
 
