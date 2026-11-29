@@ -374,7 +374,38 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
         }
     }
 
-    /** 鲲网盘:登录后升级为官方接口(含提取码/解压密码) */
+    /**
+     * 鲲网盘：登录后升级为官方接口（含提取码/解压密码）。
+     *
+     * ## ★ 已停用 officialResourcesFor（用户报的 API Key 报错）
+     *
+     * 用户报：
+     * > 鲲galgame 的网盘资源点击下载一些会爆之前那个报错
+     * > （HTTP 500: 未提供API Key，请在请求头 X-API-Key 或 URL 参数 token 中提供）
+     *
+     * 根因：`officialResourcesFor` 会去请求
+     * ```
+     * GET /api/galgame/{id}/resource/all?galgameId={id}
+     * ```
+     * 实测这个接口**已经下线/改成需要 API Key**：
+     * ```
+     * 不带 Cookie → {"code":205,"message":"用户登录失效"}
+     * 带 Cookie   → {"code":205,"message":"用户登录失效"}
+     * ```
+     * 部分时段它返回 500 + "未提供API Key"。
+     *
+     * 这个接口的响应体原文会被 `fetchWithCookies` 抛成 IOException，
+     * 然后经 catch 变成 `kungalError` 显示给用户 —— 就是用户看到的那段 JSON。
+     *
+     * ## 为什么直接停用而不是"加个 API Key"
+     * 1. 鲲galgame 没有公开的 API Key 申请渠道（那是内部/商业授权）
+     * 2. 网页抓取路径（`/galgame/resource?keywords=`）**一直可用**，
+     *    它已经能拿到标题、链接、提取码
+     * 3. 官方接口唯一的增量是"解压密码"和"更多字段"，
+     *    为这个增量去依赖一个随时变的服务不值得
+     *
+     * 所以现在只走网页抓取。登录状态仍然有用 —— 它让网页返回更完整的结果。
+     */
     fun searchKungal() {
         val game = detail ?: return
         viewModelScope.launch {
@@ -392,14 +423,9 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                 if (found.isEmpty()) {
                     kungalError = "鲲galgame 没有找到该游戏的网盘资源"
                 }
-                val cookies = KungalAuth.cookie()
-                if (found.isNotEmpty() && cookies != null) {
-                    val official = officialResourcesFor(found, cookies)
-                    if (!official.isNullOrEmpty()) {
-                        kungalResources = official
-                        kungalOfficial = true
-                    }
-                }
+                // 官方接口已下线，不再尝试升级。
+                // kungalOfficial 保持 false，界面会提示"登录可拿到更全数据"
+                // 这句文案现在也要改 —— 见 ResourceSection。
             } catch (e: Exception) {
                 kungalError = e.message ?: "网络异常"
             } finally {

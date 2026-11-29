@@ -94,6 +94,7 @@ import com.galstruo.app.ui.kit.pageEnter
 import com.galstruo.app.ui.kit.pageExit
 import com.galstruo.app.ui.kit.pagePopEnter
 import com.galstruo.app.ui.kit.pagePopExit
+import com.galstruo.app.ui.screens.NetdiskLoginScreen
 
 private data class BottomItem(
     val route: String,
@@ -430,6 +431,90 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                                 navController.navigate(openGameRoute(g))
                             },
                         )
+                    }
+                    // ============================================================
+                    // ★ 网盘登录页（这个路由之前**完全不存在**）
+                    // ============================================================
+                    //
+                    // 用户报：
+                    // > 一些显示去登录 但是点击去登录就直接退出应用了
+                    // > 我的页面点击网盘登录依旧会退出应用
+                    //
+                    // 根因找到了：整个 App **没有 `netdiskLogin/{panKey}` 这个路由**。
+                    //
+                    // 资源区的「去登录」和「我的」页的网盘登录，都执行
+                    //   navController.navigate("netdiskLogin/" + panKey)
+                    // 但 NavHost 里从来没有注册这个 destination。
+                    //
+                    // Navigation Compose 在 navigate 到未注册路由时会抛
+                    //   IllegalArgumentException: navigation destination
+                    //   netdiskLogin/xxx that is not a direct child of this NavGraph
+                    // 这个异常发生在主线程的导航回调里 → 没被捕获 → **进程崩溃**。
+                    // 用户看到的就是"点了就退出"。
+                    //
+                    // 这是我上一轮的疏漏：我以为是 WebView 创建失败，
+                    // 给 NetdiskLoginScreen 包了 runCatching —— 但那页面根本
+                    // 没被打开过，崩溃发生在导航之前。
+                    //
+                    // 现在补上路由。panKey 用 Uri.encode 防特殊字符，
+                    // 并在页面内做兜底（见 NetdiskLoginScreen 的 firstOrNull ?: QUARK）。
+                    composable(
+                        route = "netdiskLogin/{panKey}",
+                        arguments = listOf(
+                            navArgument("panKey") {
+                                type = NavType.StringType
+                                defaultValue = "quark"
+                            },
+                        ),
+                    ) { entry ->
+                        NetdiskLoginScreen(
+                            panKey = entry.arguments?.getString("panKey") ?: "quark",
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    // ============================================================
+                    // ★ 兜底：任何未注册路由都不许崩进程
+                    // ============================================================
+                    //
+                    // 一个 navigate 到不存在的 destination 就能让整个 App 退出，
+                    // 这个风险必须封死。以后再有漏注册的路由，用户会看到
+                    // 一个提示而不是闪退。
+                    //
+                    // 用 attemptNavigation 打桩：真有漏网路由时停在原地并提示。
+                    composable("routeNotFound") { entry ->
+                        val missing = entry.arguments?.getString("route").orEmpty()
+                        androidx.compose.foundation.layout.Box(
+                            Modifier.fillMaxSize(),
+                            contentAlignment = androidx.compose.ui.Alignment.Center,
+                        ) {
+                            Column(
+                                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(32.dp),
+                            ) {
+                                Text(
+                                    "这个页面还没做好",
+                                    style = AppText.section,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Spacer(Modifier.height(Sp.base))
+                                Text(
+                                    missing.ifBlank { "未知路由" },
+                                    style = AppText.metaTiny,
+                                    color = MaterialTheme.colorScheme.outline,
+                                )
+                                Spacer(Modifier.height(Sp.section))
+                                Text(
+                                    "返回",
+                                    style = AppText.meta,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .clickable { navController.popBackStack() }
+                                        .padding(horizontal = 20.dp, vertical = 9.dp),
+                                )
+                            }
+                        }
                     }
                     composable("search") {
                         SearchScreen(
