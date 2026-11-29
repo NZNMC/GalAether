@@ -357,6 +357,10 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                         NextMoeDetailScreen(
                             workId = entry.arguments?.getString("id").orEmpty(),
                             onBack = { navController.popBackStack() },
+                            // 会社/元数据来自 NextMoe，资源走月幕 —— 这里把桥接打通
+                            onOpenYmgalGame = { g ->
+                                navController.navigate(openGameRoute(g))
+                            },
                         )
                     }
                     composable("search") {

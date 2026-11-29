@@ -68,13 +68,49 @@ fun Modifier.overscrollBounce(): Modifier {
 
     val connection = remember {
         object : NestedScrollConnection {
+            /**
+             * 反向滚动时优先把位移吃掉。
+             *
+             * ## 修了什么（用户报的 bug）
+             * > 你做的触底反弹只有弹，我拉到最上方他不反回去
+             *
+             * 上一版只在 `onPreFling` 里 `pull = 0f`。这条路径有两个洞：
+             *
+             * 1. **慢速松手不会触发 fling。** Compose 只有在抬手速度超过
+             *    一定阈值时才调 `onPreFling`。手指慢慢拖出边界再轻轻松开，
+             *    速度接近 0 → 不调 fling → `pull` 永远留在那里。
+             *    结果就是内容被顶出去一段，再也不回来。
+             * 2. **向上滚的时候没有清零。** 内容已经被拉下去了，用户反向往上
+             *    滑，`onPostScroll` 只会继续加（因为还在边界外），
+             *    位移越积越多。
+             *
+             * 现在这里补上：**只要用户在反向滚，就先吃掉位移归零**。
+             * 这是最可靠的时机 —— 不管有没有 fling，只要手指在动就会经过这里。
+             */
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (pull == 0f) return Offset.Zero
+
+                // 方向和当前位移相反 = 用户在往回拉
+                val reversing = (pull > 0f && available.y < 0f) ||
+                    (pull < 0f && available.y > 0f)
+
+                if (reversing) {
+                    val consumed = pull
+                    pull = 0f
+                    // 把"我吃掉的那部分"报回去，剩下的继续给容器滚。
+                    // 这样向上滑时先收弹性，再正常滚动，不会卡一下。
+                    return Offset(0f, consumed)
+                }
+                return Offset.Zero
+            }
+
             override fun onPostScroll(
                 consumed: Offset,
                 available: Offset,
                 source: NestedScrollSource,
             ): Offset {
                 // available.y 非零 = 滚动容器已经处理不了这段位移了
-                if (available.y != 0f) {
+                if (available.y != 0f && source == NestedScrollSource.UserInput) {
                     pull = (pull + available.y * 0.35f)
                         .coerceIn(-320f, 320f)
                     // 全部吃掉，不让它继续往上冒
@@ -84,7 +120,7 @@ fun Modifier.overscrollBounce(): Modifier {
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                // 松手：把位移还给 spring 归零
+                // 有速度的松手：在这里归零（快滑场景）
                 pull = 0f
                 return Velocity.Zero
             }

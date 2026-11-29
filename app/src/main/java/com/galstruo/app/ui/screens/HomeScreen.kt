@@ -59,6 +59,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.layout.ContentScale
 import com.galstruo.app.ui.components.overscrollBounce
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 
 /**
  * 首页。
@@ -283,41 +285,51 @@ fun HomeScreen(
                     // 会社数据是它唯一**月幕给不了**的东西：
                     // 月幕列表接口只有 orgName 字符串，没有 orgId、没有作品数、没有 logo。
                     // 所以 NextMoe 只负责会社墙这一个频道，其余全部走月幕 —— 
-                    // 这样既拿到会社数据，又不会因为限流让首页变空。
+                    // ============================================================
+                    // 会社入口 —— 只有一行文字按钮，**不显示会社 logo**
+                    // ============================================================
                     //
-                    // 首页只显示一个入口，点进去是完整的会社墙页面。
+                    // 用户要求：
+                    // > 会社 logo 不在首页显示
+                    //
+                    // 之前这里有 6 个圆形 logo 卡片（HomeHouseChip）。
+                    // 问题不只是"丑"：会社 logo 大多是正方形/长横幅，
+                    // 塞进 56dp 圆形里四角文字全被切掉，而且首页的
+                    // 视觉重心被这些"小圆片"抢走了 —— 用户来首页是看游戏的。
+                    //
+                    // 现在只留一个纯文字入口，会社墙（带方形 logo）在发现页。
                     if (homeViewModel.nmRecent.isNotEmpty()) {
-                        item(key = "houses_entry_header") {
-                            HomeSectionTitle(
-                                title = "按会社浏览",
-                                badge = "算法",
-                                action = "全部",
-                                onAction = { onOpenChannel("houses", "按会社浏览") },
-                            )
-                        }
-                        item(key = "houses_entry_list") {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = Sp.wide),
-                                horizontalArrangement = Arrangement.spacedBy(Sp.item),
-                            ) {
-                                // 用已有作品按会社分组，只显示前 6 个会社
-                                val houses = homeViewModel.nmRecent
-                                    .filter { !it.companyName.isNullOrBlank() }
-                                    .groupBy { it.companyName!! }
-                                    .entries
-                                    .sortedByDescending { it.value.size }
-                                    .take(6)
-
-                                houses.forEachIndexed { i, entry ->
-                                    item(key = "house_${entry.key}") {
-                                        HomeHouseChip(
-                                            name = entry.key,
-                                            works = entry.value,
-                                            rank = i,
-                                            onClick = { onOpenChannel("houses", "按会社浏览") },
-                                        )
+                        item(key = "houses_entry") {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .springClickable(pressScale = 0.985f) {
+                                        onOpenChannel("houses", "按会社浏览")
                                     }
+                                    .padding(horizontal = Sp.wide, vertical = Sp.item),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "按会社浏览",
+                                        style = AppText.rowTitle,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        // 会社数量来自已加载作品的分组数，
+                                        // 给个量级让用户知道值不值得点进去
+                                        "${homeViewModel.nmRecent.mapNotNull { it.companyName }.distinct().size} 个会社 · 按作品数排",
+                                        style = AppText.metaTiny,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.outlineVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
                         }
                     }

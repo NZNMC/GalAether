@@ -65,6 +65,13 @@ import com.galstruo.app.ui.theme.Sp
 fun NextMoeDetailScreen(
     workId: String,
     onBack: () -> Unit,
+    /**
+     * 打开月幕详情页。
+     *
+     * NextMoe 只负责会社和作品元数据；游戏资源、评分、系列这些
+     * 都跟着月幕 gid 走，所以这里需要一条能跳到月幕详情页的通道。
+     */
+    onOpenYmgalGame: (com.galstruo.app.data.ymgal.GameItem) -> Unit = {},
 ) {
     var detail by remember(workId) { mutableStateOf<WorkDetail?>(null) }
     var loading by remember(workId) { mutableStateOf(true) }
@@ -279,6 +286,33 @@ fun NextMoeDetailScreen(
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
+                        }
+                    }
+
+                    // ============================================================
+                    // 游戏资源 —— 走月幕，不走 NextMoe
+                    // ============================================================
+                    //
+                    // 用户明确要求的分工：
+                    // > 只要 gal 会社用 NextMoe，游戏资源这些应该用月幕呀
+                    //
+                    // 所以这里不是"用 NextMoe 的数据找资源"（那条路不通：
+                    // 资源在鲲galgame 上，跟着月幕 gid 走），
+                    // 而是**用作品名去月幕反查**，找到就跳过去。
+                    //
+                    // 为什么必须这一块：用户报过
+                    // > 发现页面的随机和时间轴 gal 点进去后只有介绍 没有下载那些
+                    // 根因就是这个页面从头到尾没有资源入口。
+                    item(key = "resources") {
+                        Column(Modifier.padding(top = Sp.section)) {
+                            com.galstruo.app.ui.detail.YmgalResourceBridge(
+                                // 中文名优先：月幕收录的是中文语境下的名字，
+                                // 用英文原名搜命中率明显低
+                                searchName = d.work.localizedName?.takeIf { it.isNotBlank() }
+                                    ?: d.work.displayName,
+                                fallbackName = d.work.displayName,
+                                onOpenYmgalGame = onOpenYmgalGame,
+                            )
                         }
                     }
 
