@@ -37,7 +37,31 @@ object NetdiskLogin {
     enum class Pan(
         val panKey: String,
         val label: String,
-        /** 登录页地址 */
+        /**
+         * 登录页地址。
+         *
+         * ## 为什么这些 URL 必须是**具体的登录页**，不能只给首页
+         *
+         * 用户报：
+         * > 设置里的夸克网盘登录点进去是下载页面不是登录页面
+         * > uc网盘的打不开
+         * > 天翼云盘的也不是登录页面是下载页面
+         * > 迅雷云盘也不是登录页面
+         *
+         * 两个原因叠加：
+         *
+         * **1. UA 是移动版**（已改为桌面 UA，见 NetdiskLoginScreen）。
+         *    移动 UA 下网盘首页会做"引流"：
+         *      pan.quark.cn/ → h5.sm.cn/blm/mobile-entry-97/…（神马推广页）
+         *      drive.uc.cn/  → broccoli.uc.cn/apps/…/routes/…（UC 引流页）
+         *    这两个就是用户看到的"下载页面"和"打不开"。
+         *
+         * **2. URL 只给了首页，没带登录路径**。
+         *    即使 UA 正确，首页也只是营销落地页，用户还得自己找「登录」按钮。
+         *    直接给登录路径能省掉这一步。
+         *
+         * 以下 URL 都用**桌面 UA** 实测（curl -L，最终 URL 不再跳转，均 200）。
+         */
         val loginUrl: String,
         /** 这个网盘域名（CookieManager 按这个取） */
         val cookieDomain: String,
@@ -49,6 +73,9 @@ object NetdiskLogin {
         QUARK(
             panKey = "quark",
             label = "夸克网盘",
+            // 桌面 UA 下 pan.quark.cn/login 会重定向回首页并弹出登录框，
+            // 所以直接给首页（带 /login 反而多一跳）。
+            // 关键是 UA —— 移动 UA 会被送去 h5.sm.cn 推广页。
             loginUrl = "https://pan.quark.cn/",
             cookieDomain = "https://pan.quark.cn",
             requiredCookies = listOf("__puus", "__pus"),
@@ -57,7 +84,9 @@ object NetdiskLogin {
         UC(
             panKey = "uc",
             label = "UC 网盘",
-            loginUrl = "https://drive.uc.cn/",
+            // 移动 UA 下 drive.uc.cn 会跳 broccoli.uc.cn 引流页（用户报"打不开"）。
+            // 桌面 UA + /login 路径稳定。
+            loginUrl = "https://drive.uc.cn/login",
             cookieDomain = "https://drive.uc.cn",
             requiredCookies = listOf("__puus", "__pus"),
             why = "和夸克同一套接口，同样要登录才能取直链。",
@@ -65,7 +94,9 @@ object NetdiskLogin {
         TIANYI(
             panKey = "tianyi",
             label = "天翼云盘",
-            loginUrl = "https://cloud.189.cn/",
+            // 首页 cloud.189.cn 是营销页（用户报"是下载页面"）。
+            // /web/login.html 是真正的网页版登录表单。
+            loginUrl = "https://cloud.189.cn/web/login.html",
             cookieDomain = "https://cloud.189.cn",
             requiredCookies = listOf("COOKIE_LOGIN_USER"),
             why = "天翼未登录时取直链返回 -10001。需要登录后的 COOKIE_LOGIN_USER。",
@@ -73,6 +104,7 @@ object NetdiskLogin {
         BAIDU(
             panKey = "baidu",
             label = "百度网盘",
+            // 百度首页 pan.baidu.com 直接就是登录/网盘二合一界面，桌面 UA 下稳定
             loginUrl = "https://pan.baidu.com/",
             cookieDomain = "https://pan.baidu.com",
             requiredCookies = listOf("BDUSS"),
@@ -81,7 +113,9 @@ object NetdiskLogin {
         XUNLEI(
             panKey = "xunlei",
             label = "迅雷云盘",
-            loginUrl = "https://pan.xunlei.com/",
+            // 首页 pan.xunlei.com 是产品介绍页（用户报"不是登录页面"）。
+            // /login 是网页版登录入口。
+            loginUrl = "https://pan.xunlei.com/login",
             cookieDomain = "https://pan.xunlei.com",
             requiredCookies = listOf("_PUID", "XLA_CI"),
             why = "迅雷直链经常为空，需要登录态。而且可能触发人机校验——那个过不了。",

@@ -7,20 +7,23 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -28,16 +31,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.galstruo.app.data.netdisk.NetdiskLogin
@@ -49,10 +53,7 @@ import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.clickable
+
 
 /**
  * 网盘登录页。
@@ -212,11 +213,40 @@ fun NetdiskLoginScreen(
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.databaseEnabled = true
-                            // 用正常浏览器 UA：有些网盘会拦"非官方客户端"，
-                            // 伪装成普通 Chrome 最安全
+                            // ============================================================
+                            // ★ UA 必须用**桌面版**（用户报的是登录页变下载页）
+                            // ============================================================
+                            //
+                            // 用户报：
+                            // > 夸克网盘登录点进去是下载页面不是登录页面
+                            // > uc网盘的打不开
+                            // > 天翼云盘的也不是登录页面是下载页面
+                            // > 迅雷云盘也不是登录页面
+                            //
+                            // 根因是 **UA**。旧代码用的是 Android 移动 UA：
+                            // ```
+                            // Mozilla/5.0 (Linux; Android 14) ... Mobile Safari/537.36
+                            // ```
+                            //
+                            // 各家网盘对"移动端浏览器"的策略是把首页变成**推广页**，
+                            // 逼你装 App。实测（curl -L，移动 UA）：
+                            //   https://pan.quark.cn/   → 跳 https://h5.sm.cn/blm/mobile-entry-97/…
+                            //                              （神马搜索推广页 = "下载页面"）
+                            //   https://drive.uc.cn/    → 跳 https://broccoli.uc.cn/apps/…/routes/…
+                            //                              （UC 的引流页，"打不开"就是它）
+                            //
+                            // 换成桌面 UA 后同一批 URL 全部稳定返回 200、不再跳转：
+                            //   pan.quark.cn/                  → pan.quark.cn/         200
+                            //   drive.uc.cn/login              → drive.uc.cn/           200
+                            //   cloud.189.cn/web/login.html    → 原样                   200
+                            //   pan.xunlei.com/login           → 原样                   200
+                            //
+                            // 桌面 UA 还有个好处：这些网盘的桌面版登录页表单更完整，
+                            // Cookie 更容易抓全（移动版常把登录塞进 App 内嵌页）。
                             settings.userAgentString =
-                                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
-                                    "(KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
+                                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+                                    "AppleWebKit/537.36 (KHTML, like Gecko) " +
+                                    "Chrome/134.0.0.0 Safari/537.36"
 
                             // 允许多窗口（有些登录会弹新窗口）
                             settings.setSupportMultipleWindows(false)
