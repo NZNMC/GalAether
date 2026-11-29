@@ -113,9 +113,24 @@ fun GalStoreTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val base = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-        dynamicColor && seedHue < 0
-    ) {
+    // ============================================================
+    // 跟随壁纸取色的判定
+    // ============================================================
+    //
+    // ## 之前的 bug
+    // 条件是 `dynamicColor && seedHue < 0` —— 两个必须同时成立。
+    // 但 `seedHue` 默认是 212（一个正常色相），只有在用户拖色轮
+    // 调到最特别的位置才可能变成负数。结果就是：**用户打开"跟随壁纸"
+    // 开关，什么都不会发生**。
+    //
+    // 这正是用户说的「莫奈取色基本没派上用场」的一半原因
+    // （另一半是取色只用在两处且被压暗，见 CoverGlow）。
+    //
+    // 现在：只要开关打开就用系统取色。`seedHue < 0` 保留为
+    // "用户显式清空了自定义色相"的额外信号（设置页里点预设色会把
+    // dynamicColor 关掉，所以两者不会打架）。
+    val followsWallpaper = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && dynamicColor
+    val base = if (followsWallpaper) {
         // 跟随壁纸动态取色(安卓 12+ 官方 Material You,系统已按 HCT 色调体系生成)
         if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else {

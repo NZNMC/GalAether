@@ -326,15 +326,45 @@ fun HomeScreen(
                     // NextMoe 挂了也不至于首页全空
                     channels.forEach { channel ->
                         item(key = "ch_${channel.key}_header") {
-                            HomeSectionTitle(
-                                title = channel.title,
-                                badge = channel.badge,
-                                action = "全部",
-                                // 每个频道的「全部」跳到自己对应的列表页，
-                                // 而不是全部跳搜索 —— 搜索是"我要找某个东西"，
-                                // 而这里是"我想看这个频道的更多"，语义完全不同。
-                                onAction = { onOpenChannel(channel.key, channel.title) },
+                            // ============================================================
+                            // 区块光晕 —— 让首页"有颜色"
+                            // ============================================================
+                            //
+                            // 用户说「首页的颜色不够多，莫奈取色基本没派上用场」。
+                            //
+                            // 之前取色只用于大卡片的底部渐变和标题条，
+                            // 而这两处必须压暗才能压住白字 —— 结果取出来的颜色
+                            // 全被拉到接近黑色，在浅色页面上根本看不出色彩。
+                            //
+                            // 这里换个用法：拿这个频道**第一张封面**的主色，
+                            // 亮度拉到 0.55（不承载文字所以不必压暗），
+                            // 铺成一片从顶部向外淡出的径向光晕。
+                            //
+                            // 于是每个频道下方带一点不同的色温，滚过首页时
+                            // 颜色是在变的 —— 这才是"内容有颜色"而不是"换了个主题"。
+                            val glowColor = com.galstruo.app.ui.kit.rememberCoverGlow(
+                                imageUrl = channel.slides.firstOrNull()
+                                    ?.firstOrNull()
+                                    ?.let { (it.payload as? GameItem)?.coverUrl },
                             )
+                            Box {
+                                com.galstruo.app.ui.kit.CoverGlow(
+                                    color = glowColor,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(180.dp),
+                                    intensity = 0.22f,
+                                )
+                                HomeSectionTitle(
+                                    title = channel.title,
+                                    badge = channel.badge,
+                                    action = "全部",
+                                    // 每个频道的「全部」跳到自己对应的列表页，
+                                    // 而不是全部跳搜索 —— 搜索是"我要找某个东西"，
+                                    // 而这里是"我想看这个频道的更多"，语义完全不同。
+                                    onAction = { onOpenChannel(channel.key, channel.title) },
+                                )
+                            }
                         }
                         item(key = "ch_${channel.key}_list") {
                             LazyRow(

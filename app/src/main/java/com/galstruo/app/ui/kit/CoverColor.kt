@@ -41,8 +41,10 @@ object CoverColor {
      *
      * @param bitmap 已解码的封面(调用方负责回收,这里不 recycle)
      * @param fallback 取色失败时的兜底色。**建议传主题 primary**,保证不至于凭空一个色
+     * @param minLuminance 结果的最低亮度。默认 0.30 适合"底部压白字"的卡片；
+     *   如果这个颜色要拿去做**光晕 / 背景装饰**（不承载文字），传更高的值如 0.55
      */
-    fun fromBitmap(bitmap: Bitmap?, fallback: Color): Color {
+    fun fromBitmap(bitmap: Bitmap?, fallback: Color, minLuminance: Float = 0.30f): Color {
         if (bitmap == null || bitmap.width <= 0 || bitmap.height <= 0) return fallback
 
         // 缩到 32×32。这里用 createScaledBitmap 而不是逐像素采样,
@@ -121,21 +123,25 @@ object CoverColor {
             (sumG / sumW).toInt().coerceIn(0, 255),
             (sumB / sumW).toInt().coerceIn(0, 255),
         )
-        return normalizeForWhiteText(avg)
+        return normalizeForWhiteText(avg, minLuminance)
     }
 
     /**
      * 带缓存的取色。key 用封面 URL(通常是稳定字符串)。
      * 传 null 或空 key 时直接走 fallback,不污染缓存。
+     *
+     * 缓存键带上 [minLuminance]，否则同一张图在"卡片底色"和"光晕"
+     * 两种用途下会互相污染 —— 后取的那个会拿到先取的亮度。
      */
-    fun cached(key: String?, bitmap: Bitmap?, fallback: Color): Color {
-        if (key.isNullOrBlank()) return fromBitmap(bitmap, fallback)
+    fun cached(key: String?, bitmap: Bitmap?, fallback: Color, minLuminance: Float = 0.30f): Color {
+        if (key.isNullOrBlank()) return fromBitmap(bitmap, fallback, minLuminance)
 
-        cache[key]?.let { return it }
+        val cacheKey = if (minLuminance > 0.32f) "$key@glow" else key
+        cache[cacheKey]?.let { return it }
 
-        val color = fromBitmap(bitmap, fallback)
+        val color = fromBitmap(bitmap, fallback, minLuminance)
         if (cache.size >= MAX_CACHE) cache.clear()
-        cache[key] = color
+        cache[cacheKey] = color
         return color
     }
 
@@ -145,22 +151,27 @@ object CoverColor {
      * 做法是在 HSV 空间里只动 V(明度),保留原本的色相与饱和度 ——
      * 这样粉色还是粉的、蓝色还是蓝的,只是整体被拉暗一点。
      * 直接按比例压 RGB 会把颜色压灰(饱和度跟着掉),所以必须走 HSV。
+     *
+     * @param minLuminance 下限。0.30 = 压白字用；0.55 = 拿去做光晕/装饰用
      */
-    private fun normalizeForWhiteText(color: Color): Color {
+    private fun normalizeForWhiteText(color: Color, minLuminance: Float = 0.30f): Color {
         val hsv = FloatArray(3)
         val argb = color.toArgb()
         android.graphics.Color.colorToHSV(argb, hsv)
 
         val v = hsv[2]
+        // 上限用 0.46（压白字的甜点）；下限由调用方决定
         val target = when {
-            v > 0.72f -> 0.46f          // 太亮压到 0.46
-            v < 0.22f -> 0.30f          // 太暗抬到 0.30(纯黑封面也能压字)
+            v > 0.72f -> maxOf(0.46f, minLuminance)
+            v < minLuminance -> minLuminance
             else -> v
         }
         hsv[2] = target
 
-        // 饱和度也兜一下:过灰的颜色压上白字会糊
-        if (hsv[1] < 0.22f) hsv[1] = 0.22f
+        // 饱和度也兜一下:过灰的颜色压上白字会糊。
+        // 做装饰/光晕时更要多一点饱和，否则光晕看不出来
+        val minSat = if (minLuminance > 0.32f) 0.42f else 0.22f
+        if (hsv[1] < minSat) hsv[1] = minSat
 
         val out = android.graphics.Color.HSVToColor(hsv)
         return Color(out)
