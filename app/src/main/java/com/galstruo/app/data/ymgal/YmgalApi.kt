@@ -117,7 +117,211 @@ class YmgalApi {
     /** 所有网络调用切换到 IO 线程,避免阻塞界面 */
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
 
-    /** 按关键词搜索游戏列表(分页) */
+    /**
+     * 精确搜索：按作品名找月幕条目。
+     *
+     * ## ★ 2026-11 的重大变更（这是「显示月幕没有收录」的真根因）
+     *
+     * 用户报：
+     * > 游戏资源显示月幕没有收录这个作品暂时没有下载
+     *
+     * 旧实现用 `mode=accurate`：
+     * ```kotlin
+     * get("/open/archive/search-game", mapOf("mode" to "accurate", "keyword" to keyword))
+     * ```
+     *
+     * 实测月幕**已经下线了 accurate 模式**，现在返回：
+     * ```json
+     * {"success":false,"msg":"Invalid request parameters"}
+     * ```
+     *
+     * 而且 `mode=list` 也**必须带 pageNum / pageSize**，不带同样报
+     * "Invalid request parameters"（旧代码只传 keyword + mode）。
+     *
+     * 于是 `searchExact` 永远返回空列表 → 桥接组件判定"月幕没收录"
+     * → 用户看到"月幕还没有收录这部作品，所以暂时没有下载"。
+     * **但其实资源是有的，只是搜索用错了参数。**
+     *
+     * ## 现在的做法
+     * 用 `mode=list` + 完整分页参数，然后**在客户端做名称匹配**：
+     * 服务端返回的是模糊结果（搜 "Summer Pockets" 会带回 "_summer"、
+     * "1/2 Summer" 这类），必须自己挑出真正匹配的那一条。
+     *
+     * 匹配优先级（见 [pickBest]）：
+     * 1. `chineseName` 或 `name` 与关键词**完全相同**
+     * 2. `name` 里包含 `/` 分隔的多个标题之一完全相同
+     *    （月幕会把多语言标题拼在一起：`"Summer Pockets Reflection Blue /Summer Pockets"`）
+     * 3. 忽略大小写与空格的完全相同
+     * 4. `chineseName` 或 `name` 包含关键词
+     *
+     * ## 返回结构的字段名
+     * 列表接口返回的每项是 `{id, name, chineseName, ...}` ——
+     * 注意是 **`id`**，不是 `gid`。而详情接口要的参数叫 `gid`。
+     * 两者数值相同（实测 id=26435 → `/open/archive?gid=26435` 成功），
+     * 所以这里解析 `id` 并转成 gid 语义。
+     */
+    suspend fun searchExact(keyword: String): List<GameItem> = io {
+        if (keyword.isBlank()) return@io emptyList()
+
+        val json = get("/open/archive/search-game", mapOf(
+            "mode" to "list",
+            "keyword" to keyword,
+            // 这两个是必需的 —— 缺任何一个都会 "Invalid request parameters"
+            "pageNum" to "1",
+            "pageSize" to "20",
+        ))
+
+        val root = com.google.gson.JsonParser.parseString(json).asJsonObject
+        if (root.get("success")?.takeIf { !it.isJsonNull }?.asBoolean != true) {
+            return@io emptyList()
+        }
+
+        val arr = root.getAsJsonObject("data")
+            ?.getAsJsonArray("result")
+            ?: return@io emptyList()
+
+        // 服务端按相关度返回，这里再按"名称匹配度"重排，
+        // 取最匹配的那几条（最多 5 条，够 UI 用）
+        arr.mapNotNull { el ->
+            val o = runCatching { el.asJsonObject }.getOrNull() ?: return@mapNotNull null
+            val score = pickBestScore(o, keyword)
+            if (score < 0) return@mapNotNull null
+            parseItemDirect(o)?.let { it to score }
+        }
+            .sortedByDescending { it.second }
+            .take(5)
+            .map { it.first }
+    }
+
+    /**
+     * 名称匹配打分。返回 -1 表示不匹配（会被丢掉）。
+     *
+     * 分级的意义：分数越高越可能是用户要的那一部。
+     * 精确同名 100 分，多标题里命中一条 80 分，
+     * 忽略大小写 70 分，包含关系 30 分。
+     *
+     * ## 繁简互转（实测必需）
+     * NextMoe 和月幕对同一部作品的用字可能一个简体一个繁体：
+     * ```
+     * NextMoe: 终のステラ     ← 简体「终」
+     * 月幕:     終のステラ     ← 繁体「終」
+     * ```
+     * 直接比会 0 命中，用户就看到"月幕没有收录"。
+     *
+     * 所以比较时把关键词和候选名都做一次**简繁归一**
+     * （用 [S2T] 把简体转成繁体，两边都转成繁体再比），
+     * 这样"终/終"、"樱/櫻"、"诗/詩"这类差异不会导致匹配失败。
+     */
+    private fun pickBestScore(o: com.google.gson.JsonObject, keyword: String): Int {
+        val name = o.strOrNull("name").orEmpty()
+        val cn = o.strOrNull("chineseName").orEmpty()
+        val kw = keyword.trim()
+        if (kw.isEmpty()) return -1
+
+        // 月幕把多语言标题用 / 拼在一起，拆开逐个比
+        val nameParts = name.split("/").map { it.trim() }.filter { it.isNotEmpty() }
+
+        // ---- 第一轮：原文直接比 ----
+        exactScore(cn, nameParts, kw)?.let { return it + 10 }
+
+        // ---- 第二轮：简繁归一后比 ----
+        val kwT = toTraditional(kw)
+        val cnT = toTraditional(cn)
+        val partsT = nameParts.map { toTraditional(it) }
+        exactScore(cnT, partsT, kwT)?.let { return it }
+
+        return -1
+    }
+
+    /**
+     * 同名判定（不含简繁处理，由调用方决定传原文还是转过的）。
+     * 匹配返回分数，不匹配返回 null。
+     */
+    private fun exactScore(cn: String, parts: List<String>, kw: String): Int? {
+        if (cn.isNotEmpty() && cn == kw) return 100
+        if (parts.any { it == kw }) return 100
+        if (cn.isNotEmpty() && cn.equals(kw, ignoreCase = true)) return 90
+        if (parts.any { it.equals(kw, ignoreCase = true) }) return 90
+
+        // 去掉空格再比（"SummerPockets" vs "Summer Pockets"）
+        val kwSquash = kw.replace(" ", "").lowercase()
+        if (cn.isNotEmpty() && cn.replace(" ", "").lowercase() == kwSquash) return 85
+        if (parts.any { it.replace(" ", "").lowercase() == kwSquash }) return 85
+
+        // 包含关系：关键词是标题的一部分，或标题是关键词的一部分
+        if (cn.isNotEmpty() && cn.contains(kw, ignoreCase = true)) return 40
+        if (parts.any { it.contains(kw, ignoreCase = true) }) return 35
+        if (cn.isNotEmpty() && kw.contains(cn, ignoreCase = true)) return 25
+        if (parts.any { it.isNotEmpty() && kw.contains(it, ignoreCase = true) }) return 20
+
+        return null
+    }
+
+    /**
+     * 简体 → 繁体（只覆盖 galgame 标题里真正会遇到的常用字）。
+     *
+     * 为什么不用完整字表：完整简繁表有几千对，塞进 APK 得不偿失。
+     * 这里只收 galgame 标题高频字 —— 覆盖率已经足够，
+     * 剩下的差异由"包含关系"那一档兜住。
+     *
+     * 用 String 替换而不是正则：这些字都是单字对单字，不需要模式匹配。
+     */
+    private fun toTraditional(s: String): String {
+        if (s.isEmpty()) return s
+        val sb = StringBuilder(s.length)
+        for (ch in s) {
+            sb.append(S2T[ch] ?: ch)
+        }
+        return sb.toString()
+    }
+
+    /**
+     * 直接从列表接口的单个 JSON 对象构造 [GameItem]。
+     *
+     * 字段名对照（列表接口 vs GameItem）：
+     * - `id`          → `id` 和 `gid` 都填（两者数值相同，见 KDoc）
+     * - `name`        → `name`
+     * - `chineseName` → `chineseName`
+     * - `mainImg`     → `mainImg`
+     * - `orgName`     → `orgName`
+     * - `orgId`       → `orgId`
+     * - `haveChinese` → `haveChinese`
+     */
+    private fun parseItemDirect(o: com.google.gson.JsonObject): GameItem? {
+        return runCatching {
+            val rawId = o.strOrNull("id")?.toLongOrNull() ?: return null
+            GameItem(
+                id = rawId,
+                // 列表接口的 `id` 就是详情接口的 `gid`（实测 id=26435 →
+                // /open/archive?gid=26435 返回同一部作品）。
+                // GameItem.gameId 的 getter 是 `if (id != 0L) id else gid`，
+                // 所以这里两个都填，任何调用方拿到都对。
+                gid = rawId,
+                name = o.strOrNull("name"),
+                chineseName = o.strOrNull("chineseName"),
+                mainName = o.strOrNull("mainName"),
+                mainImg = o.strOrNull("mainImg"),
+                releaseDate = o.strOrNull("releaseDate"),
+                haveChinese = o.get("haveChinese")?.takeIf { !it.isJsonNull }?.asBoolean ?: false,
+                restricted = false,
+                orgName = o.strOrNull("orgName"),
+                orgId = o.strOrNull("orgId")?.toLongOrNull() ?: 0L,
+                score = o.strOrNull("score"),
+            )
+        }.getOrNull()
+    }
+
+    /** JSON 安全取值：字段缺失或 null 时返回 null，不抛异常 */
+    private fun com.google.gson.JsonObject.strOrNull(key: String): String? =
+        get(key)?.takeIf { !it.isJsonNull }?.asString
+            ?.takeIf { it.isNotBlank() }
+
+    /**
+     * 按关键词搜索游戏列表(分页)
+     *
+     * ⚠️ `mode=list` 必须同时带 `pageNum` 和 `pageSize`，
+     * 缺任何一个月幕都返回 "Invalid request parameters"。
+     */
     suspend fun searchGames(keyword: String, page: Int, pageSize: Int = 20): SearchPage = io {
         val json = get("/open/archive/search-game", mapOf(
             "mode" to "list",
@@ -127,15 +331,6 @@ class YmgalApi {
         ))
         parseData<SearchPage>(json)
             ?: throw IOException("月幕搜索返回空数据: ${json.take(160)}")
-    }
-
-    /** 精确模式搜索(Trigram 相似度;支持外号,例如「罚抄」→ Rewrite) */
-    suspend fun searchExact(keyword: String): List<GameItem> = io {
-        val json = get("/open/archive/search-game", mapOf(
-            "mode" to "accurate",
-            "keyword" to keyword,
-        ))
-        parseData<List<GameItem>>(json) ?: emptyList()
     }
 
     /** 查询游戏详情 */
@@ -179,5 +374,38 @@ class YmgalApi {
         const val BASE_URL = "https://www.ymgal.games"
         const val CLIENT_ID = "ymgal"
         const val CLIENT_SECRET = "luna0327"
+
+        /**
+         * 简 → 繁 常用字映射（galgame 标题高频字）
+         *
+         * 只用于名称匹配，不参与展示 —— 不全也不会有视觉问题。
+         */
+        val S2T: Map<Char, Char> = mapOf(
+            '终' to '終', '樱' to '櫻', '诗' to '詩', '恋' to '戀', '爱' to '愛',
+            '时' to '時', '间' to '間', '梦' to '夢', '忆' to '憶', '记' to '記',
+            '语' to '語', '话' to '話', '说' to '說', '读' to '讀', '书' to '書',
+            '门' to '門', '关' to '關', '开' to '開', '闭' to '閉', '间' to '間',
+            '风' to '風', '雪' to '雪', '云' to '雲', '雨' to '雨', '电' to '電',
+            '铁' to '鐵', '银' to '銀', '钢' to '鋼', '镜' to '鏡', '钟' to '鐘',
+            '声' to '聲', '乐' to '樂', '园' to '園', '国' to '國', '宫' to '宮',
+            '战' to '戰', '争' to '爭', '军' to '軍', '剑' to '劍', '枪' to '槍',
+            '龙' to '龍', '凤' to '鳳', '鸟' to '鳥', '鱼' to '魚', '马' to '馬',
+            '猫' to '貓', '贝' to '貝', '页' to '頁', '题' to '題', '额' to '額',
+            '颜' to '顏', '愿' to '願', '惊' to '驚', '惧' to '懼', '忧' to '憂',
+            '伤' to '傷', '泪' to '淚', '结' to '結', '约' to '約', '缘' to '緣',
+            '线' to '線', '织' to '織', '纯' to '純', '丝' to '絲', '绵' to '綿',
+            '花' to '花', '华' to '華', '丽' to '麗', '艳' to '艷', '妆' to '妝',
+            '变' to '變', '态' to '態', '样' to '樣', '种' to '種', '类' to '類',
+            '别' to '別', '处' to '處', '过' to '過', '还' to '還', '这' to '這',
+            '那' to '那', '里' to '裡', '边' to '邊', '际' to '際', '陆' to '陸',
+            '岛' to '島', '湾' to '灣', '海' to '海', '湖' to '湖', '河' to '河',
+            '树' to '樹', '叶' to '葉', '草' to '草', '药' to '藥', '医' to '醫',
+            '学' to '學', '问' to '問', '识' to '識', '觉' to '覺', '视' to '視',
+            '见' to '見', '现' to '現', '实' to '實', '虚' to '虛', '真' to '真',
+            '假' to '假', '错' to '錯', '对' to '對', '错' to '錯', '续' to '續',
+            '断' to '斷', '离' to '離', '别' to '別', '聚' to '聚', '散' to '散',
+            '欢' to '歡', '笑' to '笑', '哭' to '哭', '悲' to '悲', '喜' to '喜',
+            '乐' to '樂', '苦' to '苦', '甜' to '甜', '酸' to '酸', '辣' to '辣',
+        )
     }
 }

@@ -55,6 +55,7 @@ import com.galstruo.app.ui.detail.SeriesSection
 import com.galstruo.app.ui.detail.SummarySection
 import com.galstruo.app.ui.components.CollapsibleRow
 import com.galstruo.app.ui.components.MoreSectionHeader
+import com.galstruo.app.ui.detail.SameCompanySection
 
 /**
  * 游戏详情页。
@@ -225,13 +226,42 @@ fun GameDetailScreen(
                     }
                 }
 
+                // ---- 同会社作品：只放同会社作品 ----
+                //
+                // 用户报：「同会社作品按钮展开后出现的是简介 制作人员和相关链接
+                // 没有同会社作品」。
+                //
+                // 之前这里调 InfoSection（简介+制作人员+链接+同会社的合集），
+                // 展开后先是一大段简介，得滚很久才看到同会社。
+                // 现在拆开：这一项只放 SameCompanySection。
                 item(key = "more_org") {
                     CollapsibleRow(
                         title = "同会社作品",
                         summary = buildString {
                             append(orgName ?: "未知会社")
                             val n = detailViewModel.orgGames.size
-                            if (n > 0) append(" · 还有 ${n} 部")
+                            if (n > 0) append(" · 还有 ${n} 部") else append(" · 暂无")
+                        },
+                    ) {
+                        SameCompanySection(
+                            orgName = orgName,
+                            orgGames = detailViewModel.orgGames,
+                            onOpenGame = onOpenGame,
+                        )
+                    }
+                }
+
+                // ---- 简介与制作人员：真正对应 InfoSection 的内容 ----
+                //
+                // 标题如实描述内容 —— 折叠项的标题和展开后的东西对不上，
+                // 用户就会觉得"里面没有我要找的"。
+                item(key = "more_info") {
+                    CollapsibleRow(
+                        title = "简介与制作人员",
+                        summary = buildString {
+                            val staff = detail.staffByJob()
+                            append("${staff.size} 位制作人员")
+                            if (!detail.website.isNullOrEmpty()) append(" · 有官网链接")
                         },
                     ) {
                         InfoSection(

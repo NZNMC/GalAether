@@ -77,6 +77,33 @@ fun YmgalResourceBridge(
     fallbackName: String? = null,
     /** 找到月幕条目后跳过去 */
     onOpenYmgalGame: (GameItem) -> Unit,
+    /**
+     * 找到后**自动跳转**，不显示"已收录，点进去"。
+     *
+     * ## 修了什么（用户报的 bug）
+     * > 有时点首页的 gal 会出现两种样式的资源页面（从会社进入的那种）
+     *
+     * 根因：这个 App 有两个详情页同时存在
+     * - `game/{gid}` → 月幕详情页，资源用 [ResourceSection]（网盘分组 + 直链）
+     * - `nm/{id}`    → NextMoe 详情页，资源用本组件（只有一个"月幕已收录"跳转块）
+     *
+     * 用户从首页点（走月幕路由）看到 A 样式，
+     * 从会社页点（走 NextMoe 路由）看到 B 样式 —— 同一个作品两种资源界面。
+     *
+     * ## 为什么用自动跳转而不是把 ResourceSection 嵌进来
+     * 嵌进来要给 NextMoe 页建一个完整的 `GameDetailViewModel`，
+     * 那等于把月幕详情页整个搬过去（评分/系列/雷达都要重做一遍）。
+     *
+     * 自动跳转只多一次网络查询，但**让用户永远只看到一种资源界面** ——
+     * 这是"两种样式"问题最小代价的解法。
+     *
+     * 用户看到的流程：
+     * 会社页点作品 → NextMoe 详情（会社/元数据）→ 自动滑到月幕详情（资源完整）
+     *
+     * @param autoNavigate false 时保持旧行为（显示"已收录，点进去"），
+     *   用于调试或将来切换
+     */
+    autoNavigate: Boolean = true,
 ) {
     var looking by remember(searchName) { mutableStateOf(false) }
     var tried by remember(searchName) { mutableStateOf(false) }
@@ -102,6 +129,39 @@ fun YmgalResourceBridge(
         }
         looking = false
         tried = true
+    }
+
+    // 找到就立刻跳 —— 用户永远只看到月幕那一种资源界面
+    LaunchedEffect(match, autoNavigate) {
+        if (autoNavigate) {
+            match?.let { onOpenYmgalGame(it) }
+        }
+    }
+
+    // 自动跳转模式下，跳之前显示一个短暂的加载态
+    // （通常只闪一下，因为本地缓存命中时很快）
+    if (autoNavigate && (looking || match != null)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = Sp.section),
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Sp.wide),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                InlineLoading(size = 16.dp)
+                Spacer(Modifier.width(Sp.snug))
+                Text(
+                    "正在打开资源页…",
+                    style = AppText.metaTiny,
+                    color = MaterialTheme.colorScheme.outline,
+                )
+            }
+        }
+        return
     }
 
     Column(Modifier.fillMaxWidth()) {

@@ -204,45 +204,51 @@ object NextMoeApi {
     /**
      * 作品详情。
      *
-     * ## 修了什么（用户报的 bug）
-     * > 从会社页面点进会社作品再点进作品详情，一些作品会显示加载失败
+     * ## ★ 修了什么（用户报的 bug）
+     * > 从发现页面点进会社分类再随便点进一个会社的随便一个 gal 会显示
+     * > NextMoe 上没有这个作品，有些可以加载出来 有些不行
      *
-     * 旧实现：
-     * ```kotlin
-     * return runCatching { ... }.getOrNull()
+     * 实测找到确切原因：**列表带 `nsfw=true` 时返回的作品，
+     * 详情请求不带 `nsfw=true` 就会 404。**
+     *
+     * 会社 2（Key）开了 nsfw 后返回 29 部，其中 12 部不带 nsfw 查详情全部 404：
      * ```
+     * id=100    limit=sfw  → 404   (カノン)
+     * id=2156   limit=sfw  → 404   (AIR)
+     * id=8526   limit=sfw  → 404   (CLANNAD)
+     * ...
+     * ```
+     * 同样的 id 加上 `nsfw=true` 全部 200。
      *
-     * 这一个 `getOrNull()` 把**所有**错误都压成了 null：
-     * - 429 限流（最常见的那个）
-     * - 网络超时
-     * - 解析异常
-     * - 真的 404
+     * 所以"有些能加载有些不行"= 那些作品的 `content_limit` 是 `nsfw`，
+     * 而详情请求没有声明要 nsfw，服务端就当它不存在。
      *
-     * 于是详情页拿到 null，只能显示笼统的"加载失败"，
-     * 而真实原因被彻底吞掉，用户和开发者都看不出是哪种。
+     * ## 修法
+     * 把 `nsfw` 作为参数传下来，由调用方按当前设置决定。
+     * 默认 true —— 因为只要列表能返回它，详情就该能查到它。
+     * 过滤应该在**列表层**做（[NextMoeRepository.byCompany] 已经做了），
+     * 详情层再过滤一次只会造成"列表里有、点进去 404"。
      *
-     * ## 为什么会社页特别容易踩到
-     * 会社页一次拉 `limit=100`（一页 100 部）。NextMoe 的限流是
-     * **30 次/分钟**。用户从会社页快速点几部作品，每次详情要 1 个请求，
-     * 加上列表页本身的请求，很容易超。
-     *
-     * 旧代码遇到 429 → null → "加载失败"。
-     * 用户重试一次往往就好了 —— 这正好符合"一些作品会失败"这个现象：
-     * **不是特定作品坏，是撞上限流的那些作品失败**。
-     *
-     * ## 现在怎么改
-     * 1. **429 自动退避重试**（最多 2 次，按 Retry-After 等）
-     * 2. 其他异常仍然返回 null（保持"详情页不该崩"的契约），
-     *    但把真实错误传给 [lastDetailError]，让 UI 能说人话
+     * ## 另外 429 的处理
+     * 旧的 `runCatching{}.getOrNull()` 把 429 限流也压成 null。
+     * 现在 429 会退避重试，其他错误写进 [lastDetailError]，
+     * 让 UI 能说"被限流了"而不是笼统的"加载失败"。
      */
     suspend fun work(
         id: String,
         include: String = "covers,companies,tags,releases,ratings",
+        nsfw: Boolean = true,
     ): WorkDetail? {
         lastDetailError = null
         repeat(3) { attempt ->
             try {
-                val json = get("/catalog/works/$id", mapOf("include" to include))
+                val json = get(
+                    "/catalog/works/$id",
+                    buildMap {
+                        put("include", include)
+                        if (nsfw) put("nsfw", "true")
+                    },
+                )
                 return parseDetail(json)
             } catch (e: RateLimitedException) {
                 // 429：按服务器给的 Retry-After 等（上限 8 秒，避免卡太死）
@@ -254,7 +260,8 @@ object NextMoeApi {
             } catch (e: Exception) {
                 // 真正的失败（网络/解析/404）。记录原因，让 UI 能区分
                 lastDetailError = when {
-                    e.message?.contains("404") == true -> "NextMoe 上没有这部作品"
+                    e.message?.contains("404") == true ->
+                        "NextMoe 上没有这部作品（可能分级设置不匹配）"
                     e is java.io.IOException -> "网络不好，加载失败"
                     else -> e.message ?: "加载失败"
                 }

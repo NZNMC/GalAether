@@ -171,51 +171,17 @@ fun InfoSection(
             }
         }
 
-        // ---- 同会社作品 ----
-        if (orgGames.isNotEmpty()) {
-            Spacer(Modifier.height(Sp.section))
-            SectionHeader("同会社作品") {
-                orgName?.let {
-                    Text(
-                        it,
-                        style = AppText.statLabel,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Spacer(Modifier.height(Sp.base))
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = Sp.gutter),
-                horizontalArrangement = Arrangement.spacedBy(Sp.item),
-            ) {
-                items(orgGames, key = { it.gameId }) { game ->
-                    Column(
-                        Modifier
-                            .width(96.dp)
-                            .clickable { onOpenGame(game) },
-                    ) {
-                        coil.compose.AsyncImage(
-                            model = game.coverUrl,
-                            contentDescription = game.displayName,
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(128.dp)
-                                .androidxClip(),
-                        )
-                        Spacer(Modifier.height(Sp.snug))
-                        Text(
-                            game.displayName,
-                            style = AppText.meta,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.height(32.dp),
-                        )
-                    }
-                }
-            }
-        }
+        // ---- 同会社作品已移出本组件 ----
+        //
+        // 用户报：「同会社作品按钮展开后出现的是简介 制作人员和相关链接
+        // 没有同会社作品」。
+        //
+        // 根因：这个组件把 简介 + 制作人员 + 链接 + 同会社作品 全塞在一起，
+        // 而详情页「更多」里那行标题写的是「同会社作品」→ 展开后先看到
+        // 一大段简介，得滚很久才到真正的同会社列表。
+        //
+        // 现在同会社作品独立成 [SameCompanySection]，
+        // 每个折叠项的标题都如实描述展开后的内容。
         Spacer(Modifier.height(Sp.section))
     }
 }

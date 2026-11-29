@@ -78,7 +78,23 @@ fun CollapsibleRow(
             Modifier
                 .fillMaxWidth()
                 .springClickable(pressScale = 0.985f) { expanded = !expanded }
-                .padding(vertical = 11.dp),
+                // ============================================================
+                // ★ 水平 padding（用户报「内容雷达和同会社作品这两行字出屏幕了」）
+                // ============================================================
+                //
+                // 之前只有 `.padding(vertical = 11.dp)` —— **没有水平 padding**。
+                // 而调用方（详情页）也没给这个 Row 加左右边距：
+                // ```
+                // item(key = "more_radar") {
+                //     CollapsibleRow(title = "内容雷达", ...)   ← 直接 fillMaxWidth
+                // }
+                // ```
+                // 于是标题文字从屏幕 x=0 开始画，右边也顶到屏幕边缘 ——
+                // 视觉上就是"字出屏幕了"。
+                //
+                // 用 Sp.gutter（和其他所有区块的左右边距同一个常量），
+                // 保证「更多」里的每一行和上面的简介/资源区左右对齐。
+                .padding(horizontal = Sp.gutter, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -116,7 +132,16 @@ fun CollapsibleRow(
                 animationSpec = com.galstruo.app.ui.theme.Motion.exit(),
             ) + fadeOut(animationSpec = com.galstruo.app.ui.theme.Motion.fade()),
         ) {
-            Column(Modifier.fillMaxWidth().padding(bottom = Sp.item)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    // 内容区同样要水平边距 —— 否则展开后的文字也会贴到屏幕边。
+                    // 注意这里是**额外**的 gutter：折叠行的标题已经吃掉一层，
+                    // 内容区再吃一层会让内容比标题更缩进，形成层级感
+                    // （标题在 gutter，内容在 gutter + item）。
+                    .padding(start = Sp.item, end = Sp.gutter)
+                    .padding(bottom = Sp.item),
+            ) {
                 content()
             }
         }

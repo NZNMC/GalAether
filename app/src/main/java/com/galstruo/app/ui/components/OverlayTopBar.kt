@@ -164,15 +164,7 @@ fun OverlayTopBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
-                    .graphicsLayer {
-                        alpha = if (showTitle) 1f else titleAlpha
-                        // 顶栏没有底色了，标题压在封面图上会糊。
-                        // 加一点点柔和投影，让文字在任何背景上都读得出来 ——
-                        // 这比"垫一条白底"轻得多，也不会切出色块边界。
-                        shadowElevation = 6f
-                        shape = RectangleShape
-                        clip = false
-                    },
+                    .graphicsLayer { alpha = if (showTitle) 1f else titleAlpha },
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,

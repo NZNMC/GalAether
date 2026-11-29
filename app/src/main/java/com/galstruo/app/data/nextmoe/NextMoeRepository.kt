@@ -140,8 +140,22 @@ object NextMoeRepository {
     }
 
     /** 作品详情（带标签） */
-    suspend fun detail(id: String): WorkDetail? {
-        return withRetry { NextMoeApi.work(id) }
+    /**
+     * 作品详情。
+     *
+     * ## `nsfw` 为什么默认 true
+     * 用户报：「从会社点进某个 gal 显示 NextMoe 上没有这个作品，
+     * 有些可以加载出来有些不行」。
+     *
+     * 实测原因：列表带 `nsfw=true` 时返回的 R18 作品，
+     * 详情请求**不带 `nsfw=true` 就 404**。
+     *
+     * 过滤应该在列表层做（[byCompany] 已按设置过滤），
+     * 详情层再拦一次只会制造"列表里有、点进去 404"的鬼故事。
+     * 所以这里默认放行，由列表决定用户能看到什么。
+     */
+    suspend fun detail(id: String, nsfw: Boolean = true): WorkDetail? {
+        return withRetry { NextMoeApi.work(id, nsfw = nsfw) }
     }
 
     /** 会社列表（会社墙用） */
