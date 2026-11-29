@@ -1,211 +1,133 @@
 package com.galstruo.app.ui.components
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.galstruo.app.ui.components.LocalMotionEnabled
-import com.galstruo.app.ui.theme.Sp
-import kotlin.math.PI
-import kotlin.math.sin
+import com.galstruo.app.ui.theme.AppText
 
 /**
- * Google Play 风格的三点弹跳加载指示器。
+ * 全应用统一的加载指示器 —— **M3 Expressive 官方 `LoadingIndicator`**。
  *
- * ## 为什么用它而不是转圈
- * 用户明确要求「用谷歌 Play 的加载图标」。Play 商店的加载态是**三个圆点依次弹跳**,
- * 而不是 Material 默认的 `CircularProgressIndicator` 转圈:
+ * ## 它长什么样
+ * 一个"花边圆团"：8 个圆弧沿圆周均匀分布、相互融合成一个圆润的波浪边轮廓，
+ * 整体绕中心旋转，同时轮廓在圆润与更波浪之间呼吸形变。
  *
- * - 转圈暗示"进度可量化",但它只是在转,不告诉你还有多久;
- * - 三点弹跳明确传达"正在拿数据,马上就有",心理等待感更短;
- * - 三个点的相位错开,不需要读秒就能看出"还在动",不会让人以为卡死。
+ * 这就是 Material 3 Expressive 的标志性加载动画，
+ * 也是用户截图里指的那一个（Google Play / Pixel 上用的就是它）。
  *
- * ## 实现
- * 用一条无限循环的 `infiniteRepeatable` 动画驱动一个 0→1 的相位 `t`,
- * 每个点的时间偏移 = `(t + i * 0.16) % 1`,再套一个正弦包络得到"起伏"。
- * 这不是近似 —— `sin` 的半个周期正好是弹起再落下,天然平滑,不需要手调关键帧。
+ * ## 为什么用官方组件而不是自己画
+ * 之前几轮我手绘过两个版本（多边形轮廓、挖槽圆环），形状都不对 ——
+ * 因为那是"猜测 M3E 长什么样"，不是照抄。
  *
- * @param dotColor 圆点颜色,默认主色
- * @param dotSize 每个点的直径,默认 8dp
- * @param gap 点间距,默认 6dp
- */
-/**
- * 统一加载指示器 —— **M3 Expressive 多边形**。
+ * 升级到 `material3:1.5.0` 之后这个组件是**原生**的：
+ * - 形状、节奏、形变曲线全部由 Google 的 M3E 动效规范决定
+ * - 颜色自动跟随 `MaterialTheme.colorScheme`（主题换色它跟着变）
+ * - 尊重系统"移除动画"无障碍设置（内部走 MotionScheme）
+ * - 零自绘代码，不用调参数
  *
- * ## 为什么换掉原来的三点动画
- * 用户要求：「加载动画换成 M3E 的多边形加载动画，放在屏幕最中央加载」。
- *
- * 原来的三点跳动是十年前的做法 —— 它的问题不只是"旧"：
- * 三个点跳动表达的是"排队处理中"，而多边形形变表达的是
- * "系统正在变形/重组"，和"内容即将出现"更贴。
- *
- * 而且三点动画在小尺寸（14dp）时几乎看不出在动，
- * 多边形在任何尺寸下都有明显的轮廓变化。
+ * ## 升级代价（已付）
+ * `LoadingIndicator` 在 **1.5.0**，而 1.5.0 要求 **AGP 9.1 + Gradle 9.3.1**。
+ * 整个构建链路已经升完并验证通过。
  *
  * ## 为什么保留这个函数名
- * 全项目有 20+ 处调用 `PlayLoadingIndicator`。
- * 换实现而不换名字，所有调用点自动获得新动画，不用逐个改。
- *
- * @param dotSize 保留兼容旧签名。新实现用它推断整体尺寸
- *   （三个点时期的总宽 ≈ 3×dotSize+2×gap，这里取 3.4 倍作直径）
+ * 全项目 20+ 处调用 `PlayLoadingIndicator`。
+ * 换实现而不换名字，所有调用点自动获得官方动画，不用逐个改。
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PlayLoadingIndicator(
     modifier: Modifier = Modifier,
-    dotColor: Color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
+    /**
+     * 尺寸。默认 24dp 适合按钮内 / 行内；
+     * 整页加载用 [CenteredLoading] 会给 48dp。
+     */
     dotSize: Dp = 8.dp,
-    @Suppress("UNUSED_PARAMETER") gap: Dp = Sp.snug,
+    /** 颜色。默认跟随主题 primary；传 null 就用默认 */
+    color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary,
+    @Suppress("UNUSED_PARAMETER") gap: Dp = 0.dp,
 ) {
-    // 关闭动画时（无障碍设置）退化成静态多边形轮廓：
-    // 保留"正在加载"的语义，但不做任何运动
-    val motion = LocalMotionEnabled.current
+    // 旧的 dotSize 语义是"三个点里每个点 8dp"，总宽约 8*3 = 24dp。
+    // 换算成圆形指示器的直径：约 3.2 倍，落在 22~56dp 之间。
+    val diameter = (dotSize * 3.2f).coerceIn(18.dp, 56.dp)
 
-    if (!motion) {
-        androidx.compose.foundation.Canvas(
-            modifier = modifier.size(dotSize * 3.4f)
-        ) {
-            val r = size.minDimension / 2f
-            val c = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
-            val path = androidx.compose.ui.graphics.Path()
-            val sides = 5
-            for (i in 0 until sides) {
-                val a = (2 * kotlin.math.PI * i / sides) - kotlin.math.PI / 2
-                val x = c.x + r * kotlin.math.cos(a).toFloat()
-                val y = c.y + r * kotlin.math.sin(a).toFloat()
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            path.close()
-            drawPath(
-                path = path,
-                color = dotColor,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()),
-            )
-        }
-    } else {
-        PolygonLoadingIndicator(
-            modifier = modifier,
-            size = (dotSize * 3.4f).coerceIn(18.dp, 56.dp),
-            color = dotColor,
-        )
-    }
-}
-
-/**
- * Google Play 风格的内容骨架屏条。
- *
- * 与 [ShimmerBox] 的区别:这个用**整块渐变扫过**的做法(Play 商店的 list skeleton
- * 就是一整块灰色占位,没有独立闪光),更安静,不会让人盯着看。
- *
- * @param height 占位高度
- */
-@Composable
-fun PlaySkeletonBlock(
-    modifier: Modifier = Modifier,
-    height: Dp = 12.dp,
-    cornerRadius: Dp = 4.dp,
-    baseColor: Color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh,
-) {
-    val motion = LocalMotionEnabled.current
-    if (!motion) {
-        Box(
-            modifier
-                .height(height)
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(cornerRadius))
-                .background(baseColor),
-        )
-        return
-    }
-
-    val transition = rememberInfiniteTransition(label = "skeleton")
-    val shimmer by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "shimmer",
+    LoadingIndicator(
+        modifier = modifier.size(diameter),
+        color = color,
     )
+}
 
-    Canvas(
-        modifier
-            .height(height)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(cornerRadius))
+/**
+ * 全屏居中的加载态。
+ *
+ * ## 为什么单独封装
+ * 各页面的加载态都要"屏幕正中央一个动画 + 一行说明"。
+ * 之前每个页面各写各的（有的 Box 有的 Column，有的偏上），看着不统一。
+ *
+ * ## 为什么放正中央
+ * 加载态是"整屏暂时无内容"，视线自然落在几何中心。
+ * 放偏上会让人以为那里有个漏掉的元素。
+ *
+ * @param fillMaxSize true 时占满父容器（页面级加载）；
+ *   false 时只包住内容（局部加载）
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun CenteredLoading(
+    modifier: Modifier = Modifier,
+    message: String? = null,
+    fillMaxSize: Boolean = true,
+    size: Dp = 48.dp,
+    color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary,
+) {
+    val containerModifier = if (fillMaxSize) modifier.fillMaxSize() else modifier
+
+    androidx.compose.foundation.layout.Box(
+        modifier = containerModifier,
+        contentAlignment = Alignment.Center,
     ) {
-        // 底层
-        drawRect(baseColor)
-        // 扫光带:一段比背景亮的高光,从左往右滑过
-        val bandWidth = size.width * 0.45f
-        val x = -bandWidth + (size.width + bandWidth * 2) * shimmer
-        drawRect(
-            color = Color.White.copy(alpha = 0.35f),
-            topLeft = Offset(x, 0f),
-            size = androidx.compose.ui.geometry.Size(bandWidth, size.height),
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            LoadingIndicator(
+                modifier = Modifier.size(size),
+                color = color,
+            )
+            if (!message.isNullOrBlank()) {
+                androidx.compose.foundation.layout.Spacer(Modifier.size(16.dp))
+                Text(
+                    message,
+                    style = AppText.metaTiny,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
 /**
- * 圆形进度环(替代 M3 转圈):细环 + 主色,不带中间空隙装饰。
- * 用于"必须显示确定进度"的场合(下载)。
+ * 按钮内 / 行内的小型加载指示器。
+ *
+ * 有些地方（比如一行文字后面）用 48dp 的圆会撑高布局，
+ * 这个版本给更小的尺寸，并保持和文字基线对齐。
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ThinRingProgress(
-    progress: () -> Float,
+fun InlineLoading(
     modifier: Modifier = Modifier,
-    size: Dp = 20.dp,
-    strokeWidth: Dp = 2.dp,
-    color: Color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
-    trackColor: Color = androidx.compose.material3.MaterialTheme.colorScheme.outlineVariant,
+    size: Dp = 16.dp,
+    color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary,
 ) {
-    Canvas(modifier.size(size)) {
-        val stroke = Stroke(width = strokeWidth.toPx(), cap = StrokeCap.Round)
-        val inset = strokeWidth.toPx() / 2f
-        drawArc(
-            color = trackColor.copy(alpha = 0.5f),
-            startAngle = -90f,
-            sweepAngle = 360f,
-            useCenter = false,
-            topLeft = Offset(inset, inset),
-            size = androidx.compose.ui.geometry.Size(
-                this.size.width - inset * 2,
-                this.size.height - inset * 2,
-            ),
-            style = stroke,
-        )
-        drawArc(
-            color = color,
-            startAngle = -90f,
-            sweepAngle = 360f * progress().coerceIn(0f, 1f),
-            useCenter = false,
-            topLeft = Offset(inset, inset),
-            size = androidx.compose.ui.geometry.Size(
-                this.size.width - inset * 2,
-                this.size.height - inset * 2,
-            ),
-            style = stroke,
-        )
-    }
+    LoadingIndicator(
+        modifier = modifier.size(size),
+        color = color,
+    )
 }

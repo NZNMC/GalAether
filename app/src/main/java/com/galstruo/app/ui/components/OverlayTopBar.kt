@@ -99,49 +99,30 @@ fun OverlayTopBar(
             .fillMaxWidth()
             .height(totalHeight),
     ) {
-        // ---- 背景层 ----
+        // ============================================================
+        // ★ 顶栏不垫任何底色（用户明确要求）
+        // ============================================================
         //
-        // ## 之前为什么会出"白条"
-        // 旧实现有三层实色：
-        //   1. 底层 `background(pageBackground)` —— 状态栏区域**任何时候**都是不透明的；
-        //   2. 叠一层 `surfaceContainer.copy(alpha = progress)` —— 比页面底色深一档；
-        //   3. 底部 hairline —— 滚动后出现的 1px 线。
-        // 加起来就是一条从头到尾都存在的色带。用户说的"顶部白条"就是它。
+        // 用户原话：
+        // > 作品详情页的最上方的标题和返回下面不要垫白底
         //
-        // ## 现在的做法
-        // **未滚动时完全透明**（progress = 0 → 什么都不画），
-        // 只有内容真的滚到顶栏下面时才渐显半透明底 + 阴影。
-        // 这样页面初始状态是"标题直接长在页面上"，没有任何色块边界。
+        // 之前这里有两层：
+        //   1. `background(surfaceContainerLowest.copy(alpha = 0.92 * progress))` —— 一层白
+        //   2. `shadow(elevation = 2.dp * progress)` —— 滚动时的浮起阴影
+        // 滚一下那层白就压上来，看起来像页面顶部贴了一条白色横杠。
         //
-        // 用 `surfaceContainerLowest` 而不是 `pageBackground`：
-        // 它和页面底色同明度，渐显时不会突然变深，视觉上像"内容被一层薄雾盖住"
-        // 而不是"出现了一条横杠"。
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(totalHeight)
-                .shadow(elevation = 2.dp * progress, shape = RectangleShape, clip = false)
-                .background(
-                    MaterialTheme.colorScheme.surfaceContainerLowest
-                        // 上限 0.92：留一点透，让下面的封面颜色还能透出来一点，
-                        // 完全实心会在滚动时显得很闷
-                        .copy(alpha = 0.92f * progress)
-                ),
-        )
-        // ---- 底部 hairline:只在真正滚动后出现 ----
-        // 阈值从 0.02 起：progress 刚离开 0 时不要立刻画线，
-        // 否则手指一动就出现一条线，很跳。
-        if (progress > 0.02f) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(Sp.hairline)
-                    .align(Alignment.BottomCenter)
-                    .graphicsLayer { alpha = ((progress - 0.02f) / 0.98f).coerceIn(0f, 1f) }
-                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-            )
-        }
-        // ---- 内容行:对齐到底部 56dp 区域(上方是状态栏占位) ----
+        // 现在两层都删掉。依靠：
+        // - **按钮自身的毛玻璃底**（见下面的 IconButton 包裹）——
+        //   返回键、收藏键都带自己的半透明圆底，压在任何封面图上都看得清
+        // - **标题文字自带柔和投影** —— 压在浅色封面上也不会糊
+        //
+        // 于是整个顶栏区域是"透明"的：一张图 / 一段文字直接延伸到状态栏下面，
+        // 没有任何色块边界。这才是类原生的做法。
+        //
+        // ---- 底部 hairline 也删掉了 ----
+        // 既然连底色都没有，一条分隔线就更没有存在的理由。
+
+        // ---- 内容行：对齐到底部 56dp 区域（上方是状态栏占位） ----
         Row(
             Modifier
                 .fillMaxWidth()
@@ -159,7 +140,15 @@ fun OverlayTopBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
-                    .graphicsLayer { alpha = if (showTitle) 1f else titleAlpha },
+                    .graphicsLayer {
+                        alpha = if (showTitle) 1f else titleAlpha
+                        // 顶栏没有底色了，标题压在封面图上会糊。
+                        // 加一点点柔和投影，让文字在任何背景上都读得出来 ——
+                        // 这比"垫一条白底"轻得多，也不会切出色块边界。
+                        shadowElevation = 6f
+                        shape = RectangleShape
+                        clip = false
+                    },
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -170,7 +159,7 @@ fun OverlayTopBar(
     }
 }
 
-/** 带返回键的悬浮顶栏(二级页面) */
+/** 带返回键的悬浮顶栏（二级页面） */
 @Composable
 fun OverlayTopBarWithBack(
     title: String,
@@ -183,10 +172,16 @@ fun OverlayTopBarWithBack(
         modifier = modifier,
         showTitle = true,
         navigationIcon = {
-            IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
+            // 顶栏不再垫白底，所以按钮必须有**自己的**半透明圆底，
+            // 否则压在浅色封面图上会看不清（白图标配白背景）。
+            //
+            // 用 primaryContainer 的低透明度而不是纯白：
+            // 纯白在浅色页面上「消失」，primaryContainer 带一点色调，
+            // 无论封面是深是浅都能看出这是一个可点的圆。
+            GhostIconButton(onClick = onBack, contentDescription = "返回") {
                 Icon(
                     Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = null,
                     modifier = Modifier.size(20.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

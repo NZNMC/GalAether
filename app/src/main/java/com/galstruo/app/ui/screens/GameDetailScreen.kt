@@ -53,6 +53,8 @@ import com.galstruo.app.ui.detail.RadarSection
 import com.galstruo.app.ui.detail.ResourceSection
 import com.galstruo.app.ui.detail.SeriesSection
 import com.galstruo.app.ui.detail.SummarySection
+import com.galstruo.app.ui.components.CollapsibleRow
+import com.galstruo.app.ui.components.MoreSectionHeader
 
 /**
  * 游戏详情页。
@@ -161,6 +163,17 @@ fun GameDetailScreen(
                     bottom = contentBottomInset(),
                 ),
             ) {
+                // ============================================================
+                // 首屏顺序（"少即是多"）
+                // ============================================================
+                // 用户要求：简介的页面里藏特别多功能，
+                // 但简介不代表没有细节没有颜色。
+                //
+                // 所以首屏只放"决定要不要下这部"的信息：
+                //   封面+标题+会社年份 → 简介 → 我的进度 → 资源
+                //
+                // 其余全部折进「更多」，但每一项都带一句摘要，
+                // 让人知道点开有东西 —— 这是"藏"和"缺"的区别。
                 item { HeroSection(detail) }
                 item { SummarySection(detailViewModel) }
                 item {
@@ -171,10 +184,8 @@ fun GameDetailScreen(
                         onOpenLibrary = null,
                     )
                 }
-                item { RadarSection(vm = detailViewModel) }
-                detailViewModel.series?.let { s ->
-                    item { SeriesSection(series = s, onOpenGame = onOpenGame) }
-                }
+
+                // ---- 资源优先：这是用户来详情页的主要目的 ----
                 item {
                     ResourceSection(
                         vm = detailViewModel,
@@ -182,13 +193,54 @@ fun GameDetailScreen(
                         onOpenNetdiskLogin = onOpenNetdiskLogin,
                     )
                 }
-                item {
-                    InfoSection(
-                        detail = detail,
-                        orgName = orgName,
-                        orgGames = detailViewModel.orgGames,
-                        onOpenGame = onOpenGame,
-                    )
+
+                // ---- 更多：折起的功能，每项带摘要 ----
+                item(key = "more_header") {
+                    MoreSectionHeader()
+                }
+
+                item(key = "more_radar") {
+                    CollapsibleRow(
+                        title = "内容雷达",
+                        // 摘要让用户知道里面有什么。没有摘要的折叠行
+                        // 等于"藏起来的东西"，用户不会点。
+                        summary = buildString {
+                            append("${detailViewModel.radar.effective.size} 个标签")
+                            val w = detailViewModel.radar.warnings.size
+                            if (w > 0) append(" · $w 个雷点")
+                        },
+                    ) {
+                        RadarSection(vm = detailViewModel)
+                    }
+                }
+
+                detailViewModel.series?.let { s ->
+                    item(key = "more_series") {
+                        CollapsibleRow(
+                            title = "系列作品",
+                            summary = "${s.title} · 共 ${s.members.size} 部",
+                        ) {
+                            SeriesSection(series = s, onOpenGame = onOpenGame)
+                        }
+                    }
+                }
+
+                item(key = "more_org") {
+                    CollapsibleRow(
+                        title = "同会社作品",
+                        summary = buildString {
+                            append(orgName ?: "未知会社")
+                            val n = detailViewModel.orgGames.size
+                            if (n > 0) append(" · 还有 ${n} 部")
+                        },
+                    ) {
+                        InfoSection(
+                            detail = detail,
+                            orgName = orgName,
+                            orgGames = detailViewModel.orgGames,
+                            onOpenGame = onOpenGame,
+                        )
+                    }
                 }
             }
         }

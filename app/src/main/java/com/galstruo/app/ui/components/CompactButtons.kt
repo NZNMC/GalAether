@@ -66,8 +66,20 @@ fun CompactIconButton(
 }
 
 /**
- * 无底色的图标按钮:用于顶栏(顶栏本身已有背景层,再叠圆底会脏)。
- * 触控 40dp、图标 20dp。
+ * 图标按钮 —— **带半透明圆底**，浮在内容上。
+ *
+ * ## 为什么从"无底色"改成"有圆底"
+ * 用户要求「作品详情页最上方的标题和返回下面不要垫白底」，
+ * 于是顶栏不再有任何背景层。这时按钮如果还是无底色的，
+ * 压在浅色封面图上就会**看不见**（深灰图标配浅灰背景，对比度不够）。
+ *
+ * 所以按钮必须有**自己的**底 —— 但它要轻，不能重新变成"一条白带"：
+ * - 用 `primaryContainer` 的低透明度（不是纯白），带一点色调
+ * - 圆形，直径 40dp，视觉上是一个"浮在图上的圆点"而不是一条横杠
+ * - 圆底只包裹按钮本身，按钮之间是透明的，不会连成一条
+ *
+ * 这就是为什么"不垫白底"不等于"按钮没底"：
+ * 底要**局部化**，不要**横贯整条**。
  */
 @Composable
 fun GhostIconButton(
@@ -78,18 +90,46 @@ fun GhostIconButton(
     tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
     enabled: Boolean = true,
 ) {
+    GhostIconButton(
+        onClick = onClick,
+        contentDescription = contentDescription,
+        modifier = modifier,
+        enabled = enabled,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (enabled) tint else tint.copy(alpha = 0.38f),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/**
+ * 同一个按钮的 lambda 版本 —— 用来放自定义图标（比如收藏状态的切换图标）。
+ *
+ * 底是 `surfaceContainerHighest` 的 55% 透明度：
+ * 在浅色封面上呈现为"一层薄灰"，在深色封面上呈现为"一层淡光"，
+ * 两个方向都保证图标可读。
+ */
+@Composable
+fun GhostIconButton(
+    onClick: () -> Unit,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
     Box(
         modifier
             .size(40.dp)
             .clip(CircleShape)
+            .background(
+                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
+            )
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            icon,
-            contentDescription = contentDescription,
-            tint = if (enabled) tint else tint.copy(alpha = 0.38f),
-            modifier = Modifier.size(20.dp),
-        )
+        content()
     }
 }
