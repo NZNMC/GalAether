@@ -51,60 +51,64 @@ import kotlin.math.sin
  * @param dotSize 每个点的直径,默认 8dp
  * @param gap 点间距,默认 6dp
  */
+/**
+ * 统一加载指示器 —— **M3 Expressive 多边形**。
+ *
+ * ## 为什么换掉原来的三点动画
+ * 用户要求：「加载动画换成 M3E 的多边形加载动画，放在屏幕最中央加载」。
+ *
+ * 原来的三点跳动是十年前的做法 —— 它的问题不只是"旧"：
+ * 三个点跳动表达的是"排队处理中"，而多边形形变表达的是
+ * "系统正在变形/重组"，和"内容即将出现"更贴。
+ *
+ * 而且三点动画在小尺寸（14dp）时几乎看不出在动，
+ * 多边形在任何尺寸下都有明显的轮廓变化。
+ *
+ * ## 为什么保留这个函数名
+ * 全项目有 20+ 处调用 `PlayLoadingIndicator`。
+ * 换实现而不换名字，所有调用点自动获得新动画，不用逐个改。
+ *
+ * @param dotSize 保留兼容旧签名。新实现用它推断整体尺寸
+ *   （三个点时期的总宽 ≈ 3×dotSize+2×gap，这里取 3.4 倍作直径）
+ */
 @Composable
 fun PlayLoadingIndicator(
     modifier: Modifier = Modifier,
     dotColor: Color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
     dotSize: Dp = 8.dp,
-    gap: Dp = Sp.snug,
+    @Suppress("UNUSED_PARAMETER") gap: Dp = Sp.snug,
 ) {
+    // 关闭动画时（无障碍设置）退化成静态多边形轮廓：
+    // 保留"正在加载"的语义，但不做任何运动
     val motion = LocalMotionEnabled.current
 
     if (!motion) {
-        // 关闭动画时:静态三个点,保留"正在加载"的语义,但不动
-        Row(modifier, horizontalArrangement = Arrangement.spacedBy(gap)) {
-            repeat(3) {
-                Box(
-                    Modifier
-                        .size(dotSize)
-                        .clip(CircleShape)
-                        .background(dotColor.copy(alpha = 0.55f)),
-                )
+        androidx.compose.foundation.Canvas(
+            modifier = modifier.size(dotSize * 3.4f)
+        ) {
+            val r = size.minDimension / 2f
+            val c = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+            val path = androidx.compose.ui.graphics.Path()
+            val sides = 5
+            for (i in 0 until sides) {
+                val a = (2 * kotlin.math.PI * i / sides) - kotlin.math.PI / 2
+                val x = c.x + r * kotlin.math.cos(a).toFloat()
+                val y = c.y + r * kotlin.math.sin(a).toFloat()
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
-        }
-        return
-    }
-
-    val transition = rememberInfiniteTransition(label = "play-dots")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "phase",
-    )
-
-    Row(
-        modifier.height(dotSize * 2.4f),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(gap),
-    ) {
-        repeat(3) { i ->
-            // 相位错开,形成"波浪"
-            val p = ((phase + i * 0.16f) % 1f)
-            // sin^2 包络:半周期弹起,半周期落下,两端速度为 0(不会硬折)
-            val lift = sin(p * PI).toFloat()
-            val alpha = 0.35f + 0.65f * lift
-            val scale = 0.75f + 0.4f * lift
-            Box(
-                Modifier
-                    .size(dotSize * scale)
-                    .clip(CircleShape)
-                    .background(dotColor.copy(alpha = alpha)),
+            path.close()
+            drawPath(
+                path = path,
+                color = dotColor,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()),
             )
         }
+    } else {
+        PolygonLoadingIndicator(
+            modifier = modifier,
+            size = (dotSize * 3.4f).coerceIn(18.dp, 56.dp),
+            color = dotColor,
+        )
     }
 }
 

@@ -566,6 +566,96 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
     }
 
     /**
+     * 下载一条鲲galgame 的网盘资源。
+     *
+     * ## 为什么需要单独一个入口
+     * `KungalResource.links` 在列表接口里**是空的** —— 链接要另外调
+     * `GET /galgame/resource/{id}` 抓 HTML 才拿得到。
+     *
+     * 所以「点下载」实际是两步：
+     * 1. 拉这条资源的详情页，从 HTML 里提取网盘链接（含提取码）
+     * 2. 拿第一个链接去 `NetdiskResolver.resolve()` 换直链，交给下载器
+     *
+     * 任一步失败都要给**具体原因**，不能"点了没反应"。
+     */
+    fun downloadKungalResource(item: com.galstruo.app.data.kungal.KungalResource) {
+        if (netdiskResolving != null) return   // 已经在解析别的了
+
+        viewModelScope.launch {
+            netdiskResolving = item.title
+            netdiskError = null
+            pendingLoginPan = null
+            try {
+                // ---- 第 1 步：拿链接 ----
+                val links = if (item.links.isNotEmpty()) {
+                    item.links
+                } else {
+                    runCatching {
+                        com.galstruo.app.data.kungal.KungalApi.resourceLinks(item.id)
+                    }.getOrElse { e ->
+                        netdiskError = "拿不到这条资源的下载链接：${e.message ?: "网络异常"}"
+                        return@launch
+                    }
+                }
+
+                if (links.isEmpty()) {
+                    netdiskError = "这条资源没有可用的下载链接（可能已被删除或需要鲲galgame 登录）"
+                    return@launch
+                }
+
+                // 优先选能识别的网盘链接（有些是纯说明页，解析不了）
+                val usable = links.filter {
+                    com.galstruo.app.data.netdisk.NetdiskResolver.canResolve(it)
+                }
+                val target = usable.firstOrNull() ?: links.first()
+
+                // ---- 第 2 步：解析 + 下载 ----
+                // 提取码从资源自带的 code 字段取（比从 URL 猜更准）
+                val pwd = item.code.takeIf { it.isNotBlank() }
+                    ?: extractPassword(target)
+
+                val result = com.galstruo.app.data.netdisk.NetdiskResolver.resolve(target, pwd)
+
+                result.fold(
+                    onSuccess = { link ->
+                        val name = link.fileName
+                            .takeIf { it.isNotBlank() && it != "未命名文件" }
+                            ?: item.title
+
+                        val headers = buildMap {
+                            link.referer?.takeIf { it.isNotBlank() }?.let { put("Referer", it) }
+                            link.userAgent?.takeIf { it.isNotBlank() }?.let { put("User-Agent", it) }
+                            link.cookie?.takeIf { it.isNotBlank() }?.let { put("Cookie", it) }
+                        }
+
+                        netdiskMessage = "开始下载 $name"
+                        runCatching {
+                            DownloadManager.startDirect(
+                                url = link.directUrl,
+                                fileName = name,
+                                typeLabel = "网盘",
+                                headers = headers,
+                            )
+                        }.onFailure { netdiskError = "下载启动失败：${it.message}" }
+                    },
+                    onFailure = { e ->
+                        val need = findNeedLogin(e)
+                        if (need != null) {
+                            pendingLoginPan = need.pan
+                        } else {
+                            netdiskError = e.message ?: "解析失败"
+                        }
+                    },
+                )
+            } catch (e: Exception) {
+                netdiskError = e.message ?: "下载失败"
+            } finally {
+                netdiskResolving = null
+            }
+        }
+    }
+
+    /**
      * 从分享链接里抽提取码。
      *
      * 常见形式：

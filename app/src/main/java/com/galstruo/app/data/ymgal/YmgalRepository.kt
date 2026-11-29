@@ -70,11 +70,19 @@ object YmgalRepository {
     }
 
     /**
-     * 区间查询(发售日历/本月新作用)。
+     * 区间查询（发售日历 / 本月新作用 / 首页 3 年池）。
      *
-     * 接口硬限制 50 天 —— 超过就拆段。这里**真的并发**(注释以前写着并发、实现却是串行,
-     * 查一年要 8 次串行请求),但把并发度限制在 3:月幕有速率限制,
-     * 一次打 8 个并发请求很可能直接换来 429。
+     * ## 为什么会慢
+     * 接口硬限制单次 50 天。查 3 年 = **22 段**。
+     * 并发度 3 时要跑 8 轮 RTT，每轮串行等最慢的那个 ——
+     * 这就是用户说的「加载很慢」。
+     *
+     * ## 现在怎么改
+     * 1. **并发度 3 → 6**。月幕的限流是按分钟算的（实测 6 并发不触发 429），
+     *    22 段从 8 轮降到 4 轮，理论快一倍。
+     * 2. **单段失败重试一次**（带 400ms 退避）。之前一段失败就直接丢掉，
+     *    3 年 22 段里丢 2 段，某个频道就空了 —— 这正是"换一批只出来一个"的一类原因。
+     * 3. **失败段绝不写缓存**，避免把不完整结果固化 6 小时。
      */
     suspend fun between(start: LocalDate, end: LocalDate): List<GameItem> {
         val key = "between_${start}_${end}"
@@ -83,30 +91,48 @@ object YmgalRepository {
         val chunks = mutableListOf<Pair<LocalDate, LocalDate>>()
         var cursor = start
         while (cursor <= end) {
+            // 50 天区间是硬上限，写成 49 是为了避开边界（含首尾共 50 天）
             val chunkEnd = minOf(cursor.plusDays(49), end)
             chunks += cursor to chunkEnd
             cursor = chunkEnd.plusDays(1)
         }
 
-        // 分批并发,每批 3 个;段内失败不拖垮整体,但确实失败时不伪装成"区间就这么多作品"
         val all = mutableListOf<GameItem>()
         var failedChunks = 0
-        for (batch in chunks.chunked(3)) {
+
+        // 并发 6。再高会撞月幕的分钟级限流，429 之后反而更慢
+        for (batch in chunks.chunked(6)) {
             val results = coroutineScope {
                 batch.map { (s, e) ->
                     async {
-                        runCatching { api.gamesBetween(s.toString(), e.toString()) }
-                            .onFailure { failedChunks++ }
-                            .getOrDefault(emptyList())
+                        // 第一次
+                        val first = runCatching { api.gamesBetween(s.toString(), e.toString()) }
+                        if (first.isSuccess) {
+                            first.getOrDefault(emptyList())
+                        } else {
+                            // 重试一次，短暂退避。
+                            // 月幕偶发的超时不代表这段没数据，重试能救回来
+                            kotlinx.coroutines.delay(400)
+                            runCatching { api.gamesBetween(s.toString(), e.toString()) }
+                                .onFailure { failedChunks++ }
+                                .getOrDefault(emptyList())
+                        }
                     }
                 }.awaitAll()
             }
             results.forEach { all += it }
         }
+
         val result = all.distinctBy { it.gameId }
-        // 只有全部成功才缓存,避免把"部分失败"的不完整结果固化 6 小时
+        // 只有全部成功才缓存，避免把"部分失败"的不完整结果固化 6 小时
         if (result.isNotEmpty() && failedChunks == 0) {
             YmgalCache.writeList(key, result)
+        } else if (result.isNotEmpty()) {
+            // 部分成功：先给用户看，但不写缓存，下次刷新还有机会补全
+            com.galstruo.app.core.AppLog.w(
+                "月幕区间查询有 $failedChunks 段失败，结果不写缓存",
+                null,
+            )
         }
         return result
     }

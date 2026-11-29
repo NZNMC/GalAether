@@ -189,7 +189,10 @@ object NextMoeApi {
     suspend fun companies(limit: Int = 40, q: String? = null, cursor: String? = null): CompanyPage {
         val query = buildMap {
             put("limit", limit.coerceIn(1, 100).toString())
-            put("include", "graph")
+            // include=graph 不合法（网关返回 400 UNKNOWN_INCLUDE），
+            // 允许的值只有 aliases / logo / intros / links。
+            // 写错的那一版会社列表永远返回 0 条 —— 会社墙一片空白。
+            put("include", "logo")
             q?.takeIf { it.isNotBlank() }?.let { put("q", it) }
             cursor?.takeIf { it.isNotBlank() }?.let { put("cursor", it) }
         }
@@ -243,12 +246,9 @@ object NextMoeApi {
         return NextMoeWork(
             id = o.str("id"),
             displayName = o.str("display_name"),
-            // localized 是个 map，zh-Hans 是简中。优先给中文名
-            localizedName = o.getAsJsonObject("localized")
-                ?.let { loc ->
-                    loc.get("zh-Hans")?.takeIf { !it.isJsonNull }?.asString
-                        ?: loc.get("zh-Hant")?.takeIf { !it.isJsonNull }?.asString
-                },
+            // localized 是 {lang: {value, is_machine}} —— 值是对象不是字符串。
+            // 用统一的 localizedOf 解析（之前直接 .asString 会抛异常）
+            localizedName = localizedOf(o),
             releaseDate = o.strOrNull("release_date"),
             contentRating = o.str("content_rating"),
             contentLimit = o.str("content_limit"),
@@ -268,44 +268,76 @@ object NextMoeApi {
         )
     }
 
+    /**
+     * 解析作品详情。
+     *
+     * ## 这里曾经有四个字段全解析错，导致**所有详情页都显示"加载失败"**
+     *
+     * 实测响应结构（`GET /v2/catalog/works/4?include=covers,companies,tags,releases,ratings`）：
+     *
+     * 1. **`ratings` 是数组，不是对象**
+     *    实际：`[{"source":"vndb","score":8.46,"vote_count":4852,...}, ...]`
+     *    旧代码：`getAsJsonObject("ratings")` → 抛 `IllegalStateException`
+     *    → 被外层 `runCatching{}.getOrNull()` 吞成 null → 页面显示加载失败
+     *
+     * 2. **`ratings` 的计数键是 `vote_count`，不是 `count`**
+     *
+     * 3. **`tags` 的名称键是 `display_name`，不是 `name`**
+     *    实际：`{"id":null,"display_name":"key","source":"bangumi",...}`
+     *
+     * 4. **`releases` 的日期键是 `date`，不是 `release_date`；语言是 `lang`，不是 `language`**
+     *    实际：`{"id":"158965","date":"2020-06-26","lang":"","platform":"win",...}`
+     *
+     * 关键教训：`runCatching` 把**结构性解析错误**变成了静默的 null。
+     * 一个字段名写错，整个详情页就没数据，而且没有任何日志能看出原因。
+     * 所以下面每个集合都改成"宽容解析"，并且单个元素失败不拖垮整块。
+     */
     private fun parseDetail(o: JsonObject): WorkDetail {
         val work = parseWork(o)
 
-        // tags 是数组，每项 { id, name, ... }
+        // ---- tags：名称在 display_name ----
         val tags = o.getAsJsonArray("tags")
             ?.mapNotNull { el ->
                 runCatching {
                     val t = el.asJsonObject
-                    NextMoeTag(id = t.str("id"), name = t.str("name"))
-                }.getOrNull()
-            }
-            ?: emptyList()
-
-        // releases 带发售版本，可以取到会社和语言
-        val releases = o.getAsJsonArray("releases")
-            ?.mapNotNull { el ->
-                runCatching {
-                    val r = el.asJsonObject
-                    NextMoeRelease(
-                        id = r.str("id"),
-                        platform = r.strOrNull("platform"),
-                        language = r.strOrNull("language"),
-                        releaseDate = r.strOrNull("release_date"),
+                    NextMoeTag(
+                        id = t.strOrNull("id").orEmpty(),
+                        name = t.strOrNull("display_name")
+                            ?: t.strOrNull("name")
+                            ?: return@runCatching null,
                     )
                 }.getOrNull()
             }
             ?: emptyList()
 
-        // ratings 按 source 并列，刻度各自原生（VNDB 10 分制 / ErogameScape 100 分制）
-        val ratings = o.getAsJsonObject("ratings")
-            ?.entrySet()
-            ?.mapNotNull { (source, v) ->
+        // ---- releases：date / lang / platform ----
+        val releases = o.getAsJsonArray("releases")
+            ?.mapNotNull { el ->
                 runCatching {
-                    val ob = v.asJsonObject
+                    val r = el.asJsonObject
+                    NextMoeRelease(
+                        id = r.strOrNull("id").orEmpty(),
+                        platform = r.strOrNull("platform"),
+                        // 字段名是 lang，旧代码写的 language 永远拿不到
+                        language = r.strOrNull("lang") ?: r.strOrNull("language"),
+                        // 字段名是 date，旧代码写的 release_date 永远拿不到
+                        releaseDate = r.strOrNull("date") ?: r.strOrNull("release_date"),
+                    )
+                }.getOrNull()
+            }
+            ?: emptyList()
+
+        // ---- ratings：**数组**，每项自带 source ----
+        val ratings = o.getAsJsonArray("ratings")
+            ?.mapNotNull { el ->
+                runCatching {
+                    val r = el.asJsonObject
                     NextMoeRating(
-                        source = source,
-                        score = ob.get("score")?.takeIf { !it.isJsonNull }?.asDouble,
-                        count = ob.get("count")?.takeIf { !it.isJsonNull }?.asInt,
+                        source = r.strOrNull("source") ?: return@runCatching null,
+                        score = r.get("score")?.takeIf { !it.isJsonNull }?.asDouble,
+                        // 字段名是 vote_count
+                        count = r.get("vote_count")?.takeIf { !it.isJsonNull }?.asInt
+                            ?: r.get("count")?.takeIf { !it.isJsonNull }?.asInt,
                     )
                 }.getOrNull()
             }
@@ -316,23 +348,61 @@ object NextMoeApi {
             tags = tags,
             releases = releases,
             ratings = ratings,
+            // NextMoe 的 work 实体没有简介字段（实测顶层无 intro/description）
             intro = o.strOrNull("intro") ?: o.strOrNull("description"),
         )
     }
 
+    /**
+     * 解析会社。
+     *
+     * ## 修正的字段
+     * - `localized` 是 `{lang: {value, is_machine}}`，**不是** `{lang: string}`。
+     *   旧代码 `.get("zh-Hans").asString` 对 JsonObject 调用会抛异常
+     * - `logo` 是对象 `{url, hash, ...}`，不是字符串
+     */
     private fun parseCompany(o: JsonObject): NextMoeCompany {
         return NextMoeCompany(
             id = o.str("id"),
             name = o.str("display_name"),
-            localizedName = o.getAsJsonObject("localized")
-                ?.get("zh-Hans")?.takeIf { !it.isJsonNull }?.asString,
-            // logo 字段名在各版本可能有差异，几个候选都试
-            logoUrl = o.strOrNull("logo")
-                ?: o.getAsJsonObject("logo")?.strOrNull("url")
+            localizedName = localizedOf(o),
+            logoUrl = o.getAsJsonObject("logo")?.strOrNull("url")
+                ?: o.strOrNull("logo")
                 ?: o.strOrNull("image"),
             workCount = o.intOrNull("work_count") ?: 0,
             foundedYear = o.strOrNull("founded")?.take(4)?.toIntOrNull(),
         )
+    }
+
+    /**
+     * 从 `localized` 取中文名。
+     *
+     * 实际结构：
+     * ```json
+     * {"en":{"value":"Summer Pockets","is_machine":false},
+     *  "ja":{"value":"Summer Pockets","is_machine":false},
+     *  "zh-Hans":{"value":"夏日口袋","is_machine":false}}
+     * ```
+     *
+     * **值是对象不是字符串**。旧代码 `.asString` 会抛异常。
+     */
+    private fun localizedOf(o: JsonObject): String? {
+        val loc = o.getAsJsonObject("localized") ?: return null
+        // 优先简体，其次繁体，再次中文变体
+        val order = listOf("zh-Hans", "zh-Hant", "zh", "zh-CN", "zh-TW")
+        for (key in order) {
+            val v = loc.get(key)?.takeIf { !it.isJsonNull } ?: continue
+            // 可能是 {value: "..."} 也可能是裸字符串（防御两种）
+            val text = runCatching {
+                if (v.isJsonObject) {
+                    v.asJsonObject.get("value")?.takeIf { !it.isJsonNull }?.asString
+                } else {
+                    v.asString
+                }
+            }.getOrNull()
+            if (!text.isNullOrBlank()) return text
+        }
+        return null
     }
 
     // ============================================================
@@ -349,6 +419,20 @@ object NextMoeApi {
 
     private fun JsonObject.intOrNull(key: String): Int? =
         get(key)?.takeIf { !it.isJsonNull }?.let { runCatching { it.asInt }.getOrNull() }
+
+    // ============================================================
+    // 测试入口
+    // ============================================================
+    //
+    // 为什么不直接把 parseDetail 改成 internal 而另开方法：
+    // 这三个方法名字里带 ForTest，一眼能看出"只给测试用"，
+    // 不会有人在生产代码里误调。而且它们暴露的是"解析"这一步，
+    // 不牵扯网络，测试可以完全离线跑。
+    //
+    // 上一版四个字段名全写错却没人发现，就是因为解析层没有测试。
+    internal fun parseWorkForTest(o: JsonObject): NextMoeWork = parseWork(o)
+    internal fun parseDetailForTest(o: JsonObject): WorkDetail = parseDetail(o)
+    internal fun parseCompanyForTest(o: JsonObject): NextMoeCompany = parseCompany(o)
 }
 
 // ============================================================

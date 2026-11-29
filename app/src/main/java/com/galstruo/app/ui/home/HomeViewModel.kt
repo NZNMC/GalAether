@@ -300,29 +300,68 @@ class HomeViewModel : ViewModel() {
      * 2. 还不够 → 用最近发行的补齐(发行区间接口自带 restricted 标记,不用查详情,稳定有结果);
      * 3. 仍不够 → 有多少给多少,界面会显示提示而不是空白。
      */
+    /**
+     * 今日推荐：凑满 8 部。
+     *
+     * ## 为什么「换一批」有时只出来一个
+     * 旧逻辑三级来源，每级都可能大量损耗：
+     *
+     * 1. `random(8)` — 随机接口每次只返回 8 个，而且**不返回 NSFW 标记**。
+     *    关闭 NSFW 时要逐个查详情过滤（`filterSafe`），
+     *    galgame 随机池里限制级占比很高，**8 个过滤完常常只剩 1~2 个**。
+     * 2. `latest(45)` 补 — 只补 45 天内的，数量有限。
+     * 3. 最后「有多少给多少」— 于是用户看到只有 1 张卡。
+     *
+     * ## 现在怎么改
+     * 关键认识：**首页已经加载了几百部作品**（`latest` 是 3 年池）。
+     * 那批数据在 `refresh()` 时已经过滤过 NSFW 和屏蔽词，
+     * 直接从中随机取是最可靠的来源 —— 零额外请求、数量充足、安全已保证。
+     *
+     * 所以顺序倒过来：
+     * 1. **先用本地已加载池随机取**（最快、最可靠，绝大多数情况够用）
+     * 2. 池子不够时才调随机接口补充（真正冷启动时）
+     * 3. 还不够才回退最近发行
+     *
+     * 这样「换一批」不再依赖那个损耗严重的随机接口。
+     */
     private suspend fun collectDaily(showNsfw: Boolean): List<GameItem> {
         val picked = mutableListOf<GameItem>()
         val seen = mutableSetOf<Long>()
+
+        // ---- 来源 1：本地已加载池（主来源）----
+        // latest 在 refresh() 里已经过 isVetoed + NSFW 过滤，可直接用
+        runCatching {
+            val pool = latest
+                .filterNot { isVetoed(it) }
+                .let { if (showNsfw) it else it.filterNot { g -> g.restricted } }
+            // 用随机顺序而不是固定顺序，否则每次「换一批」都是同一批
+            picked += pool.shuffled().take(8)
+            picked.forEach { seen += it.gameId }
+        }
+
+        // ---- 来源 2：随机接口（池子不够时补）----
         var rounds = 0
-        while (picked.size < 8 && rounds < 4) {
+        while (picked.size < 8 && rounds < 3) {
             rounds++
             val batch = runCatching { YmgalRepository.random(8) }.getOrDefault(emptyList())
                 .filter { seen.add(it.gameId) }
                 .filterNot { isVetoed(it) }
             picked += if (showNsfw) batch else filterSafe(batch)
         }
+
+        // ---- 来源 3：最近发行（兜底）----
         if (picked.size < 8) {
             runCatching {
-                val fill = YmgalRepository.latest(45)
+                picked += YmgalRepository.latest(60)
                     .filter { seen.add(it.gameId) }
                     .filterNot { isVetoed(it) }
                     .let { if (showNsfw) it else it.filterNot { g -> g.restricted } }
                     .shuffled()
                     .take(8 - picked.size)
-                picked += fill
             }
         }
-        return picked
+
+        return picked.take(8)
     }
 
     /**

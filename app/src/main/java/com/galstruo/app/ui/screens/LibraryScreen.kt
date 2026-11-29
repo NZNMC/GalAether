@@ -67,6 +67,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.ui.text.style.TextOverflow
+import com.galstruo.app.ui.components.overscrollBounce
 
 /** 库页的排序方式 */
 private enum class LibrarySort(val label: String) {
@@ -178,7 +179,9 @@ fun LibraryScreen(
             grid -> LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 state = gridState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .overscrollBounce(),
                 contentPadding = PaddingValues(
                     start = Sp.gutter,
                     end = Sp.gutter,
@@ -208,7 +211,9 @@ fun LibraryScreen(
 
             else -> LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .overscrollBounce(),
                 contentPadding = PaddingValues(
                     top = topInset + Sp.filterBarHeight,
                     bottom = bottomInset,

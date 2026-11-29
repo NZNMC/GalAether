@@ -98,12 +98,17 @@ fun NextMoeDetailScreen(
             when {
                 loading -> item(key = "loading") {
                     Box(
+                        // 整屏居中 —— 用户要求加载动画在屏幕最中央。
+                        // 之前只给 180dp 高，动画落在偏上位置，像"这里有个洞"
                         Modifier
                             .fillMaxWidth()
-                            .height(180.dp),
+                            .height(420.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        PlayLoadingIndicator()
+                        com.galstruo.app.ui.components.CenteredLoading(
+                            message = "正在加载作品详情…",
+                            size = 52.dp,
+                        )
                     }
                 }
 

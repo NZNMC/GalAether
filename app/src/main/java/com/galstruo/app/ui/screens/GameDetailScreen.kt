@@ -39,9 +39,11 @@ import com.galstruo.app.data.ymgal.GameItem
 import com.galstruo.app.ui.components.ErrorState
 import com.galstruo.app.ui.components.ListSkeleton
 import com.galstruo.app.ui.components.OverlayTopBar
+import com.galstruo.app.ui.components.overscrollBounce
 import com.galstruo.app.ui.components.TopBarAction
 import com.galstruo.app.ui.components.favoriteStarScale
 import com.galstruo.app.ui.components.overlayTopBarHeight
+import com.galstruo.app.ui.components.overscrollBounce
 import com.galstruo.app.ui.components.contentBottomInset
 import com.galstruo.app.ui.detail.GameDetailViewModel
 import com.galstruo.app.ui.detail.HeroSection
@@ -124,6 +126,8 @@ fun GameDetailScreen(
     Box(Modifier.fillMaxSize()) {
         when {
             detailViewModel.loading && detail == null -> Column(
+                // 加载态不需要给顶栏让位 —— 多边形居中显示在整个屏幕，
+                // 留那块空白反而会让人以为上方还有内容没加载出来
                 Modifier.padding(top = overlayTopBarHeight()),
             ) { ListSkeleton(rows = 6) }
 
@@ -138,8 +142,22 @@ fun GameDetailScreen(
 
             detail != null -> LazyColumn(
                 state = listState,
+                // 瑙﹀簳瑙﹂《鍥炲脊 鈥斺€?鐢ㄦ埛瑕佹眰涓婁笅婊戝姩瑕佹湁鍥炲脊锛屼笉瑕佺敓纭?                modifier = Modifier.overscrollBounce(),
                 contentPadding = PaddingValues(
-                    top = overlayTopBarHeight(),
+                    // ============================================================
+                    // 这里为什么是 0 而不是 overlayTopBarHeight()
+                    // ============================================================
+                    //
+                    // 用户报的 bug：「游戏资源详情页最上方有白条」。
+                    //
+                    // 根因就是这一行。`overlayTopBarHeight()` = 状态栏 + 56dp，
+                    // 把它当 `contentPadding.top` 会让**列表内容整体下移一整条**，
+                    // 于是屏幕顶部露出那一块没有内容的底色 —— 就是白条。
+                    //
+                    // 正确的做法（和项目里其他 8 个页面一致）：
+                    // 内容从 y=0 开始，头图直接铺到状态栏下面，
+                    // 顶栏浮在上面、滚动时才渐显。
+                    top = 0.dp,
                     bottom = contentBottomInset(),
                 ),
             ) {

@@ -41,7 +41,7 @@ import com.galstruo.app.ui.theme.Motion
  */
 fun Modifier.springClickable(
     enabled: Boolean = true,
-    pressScale: Float = 0.94f,
+    pressScale: Float = 0.92f,
     haptic: Boolean = true,
     onClick: () -> Unit,
 ): Modifier = composed {
@@ -62,10 +62,27 @@ fun Modifier.springClickable(
         label = "springPress",
     )
 
+    // 透明度也跟着变 —— 用户说"点击按钮没有反馈，很干巴"。
+    //
+    // 单纯缩放的问题：在小元素（如 20dp 的图标按钮）上，
+    // 0.92 的缩放只差 1.6dp，几乎看不出来。
+    // 但透明度从 1.0 → 0.72 是"整个元素变淡"，在同样的小尺寸上
+    // 一眼就能感知到。两者叠加才是"按下去有东西"。
+    val alpha by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.72f else 1f,
+        animationSpec = if (motionOn) {
+            androidx.compose.animation.core.tween(durationMillis = 90)
+        } else {
+            androidx.compose.animation.core.snap()
+        },
+        label = "springPressAlpha",
+    )
+
     this
         .graphicsLayer {
             scaleX = if (motionOn) scale else 1f
             scaleY = if (motionOn) scale else 1f
+            this.alpha = if (motionOn) alpha else 1f
         }
         .clickable(
             interactionSource = interaction,

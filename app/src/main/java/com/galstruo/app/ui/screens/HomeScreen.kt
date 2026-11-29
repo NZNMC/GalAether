@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.layout.ContentScale
+import com.galstruo.app.ui.components.overscrollBounce
 
 /**
  * 首页。
@@ -166,8 +167,10 @@ fun HomeScreen(
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
+            // 触底触顶回弹 —— 用户要求上下滑动要有回弹，不要生硬
+            modifier = Modifier
+                .fillMaxSize()
+                .overscrollBounce(),
             contentPadding = PaddingValues(
                 // 状态栏高度必须由列表自己让出来。
                 // 删掉固定顶栏后，Scaffold 的 contentWindowInsets 只负责底部导航栏，

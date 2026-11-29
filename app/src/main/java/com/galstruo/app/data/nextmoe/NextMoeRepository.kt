@@ -80,6 +80,59 @@ object NextMoeRepository {
     }
 
     /** 某个会社的作品 */
+    /**
+     * 会社名录（会社墙的主数据源）。
+     *
+     * ## 为什么单独开这个方法
+     * `NextMoeApi.companies()` 返回的是 `CompanyPage`（带游标），
+     * 而会社墙只要一个完整列表。这里把它拍平并加缓存。
+     *
+     * ## 20 分钟缓存
+     * 会社名录变化非常慢（新会社几个月才出一个），
+     * 但用户会反复进会社墙看。缓存能省掉大量请求 ——
+     * 这对 NextMoe 的 30 次/分限流很关键。
+     */
+    suspend fun companiesPage(limit: Int = 100): List<NextMoeCompany> {
+        val key = "all:$limit"
+        companyCache[key]?.let {
+            if (System.currentTimeMillis() - it.at < COMPANY_TTL_MS) return it.value.items
+        }
+
+        val out = mutableListOf<NextMoeCompany>()
+        var cursor: String? = null
+        var pages = 0
+        while (pages < 3) {
+            val page = withRetry { NextMoeApi.companies(limit = limit, cursor = cursor) }
+            out += page.items
+            cursor = page.nextCursor
+            pages++
+            if (cursor.isNullOrBlank()) break
+        }
+        val distinct = out.distinctBy { it.id }
+        val page = CompanyPage(items = distinct, nextCursor = null)
+        if (companyCache.size >= MAX_CACHE) companyCache.clear()
+        companyCache[key] = Entry(page, System.currentTimeMillis())
+        return distinct
+    }
+    /** 会社作品翻页（会社详情页用，第二页起） */
+    suspend fun byCompanyPage(
+        companyId: String,
+        nsfw: Boolean,
+        limit: Int = 100,
+        cursor: String,
+    ): WorkPage {
+        return cachedWork("c:$companyId:$nsfw:$cursor") {
+            withRetry {
+                NextMoeApi.works(
+                    companyId = companyId,
+                    nsfw = nsfw,
+                    limit = limit,
+                    cursor = cursor,
+                )
+            }
+        }
+    }
+
     suspend fun byCompany(companyId: String, nsfw: Boolean, limit: Int = 40): WorkPage {
         return cachedWork("c:$companyId:$nsfw") {
             withRetry { NextMoeApi.works(companyId = companyId, nsfw = nsfw, limit = limit) }

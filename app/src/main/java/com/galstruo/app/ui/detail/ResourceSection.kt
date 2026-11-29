@@ -408,14 +408,21 @@ private fun KungalTab(
                     onViewLinks = { onViewLinks(res) },
                     // 一键解析：点「下载」直接把这条资源解析成直链
                     onDownload = {
-                        res.links.firstOrNull()?.let { link ->
-                            vm.resolveAndDownload(
-                                    com.galstruo.app.data.searchgal.SearchGalItem(
-                                        name = res.title,
-                                        url = link,
-                                    )
-                                )
-                        }
+                        // ============================================================
+                        // 为什么不能直接 res.links.firstOrNull()
+                        // ============================================================
+                        //
+                        // `KungalResource.links` 默认是 `emptyList()` ——
+                        // 列表接口**不返回**具体链接，只有点「查看链接」时才去
+                        // `KungalApi.resourceLinks(id)` 现拉。
+                        //
+                        // 旧代码是 `res.links.firstOrNull()?.let { ... }`，
+                        // 列表里 links 为空 → 整个 let 被跳过 → **什么都不发生**。
+                        // 这就是用户说的「点击下载键什么反应都没有」。
+                        //
+                        // 修法：交给 ViewModel 异步拉链接，拉到再解析。
+                        // 拉取期间显示 loading，失败给明确错误。
+                        vm.downloadKungalResource(res)
                     },
                     resolving = vm.netdiskResolving == res.title,
                 )

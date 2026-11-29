@@ -90,7 +90,7 @@ fun DiscoverScreen(
     uiSettings: UiSettings,
     onOpenNextMoe: (NextMoeWork) -> Unit,
     /** 进入某个会社的作品列表 */
-    onOpenHouse: (String) -> Unit = {},
+    onOpenHouse: (id: String, name: String) -> Unit = { _, _ -> },
     homeViewModel: HomeViewModel = viewModel(),
 ) {
     // 当前模式：0=时间轴 1=会社 2=随机
@@ -147,9 +147,13 @@ fun DiscoverScreen(
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .height(200.dp),
+                            .height(420.dp),
                         contentAlignment = Alignment.Center,
-                    ) { PlayLoadingIndicator() }
+                    ) {
+                        com.galstruo.app.ui.components.CenteredLoading(
+                            size = 52.dp,
+                        )
+                    }
                 }
 
                 allWorks.isEmpty() -> item(key = "empty") {
@@ -461,58 +465,52 @@ private fun TimelineRow(
 /**
  * 会社墙。
  *
- * ## 修了什么
- * 1. 上一版会社墙永远是空的 —— `companyName = null` 硬编码 + 没带 `include=companies`
- * 2. 用户说「小卡片做的有点丑 太生硬」—— 之前是白底方块 + 渐变遮罩 + TOP 角标，
- *    信息全挤在底部两行，会社名和作品数挤在一起，像个表格单元格
- * 3. 用户说「点进会社卡片后不出游戏」—— 之前 onClick 只打开第一部作品，
- *    而不是进入会社的作品列表
+ * ## 修了什么（用户报的三个问题）
+ * 1. 「会社只有 12 个」—— 只靠已加载作品分组，数量受限于拉了几页
+ * 2. 「小卡片分类出来的很慢」—— 本地分组没问题，但一屏只有一个数据源可等
+ * 3. 「点进会社卡片后不出游戏」—— 之前 onClick 打开的是"该社第一部作品"
  *
- * ## 现在的设计
- * 卡片本身是一个**带 logo 的圆形头像 + 名称 + 作品数**的横向布局，
- * 不再是"封面图 + 底部文字"那种生硬的表格感：
+ * ## 现在两个数据源合并
+ * - **`/v2/catalog/companies?include=logo`** —— 完整会社名录，带 logo 和 work_count。
+ *   这是主数据源，一次请求给你几百个会社。
+ * - **已加载作品** —— 补充 `companyId`（名录里有 id，这里用不上）
  *
- * ```
- * ┌──────────────────────────────┐
- * │  ╭───╮                        │
- * │  │logo│  Key                  │
- * │  ╰───╯  17 部作品         ›   │
- * └──────────────────────────────┘
- * ```
- *
- * 圆形头像在左、文字在右，视觉重心稳，而且 logo 是正方形时圆角裁切最自然。
- * 点整张卡进入会社详情（列出该社所有作品）。
+ * 之前的 `include=graph` 是**非法参数**，网关回 400 UNKNOWN_INCLUDE，
+ * 所以会社列表永远是 0 条。允许的值只有 aliases / logo / intros / links。
  */
 @Composable
 private fun HousesContent(
     works: List<NextMoeWork>,
     onOpen: (NextMoeWork) -> Unit,
-    onOpenHouse: (String) -> Unit,
+    onOpenHouse: (String, String) -> Unit,
 ) {
-    val houses = remember(works) {
-        com.galstruo.app.data.home.NextMoeChannels.houses(works)
+    // ---- 主数据源：会社名录 ----
+    var companies by remember { mutableStateOf<List<com.galstruo.app.data.nextmoe.NextMoeCompany>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var pageError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        loading = true
+        pageError = null
+        runCatching {
+            com.galstruo.app.data.nextmoe.NextMoeRepository.companiesPage(limit = 100)
+        }.onSuccess {
+            companies = it
+            if (it.isEmpty()) pageError = "NextMoe 没有返回会社数据"
+        }.onFailure {
+            pageError = it.message ?: "会社数据加载失败"
+        }
+        loading = false
     }
 
-    if (houses.isEmpty()) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(Sp.chunk),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                "还没有加载到会社数据",
-                style = AppText.body,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(Sp.base))
-            Text(
-                "会社信息来自 NextMoe，需要联网加载",
-                style = AppText.metaTiny,
-                color = MaterialTheme.colorScheme.outline,
-            )
-        }
-        return
+    // ---- 补充：从已加载作品里拿 logo（名录没给时兜底）----
+    val logoByCompany = remember(works) {
+        works.filter { !it.companyName.isNullOrBlank() && !it.companyLogoUrl.isNullOrBlank() }
+            .associate { it.companyName!! to it.companyLogoUrl!! }
+    }
+
+    val sorted = remember(companies, logoByCompany) {
+        companies.sortedByDescending { it.workCount }
     }
 
     Column(
@@ -520,19 +518,44 @@ private fun HousesContent(
             .fillMaxWidth()
             .padding(horizontal = Sp.wide)
     ) {
-        // 数量提示 —— 让用户知道总共多少个，而不是"看上去就这些"
-        Text(
-            "共 ${houses.size} 个会社，按作品数排序",
-            style = AppText.metaTiny,
-            color = MaterialTheme.colorScheme.outline,
-            modifier = Modifier.padding(bottom = Sp.item),
-        )
+        when {
+            loading && sorted.isEmpty() -> {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(420.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    com.galstruo.app.ui.components.CenteredLoading(size = 52.dp)
+                }
+            }
 
-        houses.forEach { house ->
-            HouseRow(
-                house = house,
-                onClick = { onOpenHouse(house.name) },
-            )
+            sorted.isEmpty() -> {
+                Text(
+                    pageError ?: "没有会社数据",
+                    style = AppText.meta,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(Sp.item),
+                )
+            }
+
+            else -> {
+                Text(
+                    "共 ${sorted.size} 个会社 · 按作品数排序",
+                    style = AppText.metaTiny,
+                    color = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.padding(bottom = Sp.item),
+                )
+
+                sorted.forEach { c ->
+                    HouseRow(
+                        name = c.localizedName?.takeIf { it.isNotBlank() } ?: c.name,
+                        logoUrl = c.logoUrl ?: logoByCompany[c.name],
+                        workCount = c.workCount,
+                        onClick = { onOpenHouse(c.id, c.localizedName?.takeIf { it.isNotBlank() } ?: c.name) },
+                    )
+                }
+            }
         }
     }
 }
@@ -541,19 +564,17 @@ private fun HousesContent(
  * 会社行。
  *
  * ## 为什么从"卡片"改成"行"
- * 用户说小卡片丑、生硬。根本原因是 2 列网格里每个格子只有 110dp 宽，
+ * 用户说小卡片丑、生硬。根本原因是 2 列网格里每格只有 110dp 宽，
  * 装不下 logo + 名称 + 作品数，只能把文字压在封面图上，视觉上很挤。
  *
- * 改成整行之后：
- * - logo 有 44dp 的圆形容器，不会糊
- * - 会社名和作品数分两行，各有呼吸空间
- * - 整行高 72dp，和列表项一致，扫视效率比网格高
- *
- * 而且会社数量多（40~60 个），列表比网格更适合看长名单。
+ * 改成整行之后：logo 有 44dp 圆形容器（不糊）、文字分两行（有呼吸空间）、
+ * 整行 72dp 高与列表项一致。会社有几百个，列表比网格更适合看长名单。
  */
 @Composable
 private fun HouseRow(
-    house: com.galstruo.app.data.home.NextMoeChannels.HouseGroup,
+    name: String,
+    logoUrl: String?,
+    workCount: Int,
     onClick: () -> Unit,
 ) {
     Row(
@@ -564,7 +585,6 @@ private fun HouseRow(
             .padding(vertical = 10.dp, horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // ---- logo 圆形容器 ----
         Box(
             Modifier
                 .size(44.dp)
@@ -572,19 +592,18 @@ private fun HouseRow(
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
-            if (!house.logoUrl.isNullOrBlank()) {
+            if (!logoUrl.isNullOrBlank()) {
                 AsyncImage(
-                    model = house.logoUrl,
-                    contentDescription = house.name,
+                    model = logoUrl,
+                    contentDescription = name,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(7.dp),
                 )
             } else {
-                // 没有 logo 用会社名首字 —— 比空白好，也比作品拼贴干净
                 Text(
-                    house.name.take(1),
+                    name.take(1),
                     style = AppText.section,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -595,7 +614,7 @@ private fun HouseRow(
 
         Column(Modifier.weight(1f)) {
             Text(
-                house.name,
+                name,
                 style = AppText.rowTitle,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -603,14 +622,7 @@ private fun HouseRow(
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                buildString {
-                    if (house.totalWorks > 0) append("${house.totalWorks} 部作品")
-                    else append("${house.localWorks.size} 部")
-                    // 本地有几部可以点进去看
-                    if (house.localWorks.isNotEmpty()) {
-                        append(" · 可看 ${house.localWorks.size} 部")
-                    }
-                },
+                if (workCount > 0) "$workCount 部作品" else "作品数未知",
                 style = AppText.metaTiny,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

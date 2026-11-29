@@ -232,31 +232,35 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                         )
                     }
                     composable(
-                        "house/{name}",
+                        "house/{id}?name={name}",
                         arguments = listOf(
-                            androidx.navigation.navArgument("name") { type = androidx.navigation.NavType.StringType }
+                            androidx.navigation.navArgument("id") { type = androidx.navigation.NavType.StringType },
+                            androidx.navigation.navArgument("name") {
+                                type = androidx.navigation.NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
                         ),
                     ) { entry ->
+                        val companyId = entry.arguments?.getString("id").orEmpty()
                         val houseName = Uri.decode(entry.arguments?.getString("name").orEmpty())
-                        // 复用同一个 HomeViewModel：会社作品就在已加载的 nmRecent 里，
-                        // 不需要重新拉一遍
-                        val vm: com.galstruo.app.ui.home.HomeViewModel =
-                            androidx.lifecycle.viewmodel.compose.viewModel()
                         com.galstruo.app.ui.screens.HouseDetailScreen(
+                            companyId = companyId,
                             houseName = houseName,
-                            pool = (vm.nmThisMonth + vm.nmRecent).distinctBy { it.id },
                             onBack = { navController.popBackStack() },
                             onOpenWork = { w -> navController.navigate("nm/" + Uri.encode(w.id)) },
                         )
                     }
-composable("discover") {
+                    composable("discover") {
                         DiscoverScreen(
                             uiSettings = uiSettings,
                             onOpenNextMoe = { w ->
                                 navController.navigate("nm/" + Uri.encode(w.id))
                             },
-                            onOpenHouse = { name ->
-                                navController.navigate("house/" + Uri.encode(name))
+                            onOpenHouse = { id, name ->
+                                navController.navigate(
+                                    "house/" + Uri.encode(id) + "?name=" + Uri.encode(name)
+                                )
                             },
                         )
                     }
