@@ -8,6 +8,7 @@ import okhttp3.Request
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import com.galstruo.app.core.readJson
 
 /**
  * 真红小站(shinnku.com)资源搜索。
@@ -49,7 +50,7 @@ object ShinnkuApi {
             .build()
         currentClient().newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("真红小站访问失败: HTTP ${resp.code}")
-            val body = resp.body?.string().orEmpty()
+            val body = resp.readJson()
             itemRegex.findAll(body).map { m ->
                 ShinnkuFile(
                     filePath = decodeEscapes(m.groupValues[1]),

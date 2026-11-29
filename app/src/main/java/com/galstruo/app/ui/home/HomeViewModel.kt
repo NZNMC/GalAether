@@ -234,15 +234,55 @@ class HomeViewModel : ViewModel() {
             } finally {
                 loading = false
             }
+            // 池子好了 —— 如果刚才有一次被推迟的摇一摇，现在补跑
+            pendingRoll?.let { nsfw ->
+                pendingRoll = null
+                doRoll(nsfw)
+            }
             loadForYou()
         }
     }
 
     /** 今日推荐:首次进入/NSFW 开关变化时换一批(已加载则不重复请求) */
+    /**
+     * 重摇今日推荐。
+     *
+     * ## 修了什么（用户报的 bug）
+     * > 首页有很大几率加载不出大卡片
+     *
+     * 根因是**时序**：
+     *
+     * ```
+     * init { refresh() }                                  ← 异步开始拉 3 年池
+     * LaunchedEffect(showNsfw) { rollDaily(showNsfw) }     ← 立刻执行
+     * ```
+     *
+     * 这两件事同时启动。`rollDaily` 执行时 `refresh()` 还没完成，
+     * `latest` 还是空列表 → [collectDaily] 的主来源（本地池）**拿到 0 条**。
+     *
+     * 于是只能靠来源 2（`random(8)` + `filterSafe`）。
+     * 而关闭 NSFW 时 `filterSafe` 要逐个查详情过滤 ——
+     * 8 个随机作品里限制级占多数，过滤完常常只剩 1~2 个，
+     * 有时甚至 0 个。0 个时 `daily` 保持空 → **大卡片整块不显示**。
+     *
+     * 这就是"很大几率加载不出来"：取决于 30 秒内随机池返回了什么。
+     *
+     * ## 现在怎么改
+     * 让 [rollDaily] **等池子就绪**。不再和 `refresh()` 抢跑。
+     * 池子空了（冷启动 + refresh 失败）才退回随机接口。
+     */
     fun rollDaily(showNsfw: Boolean) {
         if (daily.isNotEmpty() && lastShowNsfw == showNsfw) return
+        // 池子还没加载好 → 先等它，别用空池去摇
+        if (latest.isEmpty() && loading) {
+            pendingRoll = showNsfw
+            return
+        }
         doRoll(showNsfw)
     }
+
+    /** 池子加载完后补跑被推迟的摇一摇 */
+    private var pendingRoll: Boolean? = null
 
     /** 「换一批」按钮:强制重新随机 */
     fun rerollDaily(showNsfw: Boolean) = doRoll(showNsfw)

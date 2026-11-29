@@ -13,6 +13,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
+import com.galstruo.app.core.readJson
 
 /**
  * 百度网盘解析 —— **部分匿名，大文件需要登录**。
@@ -169,7 +170,7 @@ object BaiduResolver {
 
         return runCatching {
             c.newCall(req).execute().use { resp ->
-                val text = resp.body?.string().orEmpty()
+                val text = resp.readJson()
                 val json = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
                 val errno = json?.intOrNull("errno") ?: -1
                 if (errno != 0) return@use null
@@ -202,7 +203,7 @@ object BaiduResolver {
 
         val json = runCatching {
             c.newCall(req).execute().use { resp ->
-                val text = resp.body?.string().orEmpty()
+                val text = resp.readJson()
                 if (text.isBlank()) null
                 else JsonParser.parseString(text).asJsonObject
             }
@@ -276,7 +277,7 @@ object BaiduResolver {
             .apply { if (!cookie.isNullOrBlank()) header("Cookie", cookie) }
             .get()
             .build()
-        return c.newCall(req).execute().use { it.body?.string().orEmpty() }
+        return c.newCall(req).execute().use { it.readJson() }
     }
 
     private fun matchOne(text: String, p: String): String? = runCatching {

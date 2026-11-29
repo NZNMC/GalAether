@@ -529,6 +529,22 @@ fun KungalLoginScreen(onBack: () -> Unit) {
     }
 
     // 登录成功 → 短暂停留展示提示 → 自动返回
+    //
+    // ## 修了什么（用户报的 bug）
+    // > 设置页登录会直接退出应用
+    //
+    // 原因：登录成功后调 `onBack()` = `navController.popBackStack()`。
+    // 但「我的」(`profile`) 是底部导航的**根页面**，从它进入 `kungalLogin`
+    // 之后栈里只有两层：profile → kungalLogin。
+    // popBackStack() 把它弹掉，栈就空了 —— Activity 没有可显示的
+    // destination，系统直接 finish()，**表现就是"应用退出了"**。
+    //
+    // 修法不是在这里改 pop（这里拿不到 navController），
+    // 而是让调用方传进来的 onBack 变成"安全返回"：
+    // 见 GalStoreApp.kt 里 kungalLogin 路由的实现 ——
+    // 它检查 popBackStack() 的返回值，失败时显式导航回 profile。
+    //
+    // 这里保持只调 onBack()，语义清晰：我要求"返回"，怎么返回是路由的事。
     LaunchedEffect(success) {
         if (success) {
             delay(900)

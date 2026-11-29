@@ -5,6 +5,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+import com.galstruo.app.core.readJson
 
 /**
  * 解析服务连通性检测。
@@ -76,7 +77,7 @@ object NetdiskProbe {
         try {
             client.newCall(req).execute().use { resp ->
                 val ms = System.currentTimeMillis() - start
-                val body = resp.body?.string().orEmpty()
+                val body = resp.readJson()
 
                 when {
                     // 200 + 看起来是 JSON → 服务活着

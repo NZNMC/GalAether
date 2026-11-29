@@ -3,11 +3,15 @@ package com.galstruo.app.data.nextmoe
 import com.galstruo.app.data.network.NetConfig
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import kotlinx.coroutines.delay
 import java.io.IOException
+import kotlinx.coroutines.delay
 import java.util.concurrent.TimeUnit
 
 /**
@@ -111,7 +115,31 @@ object NextMoeApi {
             }
 
             currentClient().newCall(builder.build()).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
+                // ============================================================
+                // ★ 必须显式按 UTF-8 读，不能用 resp.body.string()
+                // ============================================================
+                //
+                // 用户报的 bug：
+                // > 从发现页点进的任何 gal 作品名称那里都有个方框
+                //
+                // 根因在这里。NextMoe 的响应头是：
+                //     Content-Type: application/json
+                // **没有 charset 参数**。
+                //
+                // OkHttp 的 `ResponseBody.string()` 在 charset 缺失时会退回
+                // **ISO-8859-1**（这是 HTTP/1.1 的历史默认值）。
+                // 于是服务端发的 UTF-8 字节被逐字节当成 Latin-1 字符：
+                //
+                //   "星空鉄道とシロの旅" (UTF-8)
+                //     → "æ\u0098\u009fç©º..." (Latin-1 解读)
+                //
+                // 其中 U+0080~U+009F 是 C1 控制字符，**渲染出来就是一个方框**。
+                // 所以看到的不是"缺字体"，是"字被拆成了字节"。
+                //
+                // 用 `source().readUtf8()` 绕过 charset 推断，直接按 UTF-8 解码。
+                // JSON 规范（RFC 8259）规定 JSON 必须是 UTF-8，
+                // 所以这里硬编码 UTF-8 是正确做法，不是权宜之计。
+                val body = resp.body?.source()?.readUtf8().orEmpty()
                 if (!resp.isSuccessful) {
                     // 429 单独识别：限流是常态，不该当错误弹给用户
                     if (resp.code == 429) {
@@ -173,12 +201,80 @@ object NextMoeApi {
     }
 
     /** 单个作品详情。带复数 include 块 */
-    suspend fun work(id: String, include: String = "covers,companies,tags,releases,ratings"): WorkDetail? {
-        return runCatching {
-            val json = get("/catalog/works/$id", mapOf("include" to include))
-            parseDetail(json)
-        }.getOrNull()
+    /**
+     * 作品详情。
+     *
+     * ## 修了什么（用户报的 bug）
+     * > 从会社页面点进会社作品再点进作品详情，一些作品会显示加载失败
+     *
+     * 旧实现：
+     * ```kotlin
+     * return runCatching { ... }.getOrNull()
+     * ```
+     *
+     * 这一个 `getOrNull()` 把**所有**错误都压成了 null：
+     * - 429 限流（最常见的那个）
+     * - 网络超时
+     * - 解析异常
+     * - 真的 404
+     *
+     * 于是详情页拿到 null，只能显示笼统的"加载失败"，
+     * 而真实原因被彻底吞掉，用户和开发者都看不出是哪种。
+     *
+     * ## 为什么会社页特别容易踩到
+     * 会社页一次拉 `limit=100`（一页 100 部）。NextMoe 的限流是
+     * **30 次/分钟**。用户从会社页快速点几部作品，每次详情要 1 个请求，
+     * 加上列表页本身的请求，很容易超。
+     *
+     * 旧代码遇到 429 → null → "加载失败"。
+     * 用户重试一次往往就好了 —— 这正好符合"一些作品会失败"这个现象：
+     * **不是特定作品坏，是撞上限流的那些作品失败**。
+     *
+     * ## 现在怎么改
+     * 1. **429 自动退避重试**（最多 2 次，按 Retry-After 等）
+     * 2. 其他异常仍然返回 null（保持"详情页不该崩"的契约），
+     *    但把真实错误传给 [lastDetailError]，让 UI 能说人话
+     */
+    suspend fun work(
+        id: String,
+        include: String = "covers,companies,tags,releases,ratings",
+    ): WorkDetail? {
+        lastDetailError = null
+        repeat(3) { attempt ->
+            try {
+                val json = get("/catalog/works/$id", mapOf("include" to include))
+                return parseDetail(json)
+            } catch (e: RateLimitedException) {
+                // 429：按服务器给的 Retry-After 等（上限 8 秒，避免卡太死）
+                if (attempt == 2) {
+                    lastDetailError = "NextMoe 请求太频繁，被限流了。等几秒再试"
+                    return null
+                }
+                delay(e.retryAfterSeconds.coerceIn(1, 8) * 1000L)
+            } catch (e: Exception) {
+                // 真正的失败（网络/解析/404）。记录原因，让 UI 能区分
+                lastDetailError = when {
+                    e.message?.contains("404") == true -> "NextMoe 上没有这部作品"
+                    e is java.io.IOException -> "网络不好，加载失败"
+                    else -> e.message ?: "加载失败"
+                }
+                return null
+            }
+        }
+        return null
     }
+
+    /**
+     * 最近一次 [work] 失败的原因。
+     *
+     * 为什么不抛异常：详情页的数据契约是"拿不到就给 null，页面显示错误态"，
+     * 改成抛异常会让所有调用点都要加 try/catch。
+     * 用这个字段把原因传递出去，UI 在 `detail == null` 时读它，
+     * 就能显示"被限流了，等几秒再试"而不是笼统的"加载失败"。
+     */
+    @Volatile
+    var lastDetailError: String? = null
+        private set
 
     /**
      * 会社（厂牌）列表。

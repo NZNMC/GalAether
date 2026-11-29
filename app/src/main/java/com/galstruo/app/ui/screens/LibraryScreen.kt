@@ -146,12 +146,25 @@ fun LibraryScreen(
         }
     }
 
-    // 标题进列表当第一项，所以列表顶部 = 状态栏高度 + 标题高度。
-    // 筛选条仍然吸顶（它是操作控件，滚走就够不到了），
-    // 但它下面不再有"顶栏色带"—— 那才是白条的来源。
+    // ============================================================
+    // 顶部留白怎么算（用户说"最上方有白色底"的第二层原因）
+    // ============================================================
+    //
+    // 旧代码：
+    //     val topInset = statusTop + titleBlockHeight      // 状态栏 + 68dp
+    //     contentPadding(top = topInset + Sp.filterBarHeight)   // 再加 48dp
+    // 而列表/网格的**第一项又是 LibraryTitleBlock**（标题）。
+    //
+    // 于是标题被算了两次：
+    //   - topInset 里预留给它的 68dp
+    //   - 它自己作为 item 占的高度
+    // 结果列表开头凭空多出 68dp 空档，露出页面底色 —— 就是那"一块白"。
+    //
+    // 正确算法：列表只让出**状态栏**和**吸顶筛选条**的高度，
+    // 标题由 item 自己占位，不要再预留。
     val statusTop = scrollTitleTopPadding()
+    val topInset = statusTop
     val titleBlockHeight = 68.dp
-    val topInset = statusTop + titleBlockHeight
     val bottomInset = contentBottomInset()
 
     Box(Modifier.fillMaxSize().background(pageBackground)) {

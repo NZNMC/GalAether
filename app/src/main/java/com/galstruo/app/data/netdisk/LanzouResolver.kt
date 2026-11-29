@@ -10,6 +10,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
+import com.galstruo.app.core.readJson
 
 /**
  * 蓝奏云纯本地解析。
@@ -150,7 +151,7 @@ object LanzouResolver {
         referer?.let { b.header("Referer", it) }
         c.newCall(b.get().build()).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
-            return resp.body?.string().orEmpty()
+            return resp.readJson()
         }
     }
 
@@ -196,7 +197,7 @@ object LanzouResolver {
 
         return runCatching {
             c.newCall(req).execute().use { resp ->
-                val txt = resp.body?.string().orEmpty()
+                val txt = resp.readJson()
                 // 成功通常是 {"zt":1,...}；失败是 {"zt":0,"inf":"密码错误"}
                 txt.contains("\"zt\":1") || txt.contains("\"zt\": 1")
             }
@@ -287,7 +288,7 @@ object LanzouResolver {
             .build()
 
         val json = runCatching {
-            c.newCall(req).execute().use { it.body?.string().orEmpty() }
+            c.newCall(req).execute().use { it.readJson() }
         }.getOrNull()
 
         if (json.isNullOrBlank()) return null

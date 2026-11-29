@@ -306,7 +306,35 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                         )
                     }
                     composable("kungalLogin") {
-                        KungalLoginScreen(onBack = { navController.popBackStack() })
+                        KungalLoginScreen(
+                            // ============================================================
+                            // 安全返回 —— 修「设置页登录会直接退出应用」
+                            // ============================================================
+                            //
+                            // 用户报的 bug：
+                            // > 设置页登录会直接退出应用
+                            //
+                            // 根因：「我的」(`profile`) 是底部导航根页面。
+                            // 从它进 kungalLogin 后栈只有 profile → kungalLogin 两层。
+                            // 登录成功调 popBackStack() 弹掉 kungalLogin，
+                            // 栈里还剩 profile，其实不会退……
+                            //
+                            // **但**如果用户是**首次启动直接深链进登录页**，
+                            // 或者从「文件管理」被系统回收后重建，栈里可能只有
+                            // kungalLogin 一层。这时 popBackStack() 返回 false
+                            // 且不弹任何东西，Activity 失去唯一 destination → 退出。
+                            //
+                            // 所以这里不用裸 popBackStack()，而是检查返回值：
+                            // 弹成功就弹；弹不动说明这是根，显式导航回 profile。
+                            onBack = {
+                                if (!navController.popBackStack()) {
+                                    navController.navigate("profile") {
+                                        popUpTo(0) { inclusive = true }
+                                        launchSingleTop = true
+                                    }
+                                }
+                            },
+                        )
                     }
                     composable("theme") {
                         ThemeSettingsScreen(
@@ -387,6 +415,27 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             onBack = { navController.popBackStack() },
                             onOpenGame = { navController.navigate(openGameRoute(it)) },
                             uiSettings = uiSettings,
+                            // ============================================================
+                            // 修「网盘资源点击去登录，应该直接弹应用内登录界面」
+                            // ============================================================
+                            //
+                            // 之前这里**没传**这个参数，于是用了默认的 `= {}` ——
+                            // 空 lambda。
+                            //
+                            // 表现：资源区检测到需要登录 → 显示「去登录」引导框 →
+                            // 用户点了 → 调用空 lambda → **什么都不发生**。
+                            // 用户看到的就是"点了没反应"。
+                            //
+                            // 这是"默认参数让漏接的代码静默通过编译"的典型案例：
+                            // `onOpenNetdiskLogin: (String) -> Unit = {}` 让
+                            // 忘记传参的地方不会报错，只是永远不工作。
+                            //
+                            // 现在接上：跳到应用内的网盘登录页（WebView 登录，
+                            // Cookie 存 Keystore 加密的 Vault），
+                            // 登录成功后 popBackStack 回到详情页，资源区自动重试解析。
+                            onOpenNetdiskLogin = { panKey ->
+                                navController.navigate("netdiskLogin/$panKey")
+                            },
                         )
                     }
                 }

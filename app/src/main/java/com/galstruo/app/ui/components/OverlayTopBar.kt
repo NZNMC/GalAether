@@ -69,13 +69,15 @@ val OverlayTopBarPadding: Dp get() = Sp.topBarHeight + Sp.base
  *
  * @param scrollOffset 已滚动距离(dp)。用于两条直驱曲线:
  *   - `titleAlpha = offset / 24`(大字标题滚出 24dp 后小标题完全出现)
- *   - `scrimAlpha = 0.92 * offset / 56`(顶部时完全透明,滚到 56dp 达 0.92)
+ *   - 下滑收起:`translateY = -offset`(见下面的 [hideOnScroll])
  *   传 0 表示页面没有滚动折叠行为(二级页面)。
  * @param showTitle 是否显示标题。配合 [scrollOffset] 一起用;二级页面直接 true。
+ * @param hideOnScroll 滚动时是否让整条顶栏向上收起。
+ *   用户要求:「gal 详情的返回 分享 收藏键应该和首页一样做下滑收回」。
  *
  * 刻意**不加 blur**:`Modifier.blur` 需要 API 31,minSdk 26 上静默无效,
- * 会造成"两台机器两种观感"。也**不加阴影**:边界靠 1dp hairline,
- * 阴影会和悬浮胶囊底栏叠成"浮起两片",正是要消除的松散感。
+ * 会造成"两台机器两种观感"。也**不加阴影**:顶栏已经没有底色,
+ * 阴影只会和悬浮胶囊底栏叠成"浮起两片"。
  */
 @Composable
 fun OverlayTopBar(
@@ -83,21 +85,43 @@ fun OverlayTopBar(
     modifier: Modifier = Modifier,
     scrollOffset: Float = 0f,
     showTitle: Boolean = true,
+    /**
+     * 滚动时整条顶栏向上收起。
+     *
+     * 用户要求：「gal 详情的返回 分享 收藏键应该和首页一样做下滑收回」。
+     *
+     * 实现：位移 = -scrollOffset，封顶收起到自身高度。
+     * 不透明度同时从 1 淡到 0.6 —— 只位移不淡出的话，
+     * 收起一半时那几个圆钮会半挂在那里，比直接消失更难看。
+     */
+    hideOnScroll: Boolean = false,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val titleAlpha = if (showTitle) (scrollOffset / 24f).coerceIn(0f, 1f) else 0f
-    // 滚动进度:0 = 顶部完全透明,1 = 完全实心
-    val progress = (scrollOffset / 56f).coerceIn(0f, 1f)
     // 顶栏总高 = 状态栏 + 56。整体从屏幕 y=0 开始画,
     // 所以状态栏那一段也在顶栏的绘制范围内 —— 内容永远不会从状态栏区域透出来。
     val totalHeight = statusBar + Sp.topBarHeight
 
+    // 收起位移：滚动多少收多少，最多收到整条高度
+    val hideDistance = if (hideOnScroll) {
+        scrollOffset.coerceIn(0f, with(androidx.compose.ui.platform.LocalDensity.current) {
+            totalHeight.toPx()
+        })
+    } else 0f
+    val barAlpha = if (hideOnScroll) {
+        (1f - (hideDistance / 240f)).coerceIn(0.35f, 1f)
+    } else 1f
+
     Box(
         modifier
             .fillMaxWidth()
-            .height(totalHeight),
+            .height(totalHeight)
+            .graphicsLayer {
+                translationY = -hideDistance
+                alpha = barAlpha
+            },
     ) {
         // ============================================================
         // ★ 顶栏不垫任何底色（用户明确要求）

@@ -120,8 +120,39 @@ fun FilterBar(
         modifier
             .fillMaxWidth()
             .height(Sp.filterBarHeight)
+            // ============================================================
+            // ★ 吸顶背景 —— 不再画纯白底 + hairline
+            // ============================================================
+            //
+            // 用户报的 bug：
+            // > 游戏库界面的最上方有白色底
+            //
+            // 根因就是这里：`stickyBackground = true` 时会画
+            //   .background(MaterialTheme.colorScheme.surface)   // 纯白
+            // 再在底部加一条 outlineVariant 的 hairline。
+            //
+            // 在游戏库页面上，这一整条白色横贯屏幕，非常突兀 ——
+            // 而且它上方还有标题区，两者叠起来就是"顶部一大块白"。
+            //
+            // ## 为什么不能简单删掉
+            // 吸顶条**确实需要**遮挡：下面的网格滑上来时会从 chip 之间透出来，
+            // 不遮的话文字会互相压着，完全没法看。
+            //
+            // ## 现在怎么遮
+            // 用 `surfaceContainerLowest` + **90% 不透明度**，并且**不加 hairline**：
+            // - 和页面底色（pageBackground 也是 surfaceContainerLowest）
+            //   同色 → 视觉上"没有色块边界"，只起到遮住下面内容的作用
+            // - 留 10% 透明 → 下面的封面颜色极淡地透一点上来，
+            //   看起来像"一层很薄的雾"，而不是"贴了一条白纸"
+            //
+            // 这是项目无边框规则（v4/v5/v6）的正确做法：
+            // 需要遮挡时用**同色微透**，不要用"另一种颜色 + 分隔线"。
             .background(
-                if (stickyBackground) MaterialTheme.colorScheme.surface else Color.Transparent
+                if (stickyBackground) {
+                    MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.90f)
+                } else {
+                    Color.Transparent
+                }
             )
             .padding(horizontal = Sp.gutter),
         verticalAlignment = Alignment.CenterVertically,
@@ -191,15 +222,13 @@ fun FilterBar(
             }
         }
     }
-    // 吸顶时的底部分隔线
-    if (stickyBackground) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(Sp.hairline)
-                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        )
-    }
+    // 吸顶时的底部分隔线 —— **已删除**
+    //
+    // 用户报「游戏库界面的最上方有白色底」时，这一条 hairline 是"白条"的
+    // 可见边界：上面是纯白 filterBar，下面一条灰线，构成一条完整的色带。
+    //
+    // 现在背景改成同色微透，分隔线就没有存在意义了 ——
+    // 保留它反而会把"雾"切成一条硬边。项目无边框原则本来也禁止这种线。
 }
 
 /** 筛选 chip 的数据描述(把 onClick 挂在数据上,省掉调用方大量的 lambda 嵌套) */

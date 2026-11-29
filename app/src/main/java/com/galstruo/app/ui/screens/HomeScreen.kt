@@ -235,6 +235,18 @@ fun HomeScreen(
 
                 else -> {
                     // ============ 今日推荐（大卡片）============
+                    //
+                    // 用户报：「首页有很大几率加载不出大卡片」。
+                    //
+                    // 修了时序问题（rollDaily 抢跑，池子空着就摇）之后，
+                    // 这里再补一层**视觉兜底**：
+                    //
+                    // 之前 `daily.isNotEmpty()` 为 false 时**整块消失** ——
+                    // 页面上突然少一块，用户会以为"这个功能没了"。
+                    // 现在分三种状态：
+                    //   - 有数据 → 正常显示卡片
+                    //   - 正在加载 → 显示一个大卡形状的占位，位置不跳
+                    //   - 加载完但确实空 → 显示一行说明 + 重试
                     if (uiSettings.showHomeDaily && homeViewModel.daily.isNotEmpty()) {
                         item(key = "daily_header") {
                             HomeSectionTitle(
@@ -272,6 +284,58 @@ fun HomeScreen(
                                         )
                                     }
                                 }
+                            }
+                        }
+                    } else if (uiSettings.showHomeDaily && homeViewModel.dailyLoading) {
+                        // ---- 加载中：占位，位置不跳 ----
+                        item(key = "daily_header") {
+                            HomeSectionTitle(
+                                title = "今日推荐",
+                                badge = null,
+                                action = null,
+                                onAction = {},
+                            )
+                        }
+                        item(key = "daily_loading") {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(180.dp)
+                                    .padding(horizontal = Sp.wide),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                com.galstruo.app.ui.components.CenteredLoading(
+                                    message = "正在挑今天推荐的…",
+                                    size = 40.dp,
+                                )
+                            }
+                        }
+                    } else if (uiSettings.showHomeDaily) {
+                        // ---- 摇完了但一条都没有 ----
+                        // 之前这种情况整块消失，用户以为功能没了。
+                        item(key = "daily_empty") {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = Sp.wide, vertical = Sp.item),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "暂时挑不出推荐，点右边重试",
+                                    style = AppText.meta,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    "重试",
+                                    style = AppText.meta,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .springClickable(pressScale = 0.92f) {
+                                            homeViewModel.rerollDaily(uiSettings.showNsfw)
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
                             }
                         }
                     }

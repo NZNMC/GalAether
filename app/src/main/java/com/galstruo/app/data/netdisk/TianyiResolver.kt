@@ -13,6 +13,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
+import com.galstruo.app.core.readJson
 
 /**
  * 天翼云盘解析 —— **需要登录**。
@@ -196,7 +197,7 @@ object TianyiResolver {
             .get()
             .build()
         return c.newCall(req).execute().use { resp ->
-            val text = resp.body?.string().orEmpty()
+            val text = resp.readJson()
             if (text.isBlank()) return@use null
             runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
         }

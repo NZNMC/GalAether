@@ -12,6 +12,7 @@ import okhttp3.Request
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import com.galstruo.app.core.readJson
 
 /**
  * 检查更新:查询 GitHub Releases 的最新版本,下载安装包后唤起安装器。
@@ -76,7 +77,7 @@ object UpdateChecker {
             .build()
         currentClient().newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
-            val obj = JsonParser.parseString(resp.body?.string().orEmpty()) as? JsonObject
+            val obj = JsonParser.parseString(resp.readJson()) as? JsonObject
                 ?: return null
             val tag = obj.get("tag_name")?.asString ?: return null
             val assets = obj.getAsJsonArray("assets") ?: return null

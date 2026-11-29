@@ -13,6 +13,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
+import com.galstruo.app.core.readJson
 
 /**
  * 123 云盘纯本地解析 —— 完全匿名，不需要任何服务器。
@@ -241,7 +242,7 @@ object Pan123Resolver {
 
     private fun callJson(c: OkHttpClient, req: Request): JsonObject {
         c.newCall(req).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
+            val body = resp.readJson()
             if (resp.code == 429) throw IOException("123 云盘限流，稍后再试")
             if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
             return JsonParser.parseString(body).asJsonObject

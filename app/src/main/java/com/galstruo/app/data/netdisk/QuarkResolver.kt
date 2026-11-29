@@ -13,6 +13,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
+import com.galstruo.app.core.readJson
 
 /**
  * 夸克 / UC 网盘解析 —— **需要登录**。
@@ -234,7 +235,7 @@ object QuarkResolver {
 
         return runCatching {
             c.newCall(req).execute().use { resp ->
-                val text = resp.body?.string().orEmpty()
+                val text = resp.readJson()
                 // 文档：401 / 31001 / message:"need_login"
                 if (resp.code == 401) return@use null
                 if (text.contains("need_login")) return@use null
@@ -286,7 +287,7 @@ object QuarkResolver {
 
     private fun callJson(c: OkHttpClient, req: Request, site: Site): JsonObject? {
         c.newCall(req).execute().use { resp ->
-            val text = resp.body?.string().orEmpty()
+            val text = resp.readJson()
             if (text.isBlank()) return null
             return runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
         }

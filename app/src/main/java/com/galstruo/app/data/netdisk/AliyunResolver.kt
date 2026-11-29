@@ -13,6 +13,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
+import com.galstruo.app.core.readJson
 
 /**
  * 阿里云盘纯本地解析 —— 完全匿名，不需要任何服务器。
@@ -203,7 +204,7 @@ object AliyunResolver {
         extraHeaders.forEach { (k, v) -> b.header(k, v) }
 
         c.newCall(b.build()).execute().use { resp ->
-            val text = resp.body?.string().orEmpty()
+            val text = resp.readJson()
             if (resp.code == 429) throw IOException("阿里云盘限流，稍后再试")
             if (resp.code == 401 || resp.code == 403) {
                 throw IOException("阿里云盘拒绝访问（HTTP ${resp.code}）。可能需要登录")

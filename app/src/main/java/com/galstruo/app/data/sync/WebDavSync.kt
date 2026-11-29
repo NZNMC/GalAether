@@ -9,6 +9,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import com.galstruo.app.core.readJson
 
 /**
  * WebDAV 同步:把备份文件上传/下载到任意 WebDAV 网盘(坚果云等)。
@@ -67,7 +68,7 @@ object WebDavSync {
             val resp = currentClient().newCall(request(url, user, password).build()).execute()
             if (resp.code == 404) return@withContext null
             if (!resp.isSuccessful) return@withContext null
-            resp.body?.string()
+            resp.readJson()
         }
 
     /** 测试连接:成功返回"连接成功"提示,失败返回原因(不抛异常,给界面弹提示用) */

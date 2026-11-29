@@ -249,6 +249,9 @@ fun GameDetailScreen(
             title = barTitle,
             scrollOffset = collapse,
             showTitle = false,
+            // 用户要求：gal 详情的返回 / 分享 / 收藏键应该和首页一样下滑收起。
+            // 详情页没有顶栏底色，按钮是浮在封面图上的，一直挂着会持续挡住内容。
+            hideOnScroll = true,
             navigationIcon = {
                 com.galstruo.app.ui.components.OverlayTopBarWithBackNav(onBack)
             },

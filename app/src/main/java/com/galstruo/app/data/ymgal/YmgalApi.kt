@@ -11,6 +11,7 @@ import okhttp3.Request
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import com.galstruo.app.core.readJson
 
 /**
  * 月幕galgame 开放接口客户端(官方公开凭据,仅限非商业用途)。
@@ -60,7 +61,7 @@ class YmgalApi {
             .post(body)
             .build()
         currentClient().newCall(request).execute().use { resp ->
-            val json = resp.body?.string().orEmpty()
+            val json = resp.readJson()
             if (!resp.isSuccessful) {
                 throw IOException("获取月幕访问令牌失败 HTTP ${resp.code}: ${json.take(160)}")
             }
@@ -85,7 +86,7 @@ class YmgalApi {
             .get()
             .build()
         currentClient().newCall(request).execute().use { resp ->
-            val json = resp.body?.string().orEmpty()
+            val json = resp.readJson()
             if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}: ${json.take(200)}")
             return json
         }

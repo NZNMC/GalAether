@@ -13,6 +13,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import com.galstruo.app.core.readJson
 
 /** 鲲galgame 的一个网盘资源(来自资源搜索页或官方接口) */
 data class KungalResource(
@@ -70,7 +71,7 @@ object KungalApi {
             .build()
         currentClient().newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
-            resp.body?.string().orEmpty()
+            resp.readJson()
         }
     }
 
@@ -83,7 +84,7 @@ object KungalApi {
             .build()
         currentClient().newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
-            resp.body?.string().orEmpty()
+            resp.readJson()
         }
     }
 
@@ -95,7 +96,7 @@ object KungalApi {
             .header("Cookie", cookies)
             .build()
         currentClient().newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) null else resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) null else resp.readJson()
         }
     }
 

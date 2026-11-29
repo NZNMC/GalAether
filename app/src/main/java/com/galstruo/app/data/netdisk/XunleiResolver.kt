@@ -10,6 +10,7 @@ import okhttp3.Request
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
+import com.galstruo.app.core.readJson
 
 /**
  * 迅雷云盘解析 —— **实验性，成功率低**。
@@ -71,7 +72,7 @@ object XunleiResolver {
                 .build()
 
             val (httpCode, text) = c.newCall(req).execute().use { resp ->
-                resp.code to resp.body?.string().orEmpty()
+                resp.code to resp.readJson()
             }
 
             // 文档：403 / 412 或响应含 captcha → 需要人机校验

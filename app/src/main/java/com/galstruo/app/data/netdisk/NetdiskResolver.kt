@@ -9,6 +9,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import com.galstruo.app.core.readJson
 
 /**
  * 网盘直链解析。
@@ -291,7 +292,7 @@ object NetdiskResolver {
             .build()
 
         currentClient().newCall(req).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
+            val body = resp.readJson()
             if (!resp.isSuccessful) {
                 throw IOException("HTTP ${resp.code}: ${body.take(120)}")
             }

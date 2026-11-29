@@ -41,6 +41,7 @@ import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.kit.navBarTotalHeight
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Sp
+import com.galstruo.app.ui.kit.springClickable
 
 /**
  * NextMoe 作品详情页。
@@ -76,13 +77,32 @@ fun NextMoeDetailScreen(
     var detail by remember(workId) { mutableStateOf<WorkDetail?>(null) }
     var loading by remember(workId) { mutableStateOf(true) }
     var error by remember(workId) { mutableStateOf<String?>(null) }
+    // 重试计数器：+1 就重新触发 LaunchedEffect
+    var reloadKey by remember(workId) { mutableStateOf(0) }
 
-    LaunchedEffect(workId) {
+    LaunchedEffect(workId, reloadKey) {
         loading = true
         error = null
         val r = runCatching { NextMoeRepository.detail(workId) }
         detail = r.getOrNull()
+        // ============================================================
+        // 错误原因从哪来
+        // ============================================================
+        //
+        // 用户报的 bug：
+        // > 从会社页面点进会社作品再点进作品详情，一些作品会显示加载失败
+        //
+        // 这里原来只读 `r.exceptionOrNull()?.message`，
+        // 但 `NextMoeApi.work()` 出错时是**返回 null 而不是抛异常** ——
+        // 所以 exceptionOrNull() 永远是 null，error 也是 null，
+        // 界面只能显示笼统的"加载失败"。
+        //
+        // 现在 `work()` 会把原因写进 `NextMoeApi.lastDetailError`
+        // （区分"被限流了"和"网络不好"和"404"），这里读它。
         error = r.exceptionOrNull()?.message
+            ?: if (r.getOrNull() == null) {
+                NextMoeApi.lastDetailError ?: "加载失败"
+            } else null
         loading = false
     }
 
@@ -120,12 +140,49 @@ fun NextMoeDetailScreen(
                 }
 
                 detail == null -> item(key = "error") {
-                    Text(
-                        error ?: "加载失败",
-                        style = AppText.body,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(Sp.gutter),
-                    )
+                    // ============================================================
+                    // 错误态：说人话 + 给个重试按钮
+                    // ============================================================
+                    //
+                    // 用户报「一些作品会显示加载失败」。查下来最可能的原因是
+                    // NextMoe 的 30 次/分限流（会社页一次拉 100 部，
+                    // 再点进作品就超了）。这种情况**重试一下通常就好了**，
+                    // 所以必须给按钮，不能让用户只能干看着。
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(Sp.gutter),
+                    ) {
+                        Text(
+                            error ?: "加载失败",
+                            style = AppText.body,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(Sp.base))
+                        Text(
+                            // 提示重试是有效的，避免用户以为这部作品坏了
+                            "如果一直失败，可能是 NextMoe 暂时限流了，过一会儿再点重试。",
+                            style = AppText.metaTiny,
+                            color = MaterialTheme.colorScheme.outline,
+                        )
+                        Spacer(Modifier.height(Sp.item))
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.primary)
+                                .springClickable(pressScale = 0.93f) {
+                                    reloadKey++
+                                }
+                                .padding(horizontal = 20.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "重试",
+                                style = AppText.meta,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
+                    }
                 }
 
                 else -> {

@@ -13,6 +13,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import com.galstruo.app.core.readJson
 
 /**
  * GitHub 同步:设备码授权登录 + 私有 Gist 存储备份数据。
@@ -93,7 +94,7 @@ object GitHubSync {
             .add("scope", "gist")
             .build()
         val resp = currentClient().newCall(oauthRequest("/login/device/code", body)).execute()
-        val text = resp.body?.string().orEmpty()
+        val text = resp.readJson()
         val obj = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
             ?: throw IOException("GitHub 返回异常(${resp.code})")
         if (!resp.isSuccessful || obj.get("device_code") == null) {
@@ -126,7 +127,7 @@ object GitHubSync {
                     .add("grant_type", "urn:ietf:params:oauth:grant-type:device_code")
                     .build()
                 val resp = currentClient().newCall(oauthRequest("/login/oauth/access_token", body)).execute()
-                val text = resp.body?.string().orEmpty()
+                val text = resp.readJson()
                 val obj = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
                     ?: throw IOException("GitHub 返回异常(${resp.code})")
                 token = obj.get("access_token")?.asString
@@ -152,7 +153,7 @@ object GitHubSync {
 
     suspend fun getUser(token: String): GitHubUser = withContext(Dispatchers.IO) {
         val resp = currentClient().newCall(apiRequest("/user", token)).execute()
-        val text = resp.body?.string().orEmpty()
+        val text = resp.readJson()
         val obj = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
             ?: throw IOException("获取用户信息失败(${resp.code})")
         GitHubUser(
@@ -170,7 +171,7 @@ object GitHubSync {
         if (gistId.isNullOrBlank()) {
             val body = """{"description":"GalAether 数据备份(应用自动同步,请勿手动修改)","public":false,"files":$files}"""
             val resp = currentClient().newCall(apiRequest("/gists", token, "POST", body)).execute()
-            val text = resp.body?.string().orEmpty()
+            val text = resp.readJson()
             val obj = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
                 ?: throw IOException("创建云端备份失败(${resp.code})")
             obj.get("id")?.asString ?: throw IOException("创建云端备份失败:${obj.get("message")?.asString ?: resp.code}")
@@ -179,7 +180,7 @@ object GitHubSync {
             val resp = currentClient().newCall(apiRequest("/gists/$gistId", token, "PATCH", body)).execute()
             if (!resp.isSuccessful) {
                 val msg = runCatching {
-                    JsonParser.parseString(resp.body?.string().orEmpty()).asJsonObject.get("message")?.asString
+                    JsonParser.parseString(resp.readJson()).asJsonObject.get("message")?.asString
                 }.getOrNull() ?: "状态码 ${resp.code}"
                 throw IOException("更新云端备份失败:$msg")
             }
@@ -192,7 +193,7 @@ object GitHubSync {
         if (gistId.isNullOrBlank()) return@withContext null
         val resp = currentClient().newCall(apiRequest("/gists/$gistId", token)).execute()
         if (resp.code == 404) return@withContext null
-        val text = resp.body?.string().orEmpty()
+        val text = resp.readJson()
         if (!resp.isSuccessful) return@withContext null
         val obj = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
             ?: return@withContext null
