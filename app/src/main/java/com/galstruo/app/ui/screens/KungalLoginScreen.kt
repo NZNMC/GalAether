@@ -48,6 +48,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.security.MessageDigest
 import java.security.SecureRandom
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.ui.platform.LocalContext
 
 /**
  * 官网 2026-09-27 改版后 /login 已不存在,登录改为首页弹窗 + OAuth 跳转。
@@ -437,6 +443,8 @@ private fun buildAuthorizeUrl(verifier: String, state: String): String {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KungalLoginScreen(onBack: () -> Unit) {
+    // 浏览器登录退路需要 startActivity —— 从 Composable 里取 Activity context
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var success by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
@@ -445,6 +453,9 @@ fun KungalLoginScreen(onBack: () -> Unit) {
     var statusText by remember { mutableStateOf("") }
     // 当前网页地址(用于判断用户是否停在登录表单页,给"别急着退出"的提示)
     var currentUrl by remember { mutableStateOf("") }
+    // WebView 初始化失败的原因。非空时界面显示说明 + 浏览器登录退路，
+    // 而不是让 Activity 崩掉。
+    var webViewInitError by remember { mutableStateOf<String?>(null) }
 
     /** 验证登录状态:CookieManager 里有会话 Cookie 时,用官方接口确认 */
     fun checkLogin() {
@@ -579,50 +590,101 @@ fun KungalLoginScreen(onBack: () -> Unit) {
             }
             AndroidView(
                 factory = { ctx ->
-                    WebView(ctx).apply {
-                        webViewRef.value = this
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        // 登录走 account.nextmoe.com 统一登录,跨域跳转需要允许第三方 Cookie
-                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                        webViewClient = object : WebViewClient() {
-                            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                                if (url != null) currentUrl = url
-                            }
-                            override fun onPageFinished(view: WebView?, url: String?) {
-                                // 回到鲲galgame 主站时(登录流程会跳回主站)立即检查一次:
-                                // 接口验证 + 页面数据轮询提取双保险
-                                if (url?.startsWith("https://www.kungal.com") == true && view != null) {
-                                    checkLogin()
-                                    startExtraction(view)
+                    // ============================================================
+                    // ★ WebView 创建必须包 runCatching
+                    // ============================================================
+                    //
+                    // 用户报：
+                    // > 去我的界面里的设置登录 点击登录按钮 软件直接退出
+                    // > 无法在应用内登录 而且也不跳转浏览器 不获取token
+                    //
+                    // "直接退出"= Activity 被杀。WebView 在几种情况下会**同步抛异常**
+                    // 导致 onCreate 期间崩溃：
+                    //  1. WebView 提供者的包被禁用 / 未安装（部分精简 ROM、
+                    //     或用户停用了 Android System WebView）
+                    //  2. WebView 数据目录损坏（多次强杀后常见，
+                    //     报 "Unable to create WebView data directory"）
+                    //  3. 在非主线程创建
+                    //
+                    // 这些都是**环境问题**，不该让整个 App 退出。
+                    // 包一层后：创建失败就显示可读的错误 + 提示去系统里启用 WebView，
+                    // 同时保留"用浏览器登录"的退路。
+                    val webView = runCatching {
+                        WebView(ctx).apply {
+                            webViewRef.value = this
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            // 有些站点的 OAuth 回调依赖 window.open / 弹窗
+                            settings.javaScriptCanOpenWindowsAutomatically = true
+                            settings.useWideViewPort = true
+                            settings.loadWithOverviewMode = true
+                            // 登录走 account.nextmoe.com 统一登录,跨域跳转需要允许第三方 Cookie
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                            // ★ 必须设置 webChromeClient，否则 JS 的 alert/confirm
+                            //   以及 OAuth 页面里某些跳转会被静默吞掉，
+                            //   表现为"点了登录按钮没反应"。
+                            webChromeClient = android.webkit.WebChromeClient()
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                                    if (url != null) currentUrl = url
+                                }
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    // 回到鲲galgame 主站时(登录流程会跳回主站)立即检查一次:
+                                    // 接口验证 + 页面数据轮询提取双保险
+                                    if (url?.startsWith("https://www.kungal.com") == true && view != null) {
+                                        checkLogin()
+                                        startExtraction(view)
+                                    }
+                                }
+                                override fun onReceivedError(
+                                    view: WebView?,
+                                    request: android.webkit.WebResourceRequest?,
+                                    error: android.webkit.WebResourceError?,
+                                ) {
+                                    // 主框架加载失败要告诉用户，不能白屏
+                                    if (request?.isForMainFrame == true) {
+                                        statusText = "页面加载失败：${error?.description ?: "网络异常"}"
+                                    }
                                 }
                             }
+                            // 官网登录按钮跳转前会种校验 Cookie(回调页要用),这里照做再打开授权页
+                            val verifier = randomToken()
+                            val state = randomToken(16)
+                            CookieManager.getInstance().apply {
+                                setCookie(
+                                    "https://www.kungal.com",
+                                    "oauth_code_verifier=$verifier; Path=/; Secure",
+                                )
+                                setCookie(
+                                    "https://www.kungal.com",
+                                    "oauth_state=$state; Path=/; Secure",
+                                )
+                                setCookie(
+                                    "https://www.kungal.com",
+                                    "oauth_return_to=https://www.kungal.com/; Path=/; Secure",
+                                )
+                                flush()
+                            }
+                            loadUrl(buildAuthorizeUrl(verifier, state))
                         }
-                        // 官网登录按钮跳转前会种校验 Cookie(回调页要用),这里照做再打开授权页
-                        val verifier = randomToken()
-                        val state = randomToken(16)
-                        CookieManager.getInstance().apply {
-                            setCookie(
-                                "https://www.kungal.com",
-                                "oauth_code_verifier=$verifier; Path=/; Secure",
-                            )
-                            setCookie(
-                                "https://www.kungal.com",
-                                "oauth_state=$state; Path=/; Secure",
-                            )
-                            setCookie(
-                                "https://www.kungal.com",
-                                "oauth_return_to=https://www.kungal.com/; Path=/; Secure",
-                            )
-                            flush()
-                        }
-                        loadUrl(buildAuthorizeUrl(verifier, state))
+                    }.getOrElse { e ->
+                        // 创建失败：记下原因，让界面显示说明而不是闪退
+                        webViewInitError = e.message ?: "WebView 无法初始化"
+                        null
+                    }
+                    webView ?: android.view.View(ctx).apply {
+                        // 占位空 View，避免 AndroidView factory 返回 null 崩溃
+                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
                     }
                 },
-                onRelease = { wv ->
-                    runCatching {
-                        wv.stopLoading()
-                        wv.destroy()
+                onRelease = { v ->
+                    // factory 现在可能返回占位 View（WebView 创建失败时），
+                    // 所以必须先判断类型再调 WebView 的方法。
+                    (v as? WebView)?.let { wv ->
+                        runCatching {
+                            wv.stopLoading()
+                            wv.destroy()
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -667,6 +729,86 @@ fun KungalLoginScreen(onBack: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp),
                         )
+                    }
+                }
+            }
+
+            // ============================================================
+            // WebView 初始化失败：不闪退，给说明 + 浏览器登录退路
+            // ============================================================
+            //
+            // 用户报「点击登录按钮 软件直接退出」。WebView 在几种环境问题下
+            // 会在创建时同步抛异常（提供者被禁用 / 数据目录损坏），
+            // 包了 runCatching 之后走到这里。
+            //
+            // 退路很关键：用系统浏览器打开同一个 OAuth 地址，
+            // 用户在那里登录后，Cookie 由浏览器持有 —— 本 App 读不到，
+            // 但至少能确认账号可用，并把 token 手动流程走通。
+            webViewInitError?.let { err ->
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surface),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        Modifier.padding(horizontal = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(44.dp),
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            "应用内登录页打不开",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "常见原因：系统的「Android System WebView」被停用或需要更新。\n" +
+                                "可以在 设置 → 应用 → Android System WebView 里启用/更新后重试。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.outline,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(20.dp))
+                        // 退路：用系统浏览器登录
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.primary)
+                                .clickable {
+                                    runCatching {
+                                        val verifier = randomToken()
+                                        val state = randomToken(16)
+                                        val url = buildAuthorizeUrl(verifier, state)
+                                        val intent = android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse(url),
+                                        )
+                                        context.startActivity(intent)
+                                    }
+                                }
+                                .padding(horizontal = 22.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "用浏览器登录",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
                     }
                 }
             }

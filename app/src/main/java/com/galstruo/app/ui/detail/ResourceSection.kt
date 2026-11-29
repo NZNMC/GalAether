@@ -71,6 +71,7 @@ import com.galstruo.app.ui.components.PlayLoadingIndicator
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Radius
 import com.galstruo.app.ui.theme.Sp
+import com.galstruo.app.ui.kit.springClickable
 
 /**
  * 资源区:三个来源 + 附属资源清单。
@@ -379,7 +380,25 @@ private fun KungalTab(
         resources.isEmpty() -> HintText("点右上角「查找资源」,会同时搜索直链、网盘与 27+ 个资源站")
 
         else -> Column(Modifier.padding(horizontal = Sp.gutter)) {
-            // ---- 需要登录的引导框（圆角）----
+            // ============================================================
+            // ★ 解析结果反馈（用户报「加载完后什么反应都没有」）
+            // ============================================================
+            //
+            // ViewModel 里 `netdiskError` / `netdiskMessage` 都认真赋值了：
+            // ```
+            // netdiskError = "这条资源没有可用的下载链接（可能已被删除…）"
+            // netdiskError = "拿不到这条资源的下载链接：$e"
+            // netdiskMessage = "开始下载 $name"
+            // ```
+            // 但**UI 层从来没读它们** —— 只有 `pendingLoginPan` 被消费了。
+            //
+            // 于是：点下载 → loading 转 → 解析失败 → 状态写进 netdiskError
+            // → **屏幕上什么都没有** → 用户看到"转完了没反应"。
+            //
+            // 现在把三种反馈都显出来：
+            //   pendingLoginPan → 登录引导框（已有）
+            //   netdiskError    → 红/中性色错误条
+            //   netdiskMessage  → 成功提示（"开始下载 xxx"）
             vm.pendingLoginPan?.let { pan ->
                 NeedLoginCard(
                     pan = pan,
@@ -390,6 +409,61 @@ private fun KungalTab(
                     onDismiss = { vm.clearPendingLogin() },
                     modifier = Modifier.padding(horizontal = 0.dp),
                 )
+                Spacer(Modifier.height(Sp.base))
+            }
+
+            vm.netdiskError?.takeIf { it.isNotBlank() }?.let { err ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(Radius.poster))
+                        .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f))
+                        .padding(horizontal = Sp.item, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        err,
+                        style = AppText.metaTiny,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "知道了",
+                        style = AppText.metaTiny,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier
+                            .springClickable(pressScale = 0.9f) { vm.clearNetdiskMessage() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+                Spacer(Modifier.height(Sp.base))
+            }
+
+            vm.netdiskMessage?.takeIf { it.isNotBlank() }?.let { msg ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(Radius.poster))
+                        .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
+                        .padding(horizontal = Sp.item, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        msg,
+                        style = AppText.metaTiny,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "看下载",
+                        style = AppText.metaTiny,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier
+                            .springClickable(pressScale = 0.9f) { vm.clearNetdiskMessage() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+                Spacer(Modifier.height(Sp.base))
             }
 
             Text(
