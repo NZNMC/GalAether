@@ -158,10 +158,104 @@ object KungalApi {
         return map
     }
 
-    /** 解析资源详情页里的网盘下载链接 */
+    /**
+     * 解析资源详情页里的网盘下载链接。
+     *
+     * ## ★ 2026-11 实地调查结论（重要，别重走弯路）
+     *
+     * 用户报「七音学院3 这条资源还是会报那个错」。我抓了鲲galgame 的真实数据，
+     * 分三层查清了：
+     *
+     * ### 第 1 层：资源详情页有的能打开，有的返回垃圾
+     * ```
+     * /galgame/resource/28410 → len=4      "35bc3354 6fe5..."   ← Nuxt SSR 失败的 digest
+     * /galgame/resource/32479 → len=10     ...                  ← 同上
+     * /galgame/resource/58355 → len=128342 <!DOCTYPE html>...   ← 正常
+     * /galgame/resource/8791  → len=147810 <!DOCTYPE html>...   ← 正常
+     * ```
+     * 4 字节那种是服务端渲染崩了，把内部 digest 当响应体吐出来。
+     *
+     * ### 第 2 层：正常页面里**也没有网盘链接**
+     * 我把 `__NUXT_DATA__` 的 devalue 索引化 payload 完整解引用后，
+     * 拿到资源对象的结构：
+     * ```
+     * { id, work, title, size, provider_names, content, download_count, ... }
+     * 其中 size = "1.3 GB"
+     *      provider_names = ["share.nekogal.top"]
+     *      content = { object: "document", children: [
+     *                    { object: "paragraph", children: [
+     *                        { object: "text", value: "生肉ISO镜像" } ] } ] }
+     * ```
+     * `content` 只有一句描述，**没有任何 URL**。旧 [parseLinks] 的正则
+     * 在这个 payload 里一个网盘链接都匹配不到 —— 这才是"报错"的直接原因。
+     *
+     * ### 第 3 层：链接藏在需要登录的 API 后面
+     * ```
+     * GET /api/galgame/resource/{id}
+     *   无认证头               → {"code":205,"message":"用户登录失效"}
+     *   X-API-Key: xxx        → {"code":205,"message":"用户登录失效"}
+     *   Authorization: Bearer → {"code":205,"message":"用户登录失效"}
+     * ```
+     * 三种认证方式都不行，说明它要的是**网站会话 Cookie**，而不是 API Key。
+     * 而部分时段它返回 500 + "未提供API Key" —— 就是用户看到的那段 JSON。
+     *
+     * ### 第 4 层：即使拿到链接，网盘也不支持
+     * 鲲galgame 用的网盘是 `share.nekogal.top`、`guangyapan.com` 这类，
+     * 而本项目的 [com.galstruo.app.data.netdisk.NetdiskResolver] 只支持
+     * 夸克 / UC / 蓝奏 / 天翼 / 百度 / 迅雷。
+     *
+     * ## 所以现在的策略
+     * 1. 页面能开、有链接 → 正常返回
+     * 2. 页面开不了（4 字节垃圾） → 明确说"这条资源在鲲galgame 上打不开"
+     * 3. 页面能开但没链接 → 明确说明**链接需要登录鲲galgame 才能看到**，
+     *    并提示可以用「更多站」或手动打开原页面
+     * 4. 返回错误 JSON → 说明是服务端拒绝，不是用户操作问题
+     *
+     * **绝不静默返回空列表** —— 那会让用户以为"没资源"，而不是"需要登录"。
+     */
     suspend fun resourceLinks(id: Long): List<String> {
-        val html = fetch("$BASE/galgame/resource/$id")
-        return parseLinks(html)
+        val raw = fetch("$BASE/galgame/resource/$id")
+
+        // ---- 1. 错误 JSON（服务端拒绝）----
+        val trimmed = raw.trimStart()
+        if (trimmed.startsWith("{")) {
+            val reason = Regex(""""message"\s*:\s*"([^"]*)"""")
+                .find(raw)?.groupValues?.get(1)
+            val code = Regex(""""code"\s*:\s*(\d+)""")
+                .find(raw)?.groupValues?.get(1)
+            throw IOException(
+                when {
+                    code == "205" || reason?.contains("登录") == true ->
+                        "鲲galgame 要求登录才能读取资源链接。请到「我的」页登录后再试。"
+                    reason?.contains("API Key", ignoreCase = true) == true ->
+                        "鲲galgame 的资源接口临时异常（服务端要求 API Key）。可以换「更多站」找同一部作品的资源。"
+                    else -> "鲲galgame 返回了错误：${reason ?: code ?: "未知原因"}"
+                }
+            )
+        }
+
+        // ---- 2. 不是 HTML 就是 Nuxt 渲染失败的垃圾 ----
+        val looksLikeHtml = raw.contains("<html", ignoreCase = true) ||
+            raw.contains("<!DOCTYPE", ignoreCase = true) ||
+            raw.contains("__NUXT_DATA__", ignoreCase = true)
+        if (!looksLikeHtml) {
+            throw IOException(
+                "这条资源在鲲galgame 上打不开（服务端返回了空数据，可能已被删除或站点正在维护）"
+            )
+        }
+
+        // ---- 3. 正常页面：试着抓链接 ----
+        val links = parseLinks(raw)
+        if (links.isEmpty()) {
+            // 页面里没有明文链接。这说明链接被放在需要登录的 API 后面。
+            // 把这个事实说清楚，而不是说"没找到资源"。
+            throw IOException(
+                "这条资源的下载链接需要登录鲲galgame 才能看到。" +
+                    "请到「我的」页登录后重新点查找资源；" +
+                    "也可以点「链接」按钮手动打开原页面。"
+            )
+        }
+        return links
     }
 
     private fun parseLinks(html: String): List<String> {

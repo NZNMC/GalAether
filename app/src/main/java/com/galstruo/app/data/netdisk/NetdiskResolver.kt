@@ -115,6 +115,26 @@ object NetdiskResolver {
         GDRIVE("pgd", "Google Drive", listOf("drive.google.com")),
         CTFILE("ct", "城通网盘", listOf("ctfile.com")),
         MEGA("mega", "MEGA", listOf("mega.nz")),
+
+        // ============================================================
+        // 鲲galgame 现在大量使用这两家（2026-11 实地调查）
+        // ============================================================
+        //
+        // 抓 `__NUXT_DATA__` 解出来的资源对象里，`provider_names` 常见值是
+        // `share.nekogal.top` 和 `guangyapan.com` —— 这两家**都不是**上面那些
+        // 主流网盘，本项目的解析器一个都不支持。
+        //
+        // 它们都是纯 SPA（首页返回 19~122 字节的壳，全靠 JS 渲染），
+        // 没有公开 API，**无法自动解析出直链**。
+        //
+        // 为什么还是要登记进来：
+        // 1. `Pan.of(url)` 能识别出来 → 界面能显示正确的网盘名字
+        //    （而不是"其他网盘"让用户不知道点的是什么）
+        // 2. 手动模式（复制链接 → 打开浏览器）能正常工作
+        // 3. 用户看到"XX网盘（需要手动下载）"比看到一段报错有用得多
+        NEKOGAL("nkg", "NekoGal 分享", listOf("nekogal.top")),
+        GUANGYA("gyp", "光雅盘", listOf("guangyapan.com")),
+
         OTHER("", "其他网盘", emptyList()),
         ;
 

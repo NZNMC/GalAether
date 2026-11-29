@@ -619,7 +619,10 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                     runCatching {
                         com.galstruo.app.data.kungal.KungalApi.resourceLinks(item.id)
                     }.getOrElse { e ->
-                        netdiskError = "拿不到这条资源的下载链接：${e.message ?: "网络异常"}"
+                        // 直接用 KungalApi 抛出的可读原因（它已经把
+                        // "需要登录"/"资源打不开"/"服务端异常" 分开了）。
+                        // 不再套一层"拿不到链接：" —— 那会把具体原因埋掉。
+                        netdiskError = e.message ?: "拿不到这条资源的下载链接"
                         return@launch
                     }
                 }
@@ -634,6 +637,30 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                     com.galstruo.app.data.netdisk.NetdiskResolver.canResolve(it)
                 }
                 val target = usable.firstOrNull() ?: links.first()
+
+                // ---- 第 1.5 步：这个网盘我们能不能自动解析？----
+                //
+                // 2026-11 实地调查：鲲galgame 现在大量用 share.nekogal.top
+                // 和 guangyapan.com，这两家都是纯 SPA、无公开 API，
+                // 本项目的解析器拿不到直链。
+                //
+                // 与其让用户卡在一个必然失败的 resolve 上，不如直接告诉他
+                // "这个网盘要手动下载"，并保留「链接」按钮让他去浏览器里下。
+                // 这条判断能省掉一次 15 秒超时 + 一个看不懂的报错。
+                val pan = com.galstruo.app.data.netdisk.NetdiskResolver.Pan.of(target)
+                val autoResolvable = when (pan) {
+                    com.galstruo.app.data.netdisk.NetdiskResolver.Pan.NEKOGAL,
+                    com.galstruo.app.data.netdisk.NetdiskResolver.Pan.GUANGYA,
+                    com.galstruo.app.data.netdisk.NetdiskResolver.Pan.OTHER,
+                    -> false
+                    else -> com.galstruo.app.data.netdisk.NetdiskResolver.canResolve(target)
+                }
+                if (!autoResolvable) {
+                    netdiskError = "${pan.label}不能自动下载。" +
+                        "请点这条资源右边的「链接」，在浏览器里打开后手动保存。" +
+                        "（这是网盘本身的限制，不是应用出错）"
+                    return@launch
+                }
 
                 // ---- 第 2 步：解析 + 下载 ----
                 // 提取码从资源自带的 code 字段取（比从 URL 猜更准）
