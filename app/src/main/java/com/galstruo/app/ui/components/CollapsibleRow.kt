@@ -160,6 +160,20 @@ fun MoreSectionHeader(modifier: Modifier = Modifier) {
         "更多",
         style = AppText.metaTiny,
         color = MaterialTheme.colorScheme.outline,
-        modifier = modifier.padding(top = Sp.chunk, bottom = 2.dp),
+        // ============================================================
+        // ★ 水平 padding（用户报「更多两个字有三分之一露在屏幕外面」）
+        // ============================================================
+        //
+        // 之前只有 `.padding(top = Sp.chunk, bottom = 2.dp)` —— 没有左右边距。
+        // 调用方 `item(key = "more_header") { MoreSectionHeader() }` 也没给，
+        // 于是文字的起笔位置就在屏幕 x=0，字被屏幕边缘切掉一部分。
+        //
+        // 加 Sp.gutter 后和下面的折叠行、上面的资源区左边缘完全对齐。
+        modifier = modifier.padding(
+            start = Sp.gutter,
+            end = Sp.gutter,
+            top = Sp.chunk,
+            bottom = 2.dp,
+        ),
     )
 }

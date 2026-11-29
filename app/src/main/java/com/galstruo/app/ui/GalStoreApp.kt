@@ -382,10 +382,50 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             navArgument("id") { type = NavType.StringType },
                         ),
                     ) { entry ->
+                        // ============================================================
+                        // nm/{id} 现在是**纯解析入口**，不再是完整的 NextMoe 详情页
+                        // ============================================================
+                        //
+                        // 用户报：
+                        // > 点时间轴/随机随便点一部 gal 会先跳 NextMoe 的资源排版
+                        // > 然后迅速跳转月幕的资源排版
+                        // > 从会社页点进来则是 NextMoe 排版向下滑动后才跳月幕
+                        //
+                        // 根因：旧代码这里直接渲染 NextMoeDetailScreen（完整版式），
+                        // 它的资源桥接块异步查到月幕 gid 后才跳转 —— 于是用户
+                        // 必然看到两个页面依次闪过，从会社页（数据已缓存）进来
+                        // 甚至能滑到一半才被跳走。
+                        //
+                        // 现在入口页只做"解析 → 直接跳"，全程只有一个 loading，
+                        // 用户只看到一种资源排版。
+                        val workId = entry.arguments?.getString("id").orEmpty()
+                        com.galstruo.app.ui.screens.NextMoeEntryScreen(
+                            workId = workId,
+                            onBack = { navController.popBackStack() },
+                            onResolved = { g ->
+                                // 用 replace 语义：把自己从栈里换掉，
+                                // 这样在月幕详情页按返回会直接回到上一个列表页，
+                                // 不会又退回这个过渡页再跳一次
+                                navController.navigate(openGameRoute(g)) {
+                                    popUpTo("nm/{id}") { inclusive = true }
+                                }
+                            },
+                            onOpenNextMoeDetail = {
+                                // 月幕没收录时的退路：看 NextMoe 的元数据版式
+                                navController.navigate("nmraw/" + Uri.encode(workId))
+                            },
+                        )
+                    }
+                    // ---- NextMoe 原始详情页（月幕没收录时的退路）----
+                    composable(
+                        route = "nmraw/{id}",
+                        arguments = listOf(
+                            navArgument("id") { type = NavType.StringType },
+                        ),
+                    ) { entry ->
                         NextMoeDetailScreen(
                             workId = entry.arguments?.getString("id").orEmpty(),
                             onBack = { navController.popBackStack() },
-                            // 会社/元数据来自 NextMoe，资源走月幕 —— 这里把桥接打通
                             onOpenYmgalGame = { g ->
                                 navController.navigate(openGameRoute(g))
                             },

@@ -49,6 +49,10 @@ import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.clickable
 
 /**
  * 网盘登录页。
@@ -86,11 +90,15 @@ fun NetdiskLoginScreen(
             ?: NetdiskLogin.Pan.QUARK
     }
 
+    // 浏览器退路需要 startActivity
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var webView by remember { mutableStateOf<WebView?>(null) }
     var loading by remember { mutableStateOf(true) }
     var loggedIn by remember { mutableStateOf(NetdiskLogin.isLoggedIn(pan)) }
     var hint by remember { mutableStateOf("在下面登录，登录成功后会自动保存") }
+    // WebView 初始化 / 加载失败的原因。非空时显示说明而不是白屏或闪退。
+    var webViewError by remember { mutableStateOf<String?>(null) }
 
     /**
      * 抓 Cookie 并判断是否已登录。
@@ -181,54 +189,97 @@ fun NetdiskLoginScreen(
                     .fillMaxWidth()
                     .weight(1f),
                 factory = { ctx ->
-                    WebView(ctx).apply {
-                        webView = this
-                        // 登录页需要 JS
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.databaseEnabled = true
-                        // 用正常浏览器 UA：有些网盘会拦"非官方客户端"，
-                        // 伪装成普通 Chrome 最安全
-                        settings.userAgentString =
-                            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
-                                "(KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
+                    // ============================================================
+                    // ★ WebView 创建必须包 runCatching（用户报的退出应用问题）
+                    // ============================================================
+                    //
+                    // 用户报：
+                    // > 我的页面点击网盘登录依旧会退出应用 不会在应用里完成登录抓取token
+                    //
+                    // 这个页面和鲲galgame 登录页是同一个毛病：`WebView(ctx)` 裸调用。
+                    // WebView 在以下情况会**同步抛异常**，直接崩到 Activity 层，
+                    // 用户看到的就是"点了就退出"：
+                    //  1. Android System WebView 提供者被停用 / 精简 ROM 缺失
+                    //  2. WebView 数据目录损坏（多次强杀后常见）
+                    //  3. 系统 WebView 版本过旧，拒绝创建
+                    //
+                    // 包一层后：失败时把原因写进 webViewError 状态，
+                    // 界面显示说明 + 退路，而不是闪退。
+                    val created = runCatching {
+                        WebView(ctx).apply {
+                            webView = this
+                            // 登录页需要 JS
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.databaseEnabled = true
+                            // 用正常浏览器 UA：有些网盘会拦"非官方客户端"，
+                            // 伪装成普通 Chrome 最安全
+                            settings.userAgentString =
+                                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
+                                    "(KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
 
-                        // 允许多窗口（有些登录会弹新窗口）
-                        settings.setSupportMultipleWindows(false)
-                        settings.javaScriptCanOpenWindowsAutomatically = true
+                            // 允许多窗口（有些登录会弹新窗口）
+                            settings.setSupportMultipleWindows(false)
+                            settings.javaScriptCanOpenWindowsAutomatically = true
 
-                        CookieManager.getInstance().apply {
-                            setAcceptCookie(true)
-                        }
-                        // 第三方登录（QQ / 微信 / 支付宝）需要这个。
-                        // 不能写在 CookieManager 的 apply 里 —— 它的接收者是
-                        // CookieManager，不是 WebView，`this` 会是错的。
-                        CookieManager.getInstance()
-                            .setAcceptThirdPartyCookies(this, true)
-
-                        webViewClient = object : WebViewClient() {
-                            override fun onPageStarted(
-                                v: WebView?,
-                                url: String?,
-                                favicon: Bitmap?,
-                            ) {
-                                loading = true
+                            CookieManager.getInstance().apply {
+                                setAcceptCookie(true)
                             }
+                            // 第三方登录（QQ / 微信 / 支付宝）需要这个。
+                            // 不能写在 CookieManager 的 apply 里 —— 它的接收者是
+                            // CookieManager，不是 WebView，`this` 会是错的。
+                            CookieManager.getInstance()
+                                .setAcceptThirdPartyCookies(this, true)
 
-                            override fun onPageFinished(v: WebView?, url: String?) {
-                                loading = false
-                                if (v != null) {
-                                    // 页面加载完就试抓一次
-                                    tryCapture(v)
-                                    // Cookie 可能是异步写入的，稍等再试一次
-                                    v.postDelayed({
-                                        runCatching { tryCapture(v) }
-                                    }, 900)
+                            // ★ webChromeClient 必须设置。网盘登录页普遍用
+                            //   JS 弹窗（"请确认登录"之类），没有 ChromeClient
+                            //   这些弹窗会被静默吞掉 → 表现为"点了没反应"。
+                            webChromeClient = android.webkit.WebChromeClient()
+
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageStarted(
+                                    v: WebView?,
+                                    url: String?,
+                                    favicon: Bitmap?,
+                                ) {
+                                    loading = true
+                                }
+
+                                override fun onPageFinished(v: WebView?, url: String?) {
+                                    loading = false
+                                    if (v != null) {
+                                        // 页面加载完就试抓一次
+                                        tryCapture(v)
+                                        // Cookie 可能是异步写入的，稍等再试一次
+                                        v.postDelayed({
+                                            runCatching { tryCapture(v) }
+                                        }, 900)
+                                    }
+                                }
+
+                                override fun onReceivedError(
+                                    v: WebView?,
+                                    request: android.webkit.WebResourceRequest?,
+                                    error: android.webkit.WebResourceError?,
+                                ) {
+                                    // 主框架失败要告诉用户，不能白屏干等
+                                    if (request?.isForMainFrame == true) {
+                                        loading = false
+                                        webViewError =
+                                            "登录页加载失败：${error?.description ?: "网络异常"}"
+                                    }
                                 }
                             }
-                        }
 
-                        loadUrl(pan.loginUrl)
+                            loadUrl(pan.loginUrl)
+                        }
+                    }.getOrElse { e ->
+                        webViewError = e.message ?: "WebView 无法初始化"
+                        null
+                    }
+                    // AndroidView 的 factory 返回 null 会崩，给个透明占位
+                    created ?: android.view.View(ctx).apply {
+                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
                     }
                 },
                 update = { /* WebView 状态自己管，不需要重组更新 */ },
@@ -251,6 +302,96 @@ fun NetdiskLoginScreen(
                         "完成",
                         style = AppText.button,
                         color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
+            }
+        }
+    }
+
+    // ============================================================
+    // WebView 打不开时的错误界面（不闪退）
+    // ============================================================
+    //
+    // 用户报「我的页面点击网盘登录依旧会退出应用」。WebView 创建失败
+    // 已被 runCatching 拦住，走到这里来显示原因 + 退路。
+    //
+    // 退路：用系统浏览器打开同一个登录页。Cookie 由浏览器持有，
+    // 本 App 抓不到 —— 但至少能让用户确认账号可用，也能复制粘贴
+    // 自己想要的内容。更重要的是**不闪退**。
+    webViewError?.let { err ->
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surface),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier.padding(horizontal = 30.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    Icons.Rounded.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(44.dp),
+                )
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    "登录页打不开",
+                    style = AppText.section,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    err,
+                    style = AppText.metaTiny,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "常见原因：系统的「Android System WebView」被停用或需要更新。\n" +
+                        "设置 → 应用 → Android System WebView → 启用/更新后重试。",
+                    style = AppText.metaTiny,
+                    color = MaterialTheme.colorScheme.outline,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                Spacer(Modifier.height(20.dp))
+                // 退路：先用系统浏览器把账号登好
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.primary)
+                        .clickable {
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(pan.loginUrl),
+                                    )
+                                )
+                            }
+                        }
+                        .padding(horizontal = 22.dp, vertical = 11.dp),
+                ) {
+                    Text(
+                        "用浏览器打开",
+                        style = AppText.meta,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
+                Spacer(Modifier.height(Sp.item))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clickable { onBack() }
+                        .padding(horizontal = 22.dp, vertical = 11.dp),
+                ) {
+                    Text(
+                        "返回",
+                        style = AppText.meta,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }

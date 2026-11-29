@@ -32,11 +32,42 @@ data class SearchGalItem(val name: String, val url: String)
 object SearchGalApi {
 
     /** 公开接口服务器,按优先级排列(实测第一台可用) */
+    /**
+     * 搜索服务器列表，**按实测可用性排序**。
+     *
+     * ## 用户报的错误（2026-11 实测）
+     * > 点击查找资源 点击网盘分类 点击查找资源 点击下载
+     * > 报错 HTTP 500: {"code":500,"msg":"未提供API Key（请在请求头X-API-Key
+     * > 或URL参数token中提供）",...}
+     *
+     * 对四台服务器实测（multipart POST /gal，body 里 game=Summer Pockets）：
+     * ```
+     * vercel.api.searchgal.top    → "Payment required"        ← 已转付费，402
+     * cf.api.searchgal.top        → "<!DOCTYPE html>"         ← 返回 HTML 壳，不是 SSE
+     * netlify.api.searchgal.top   → {"total":26}              ← 可用
+     * gal.0721ciallo.top          → {"total":17}              ← 可用
+     * ```
+     *
+     * 前三台里有两台坏了，而 `vercel` 原本排在**第一位** ——
+     * 每次搜索第一枪就打在一个付费墙上。
+     *
+     * 虽然 [search] 的 try/catch 会换下一台，但有两个副作用：
+     * 1. 白白浪费一次往返（用户感到"点了要等很久才出结果"）
+     * 2. 某些部署下 `vercel` 的 402 响应体可能被当成 SSE 流去解析，
+     *    解析出脏行 → 抛出的错误信息就是那段 JSON 里的 msg，
+     *    用户看到的就是"未提供API Key"这种完全对不上号的提示
+     *
+     * ## 现在的顺序
+     * 把两台实测可用的排前面，坏的后置（保留是为了它们哪天恢复）。
+     */
     private val servers = listOf(
-        "https://vercel.api.searchgal.top",
-        "https://cf.api.searchgal.top",
         "https://netlify.api.searchgal.top",
         "https://gal.0721ciallo.top",
+        // ---- 以下两台当前不可用，保留作备份 ----
+        // vercel: 2026-11 实测返回 402 Payment required（已转付费）
+        // cf: 2026-11 实测返回 HTML 页面而非 SSE 流
+        "https://vercel.api.searchgal.top",
+        "https://cf.api.searchgal.top",
     )
 
     private const val UA =
@@ -100,10 +131,48 @@ object SearchGalApi {
             .post(body)
             .build()
         currentClient().newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+            // ============================================================
+            // ★ 非 2xx 一律跳过这一台（含 402 Payment required）
+            // ============================================================
+            //
+            // 用户看到的那个报错：
+            // > HTTP 500: {"code":500,"msg":"未提供API Key（请在请求头
+            // > X-API-Key或URL参数token中提供）","success":false,...}
+            //
+            // 这段 JSON 不是标准 SSE 行，旧代码在
+            // `if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")`
+            // 之后会被抛到 search() 的 catch 里换下一台 —— 理论上不会显示给用户。
+            //
+            // 但如果服务器返回的是 **2xx 状态码 + 错误 JSON 体**
+            // （有些网关会把后端错误包装成 200），就会走进下面按行解析的分支：
+            //   - 那行 JSON 解析成功（是合法 JSON）
+            //   - 没有 done / total / progress / result 字段
+            //   - 于是被静默跳过，直到读不出行 → `throw IOException("搜索流中断")`
+            //   - 最终 lastError 是"搜索流中断"，而界面上某个地方
+            //     可能把服务端原文丢了回来
+            //
+            // 现在加两层防护：
+            // 1. 状态码非 2xx → 明确记录原因（含 402 付费墙）
+            // 2. 响应体看起来是错误 JSON（有 error/code/msg 但无 result）
+            //    → 判定这台服务器不可用，立刻换下一台，不要把脏数据当结果
+            if (!resp.isSuccessful) {
+                throw IOException(
+                    when (resp.code) {
+                        402 -> "搜索服务器已转为付费（HTTP 402）"
+                        401, 403 -> "搜索服务器需要鉴权（HTTP ${resp.code}）"
+                        else -> "HTTP ${resp.code}"
+                    }
+                )
+            }
+            val contentType = resp.body?.contentType()?.toString().orEmpty()
+            // SSE 流必须是 text/event-stream；如果是 text/html 说明打到了网页壳
+            if (contentType.contains("text/html", ignoreCase = true)) {
+                throw IOException("搜索服务器返回了网页而不是数据流")
+            }
             val source = resp.body?.source() ?: throw IOException("空响应")
             val platforms = mutableListOf<SearchGalPlatform>()
             var done = false
+            var sawErrorPayload = false
             source.use {
                 while (!done) {
                     val line = it.readUtf8Line() ?: break
@@ -112,6 +181,17 @@ object SearchGalApi {
                         JsonParser.parseString(line).asJsonObject
                     } catch (e: Exception) {
                         continue
+                    }
+                    // 错误体识别：有 error 或 msg，且没有 result/total/done/progress
+                    val looksLikeError = (obj.has("error") || obj.has("msg")) &&
+                        !obj.has("result") && !obj.has("total") &&
+                        !obj.has("done") && !obj.has("progress")
+                    if (looksLikeError) {
+                        sawErrorPayload = true
+                        val reason = obj.get("msg")?.asString
+                            ?: obj.get("error")?.asString
+                            ?: "服务端返回错误"
+                        throw IOException(reason)
                     }
                     if (obj.get("done")?.asBoolean == true) {
                         done = true
