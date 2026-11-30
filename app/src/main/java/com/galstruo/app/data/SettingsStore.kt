@@ -130,6 +130,36 @@ data class UiSettings(
      */
     val tabletTwoPane: Boolean = false,
 
+    // ---- 液态玻璃（Liquid Glass）----
+
+    /**
+     * 液态玻璃总开关。
+     *
+     * ## 它控制什么
+     * 打开后底部导航栏换成液态玻璃胶囊（背景模糊 + 边缘折射 +
+     * 选中块弹性滑动）；设置页的开关/滑块也可以用玻璃材质。
+     *
+     * ## 为什么给总开关
+     * 液态玻璃是**实时的 GPU 效果**（RuntimeShader 做折射），
+     * 在中低端机上是可感知的耗电与掉帧来源。给一个总开关，
+     * 用户可以按自己机型决定。
+     *
+     * 默认 `false` —— 升级后外观完全不变，想要的人自己去开。
+     * 这个默认值和 [tabletMode] 一致：所有视觉改动都是 opt-in。
+     */
+    val glassEnabled: Boolean = false,
+
+    /**
+     * 液态玻璃的**分组开关**：只给导航栏用还是全都用。
+     *
+     * - `false`（默认）：只有导航栏是玻璃，按钮/开关/滑块保持 M3 原样
+     * - `true`：设置页的开关和滑块也换成玻璃版
+     *
+     * 分成两档是因为导航栏是"主要视觉锚点"，换成玻璃收益最大；
+     * 而设置页有几十个开关，全部玻璃化会明显增加 GPU 负载。
+     */
+    val glassEverywhere: Boolean = false,
+
     // ---- 云同步(GitHub 设备码授权 + WebDAV) ----
     val githubToken: String = "",        // GitHub OAuth 令牌(只存本机,不上云)
     val githubUser: String = "",         // GitHub 用户名(登录后显示)
@@ -196,6 +226,8 @@ class SettingsStore(private val context: Context) {
             showHomeResume = p[KEY_HOME_RESUME] ?: true,
             tabletMode = p[KEY_TABLET_MODE] ?: false,
             tabletTwoPane = p[KEY_TABLET_TWO_PANE] ?: false,
+            glassEnabled = p[KEY_GLASS] ?: false,
+            glassEverywhere = p[KEY_GLASS_EVERYWHERE] ?: false,
             githubToken = p[KEY_GH_TOKEN] ?: "",
             githubUser = p[KEY_GH_USER] ?: "",
             githubAvatar = p[KEY_GH_AVATAR] ?: "",
@@ -341,6 +373,16 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[KEY_TABLET_TWO_PANE] = on }
     }
 
+    /** 液态玻璃总开关 */
+    suspend fun setGlassEnabled(on: Boolean) {
+        context.dataStore.edit { it[KEY_GLASS] = on }
+    }
+
+    /** 液态玻璃是否也用于按钮/开关/滑块（默认只用于导航栏） */
+    suspend fun setGlassEverywhere(on: Boolean) {
+        context.dataStore.edit { it[KEY_GLASS_EVERYWHERE] = on }
+    }
+
     suspend fun setShowHomeResume(on: Boolean) {
         context.dataStore.edit { it[KEY_HOME_RESUME] = on }
     }
@@ -431,6 +473,8 @@ class SettingsStore(private val context: Context) {
             it[KEY_HOME_RESUME] = s.showHomeResume
             it[KEY_TABLET_MODE] = s.tabletMode
             it[KEY_TABLET_TWO_PANE] = s.tabletTwoPane
+            it[KEY_GLASS] = s.glassEnabled
+            it[KEY_GLASS_EVERYWHERE] = s.glassEverywhere
             it[KEY_GH_TOKEN] = s.githubToken
             it[KEY_GH_USER] = s.githubUser
             it[KEY_GH_AVATAR] = s.githubAvatar
@@ -483,6 +527,10 @@ class SettingsStore(private val context: Context) {
     // ---- 平板 / 大屏 ----
     val KEY_TABLET_MODE = booleanPreferencesKey("tablet_mode_v1")
     val KEY_TABLET_TWO_PANE = booleanPreferencesKey("tablet_two_pane_v1")
+
+    // ---- 液态玻璃 ----
+    val KEY_GLASS = booleanPreferencesKey("glass_enabled_v1")
+    val KEY_GLASS_EVERYWHERE = booleanPreferencesKey("glass_everywhere_v1")
         val KEY_GH_TOKEN = stringPreferencesKey("github_token")
         val KEY_GH_USER = stringPreferencesKey("github_user")
         val KEY_GH_AVATAR = stringPreferencesKey("github_avatar")

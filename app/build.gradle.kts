@@ -5,7 +5,25 @@ plugins {
 
 android {
     namespace = "com.galstruo.app"
+
+    // ============================================================
+    // compileSdk 37 → 37.1（2026-11 版本升级连带）
+    // ============================================================
+    //
+    // Compose BOM 2026.11.01 带的是 Compose 1.13.0，它的 AAR metadata 要求：
+    // ```
+    // Dependency 'androidx.compose.foundation:foundation-android:1.13.0'
+    // requires libraries and applications that depend on it to compile
+    // against version 37.1 or later of the Android APIs.
+    // :app is currently compiled against android-37.0.
+    // ```
+    //
+    // AGP 9 起 compileSdk 支持 minor 版本（`release(37) { minorApiLevel = 1 }`
+    // 或直接写 `compileSdk = 37` + `compileSdkMinor`）。
+    // 这里用最直接的写法：`compileSdkVersion("android-37.1")` 等价的
+    // 数值形式 `compileSdk = 37` 加下面的 compileSdkMinor。
     compileSdk = 37
+    compileSdkMinor = 1
 
     defaultConfig {
         applicationId = "com.galstruo.app"
@@ -48,7 +66,7 @@ kotlin {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2024.09.03"))
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.core:core-ktx:1.13.1")
     // 纯函数单测(离线可用:JUnit 已在本地 gradle 缓存里)
     testImplementation("junit:junit:4.13.2")
@@ -67,4 +85,33 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.compose.material:material-icons-extended")
+
+    // ============================================================
+    // Liquid Glass（液态玻璃）
+    // ============================================================
+    //
+    // ## 这两个是什么
+    // `Kyant0/AndroidLiquidGlass`（4882 star，Apache-2.0）是 Compose 的
+    // 液态玻璃效果库。它的 README 明确写着：
+    // > The library does not include any high-level components;
+    // > you will need to create your own.
+    //
+    // 也就是说 **backdrop 只提供底层绘制能力**（模糊 / 折射 / 振动感），
+    // 官方示例里的按钮、开关、滑块、胶囊栏都在 `app` 模块里当 demo 放着，
+    // 要自己拷。所以项目里 `ui/glass/` 下的组件是基于它自己写的，
+    // 不是从这里导入的。
+    //
+    // ## 版本 2.0.1 的选择理由
+    // ```
+    // 2.0.1  → kotlin-stdlib 2.4.10 + jetbrains-compose 1.12.0
+    // 1.0.6  → kotlin-stdlib 2.3.10 + androidx-foundation 1.10.3
+    // ```
+    // 我们升到了 Kotlin 2.4.21，所以 2.0.1 可用 —— 它的效果最全
+    // （新版加了 `drawPlainBackdrop` 和更完整的 InnerShadow）。
+    //
+    // ## shapes 是必须的
+    // `backdrop` 的 `shape` 参数接受 `com.kyant.shapes` 的类型（如 `Capsule()`），
+    // 不是 Compose 自己的 `Shape`。少了这个依赖会编不过。
+    implementation("io.github.kyant0:backdrop:2.0.1")
+    implementation("io.github.kyant0:shapes:1.2.1")
 }

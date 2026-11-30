@@ -632,54 +632,56 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                         )
                     }
                 } else {
-                    // ---- 手机：悬浮胶囊底栏 ----
+                    // ============================================================
+                    // 手机：底部导航（普通胶囊 / 液态玻璃胶囊 二选一）
+                    // ============================================================
+                    //
+                    // 导航跳转逻辑两种外观完全共用 —— 见下面 onNav 那段注释
+                    // （「我的 → 游戏库 → 再点我的」点不动那个 bug 的修法）。
+                    val goTo: (String) -> Unit = onNav@{ route ->
+                        if (currentRoute == route) {
+                            // 已经在目标页，不重复跳转
+                            return@onNav
+                        }
+                        navController.navigate(route) {
+                            popUpTo("home") {
+                                // 保留各 tab 的滚动位置与页面状态 ——
+                                // 切回来时不应该回到顶部
+                                saveState = true
+                                // home 本身留在栈里当根，不一起弹掉
+                                inclusive = false
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+
                     androidx.compose.foundation.layout.Box(
                         Modifier
                             .fillMaxSize()
                             .wrapContentHeight(androidx.compose.ui.Alignment.Bottom)
                     ) {
-                        com.galstruo.app.ui.kit.FloatingNavBar(
-                            items = navItems,
-                            currentRoute = currentRoute.orEmpty(),
-                            onNavigate = onNav@ { route ->
-                                // ====================================================
-                                // 底栏跳转：不能 popUpTo(startDestination)
-                                // ====================================================
-                                //
-                                // ## 之前的 bug
-                                // 「我的 → 游戏库 → 再点我的」点不动。
-                                //
-                                // 根因：`popUpTo(startDestination) { saveState = true }`
-                                // 把 home 之上的所有条目弹掉。
-                                // 点「游戏库」时：栈 = [home, library]
-                                // 再点「我的」时：popUpTo(home) 弹掉 library，
-                                //   同时 restoreState=true 试图恢复 profile 的旧状态 ——
-                                //   而 profile 从没被 saveState 保存过（它不是被 pop 的，
-                                //   是被 navigate 覆盖的），恢复失败后 NavController
-                                //   认为当前就在目标上，launchSingleTop 把跳转吞掉。
-                                // 结果：点击事件发出去了，界面没动。
-                                //
-                                // ## 正确做法
-                                // 底栏是**平级导航**，不是层级导航。
-                                // 已经在目标就直接返回；否则 pop 到 home 但保留 home 本身，
-                                // 再进入目标。显式写 inclusive = false 表明意图。
-                                if (currentRoute == route) {
-                                    // 已经在目标页，不重复跳转
-                                    return@onNav
-                                }
-                                navController.navigate(route) {
-                                    popUpTo("home") {
-                                        // 保留各 tab 的滚动位置与页面状态 ——
-                                        // 切回来时不应该回到顶部
-                                        saveState = true
-                                        // home 本身留在栈里当根，不一起弹掉
-                                        inclusive = false
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                        )
+                        if (uiSettings.glassEnabled) {
+                            // ---- 液态玻璃胶囊 ----
+                            //
+                            // 需要 backdrop 告诉它"抓哪层像素"。这里直接用
+                            // GlassBackdropHost 给的页面底色 —— 玻璃的
+                            // vibrancy + blur + lens 会把那层处理成磨砂质感。
+                            com.galstruo.app.ui.glass.GlassBackdropHost { backdrop ->
+                                com.galstruo.app.ui.glass.LiquidGlassNavBar(
+                                    items = navItems,
+                                    currentRoute = currentRoute.orEmpty(),
+                                    onNavigate = goTo,
+                                    backdrop = backdrop,
+                                )
+                            }
+                        } else {
+                            com.galstruo.app.ui.kit.FloatingNavBar(
+                                items = navItems,
+                                currentRoute = currentRoute.orEmpty(),
+                                onNavigate = goTo,
+                            )
+                        }
                     }
                 }
             }

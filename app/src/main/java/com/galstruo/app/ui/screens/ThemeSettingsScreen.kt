@@ -437,6 +437,58 @@ fun ThemeSettingsScreen(
             GroupGap()
             GroupedSection(title = "外观") {
                 // ============================================================
+                // 液态玻璃（用户要求：设置页做开关）
+                // ============================================================
+                //
+                // 玻璃是实时 GPU 效果（RuntimeShader 做边缘折射），
+                // 中低端机上能感知到耗电和掉帧。所以：
+                // 1. 默认关闭，升级后外观不变
+                // 2. 给一个总开关 + 一个"是否到处都用"的分档
+                //
+                // 为什么分两档而不是一个开关：
+                // 导航栏是主要视觉锚点，换成玻璃收益最大；而设置页有
+                // 几十个开关，全部玻璃化会明显增加 GPU 负载。
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("液态玻璃", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "底部导航栏换成磨砂玻璃材质,切换时选中块会弹性滑动。" +
+                                "低端机若感觉耗电变快可以关掉",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = uiSettings.glassEnabled,
+                        onCheckedChange = { scope.launch { settings.setGlassEnabled(it) } },
+                    )
+                }
+                // "到处都用"是子选项，只有开了总开关才有意义
+                if (uiSettings.glassEnabled) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("开关也用玻璃", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "设置页的开关换成玻璃版。项目多时会更耗电,建议只在高端机上开",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = uiSettings.glassEverywhere,
+                            onCheckedChange = { scope.launch { settings.setGlassEverywhere(it) } },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                // ============================================================
                 // 平板模式（用户要求：在设置里用按钮开）
                 // ============================================================
                 //
