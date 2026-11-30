@@ -19,3 +19,4 @@ HANDOFF.md
 
 # JVM 崩溃日志（构建 OOM 时产生，不该进仓库）
 hs_err_pid*.log
+replay_pid*.log
