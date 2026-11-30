@@ -161,6 +161,7 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
     CompositionLocalProvider(
         LocalMotionEnabled provides motion,
         LocalDensity provides LocalDensity.current.let { Density(it.density, fontScale = fontScale) },
+        com.galstruo.app.ui.components.LocalGlassBackgroundTransparent provides uiSettings.glassEnabled,
         LocalShowJapaneseNames provides uiSettings.showJapaneseNames,
         LocalShowNsfw provides uiSettings.showNsfw,
         LocalSpoilerGate provides uiSettings.spoilerGate,
@@ -200,6 +201,25 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
         }
 
         Box(Modifier.fillMaxSize()) {
+            // ============================================================
+            // 液态玻璃的「光斑底层」（开玻璃时才画）
+            // ============================================================
+            //
+            // 这是让玻璃不像塑料的**决定性一层**。
+            //
+            // 官方 demo 的 backdrop 后面是一张贴图壁纸，玻璃抓的是照片像素
+            // —— 有明暗、有色彩，模糊折射后才显出玻璃质感。
+            // 我们的页面底色是 surfaceContainerLowest 一个纯色，
+            // 玻璃抓纯色 → 模糊后还是纯色 → 就是一块磨砂塑料。
+            //
+            // 这层画在内容**背后**，并且和 NavHost 在同一个 backdrop 录制
+            // 范围内，所以玻璃能抓到这些光斑。
+            //
+            // 关掉玻璃时不画：三团大半径径向渐变在低端机上也是要算的。
+            if (uiSettings.glassEnabled) {
+                com.galstruo.app.ui.glass.GlassLightField(Modifier.fillMaxSize())
+            }
+
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                 // 关键:只让 Scaffold 负责**底部**系统栏 inset。

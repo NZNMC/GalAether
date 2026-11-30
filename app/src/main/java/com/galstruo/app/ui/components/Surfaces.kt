@@ -59,9 +59,45 @@ import com.galstruo.app.ui.theme.Sp
  *
  * 这一条是「不要颜色分割线」的技术前提：一旦页面底色和被内容色拉开差距，
  * 屏幕上就会自然而然地出现"色块边界"。所以底色必须几乎与内容同色。
+ *
+ * ## 液态玻璃开启时返回透明
+ *
+ * 这是让玻璃真的像玻璃的**关键一环**。
+ *
+ * 玻璃的原理是「抓身后像素 → 模糊 → 折射 → 画回来」。
+ * 它抓到的必须是**有层次的内容**（明暗、色彩变化），
+ * 模糊和折射才有效果。
+ *
+ * 但项目里 13 个页面各自都画了一层 `pageBackground` 纯色。
+ * 如果这些纯色盖住了全局的光斑层（[com.galstruo.app.ui.glass.GlassLightField]），
+ * 玻璃抓到的还是纯色 —— 模糊后是同色，折射也没东西可折，
+ * 结果就是一块磨砂塑料。用户原话："并没有液态玻璃 反而像固态塑料"。
+ *
+ * 所以开玻璃时这里返回 `Color.Transparent`：
+ * - 页面不再自己盖底色
+ * - 底下的光斑层露出来
+ * - 玻璃抓到光斑 → 有明暗梯度 → 显出液体质感
+ *
+ * 关掉玻璃时返回原来的 `surfaceContainerLowest`，视觉**完全不变**。
+ *
+ * 一处改动（这里）比改 13 个页面安全得多 —— 那些页面写的是
+ * `.background(pageBackground)`，语义不变，只是这个颜色变透明了。
  */
 val pageBackground: Color
-    @Composable get() = MaterialTheme.colorScheme.surfaceContainerLowest
+    @Composable get() = if (com.galstruo.app.ui.components.LocalGlassBackgroundTransparent.current) {
+        Color.Transparent
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLowest
+    }
+
+/**
+ * 页面是否应该让出底色（把背景交给光斑层 + 液态玻璃）。
+ *
+ * 由 `GalStoreApp` 在顶层 provide：开启液态玻璃时为 true。
+ * 默认 false = 保持原样，任何没接这个 Local 的地方行为不变。
+ */
+val LocalGlassBackgroundTransparent =
+    androidx.compose.runtime.staticCompositionLocalOf { false }
 
 /** 内容色（与页面底色只差一丝，靠 hairline 而不是色差区分） */
 val panelColor: Color
