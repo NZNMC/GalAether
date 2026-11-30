@@ -16,3 +16,6 @@ releases/
 .ymgal_dev.html
 # 本地交接文档:含 GitHub OAuth Client Secret 与个人邮箱,绝不进仓库
 HANDOFF.md
+
+# JVM 崩溃日志（构建 OOM 时产生，不该进仓库）
+hs_err_pid*.log
