@@ -1,6 +1,5 @@
 package com.galstruo.app.data.netdisk
 
-import com.galstruo.app.data.network.NetConfig
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
@@ -11,7 +10,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 import com.galstruo.app.core.readJson
 
@@ -175,18 +173,29 @@ object TianyiResolver {
         return null
     }
 
-    private fun client(cookie: String) = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .followRedirects(false)
-        .addInterceptor { chain ->
+    private fun client(cookie: String) = NetdiskHttp.newClient(
+        connectSeconds = 12,
+        readSeconds = 25,
+        followRedirects = false,
+        interceptor = okhttp3.Interceptor { chain ->
             chain.proceed(
                 chain.request().newBuilder().header("Cookie", cookie).build()
             )
-        }
-        .also { NetConfig.apply(it) }
-        .build()
+        },
+    )
 
+    /**
+     * GET 一个天翼接口并解析 JSON。
+     *
+     * ## 旧实现的两个问题
+     * 1. **不检查 HTTP 状态**：401/403/500 的响应体被当成正常 JSON 往下传，
+     *    于是"登录失效"最终表现成"天翼云盘没有返回直链"，用户完全看不出
+     *    该去重新登录。这正是 `NeedLogin` 分支（`res_code == -10001`）几乎
+     *    永远走不到的原因 —— 请求在更早的地方就已经失败并被吞成 null。
+     * 2. **解析失败一律返回 null**：`res_code != 0` 的业务错误也就丢了。
+     *
+     * 现在：非 2xx 直接抛带状态码的异常；解析失败也抛，让上层能分类。
+     */
     private fun getJson(c: OkHttpClient, url: String, cookie: String): JsonObject? {
         val req = Request.Builder()
             .url(url)
@@ -198,10 +207,27 @@ object TianyiResolver {
             .build()
         return c.newCall(req).execute().use { resp ->
             val text = resp.readJson()
+
+            // 401/403：登录态问题，必须让用户知道要去登录
+            if (resp.code == 401 || resp.code == 403) {
+                throw NetdiskResolver.NeedLoginException(
+                    panKey = PAN_KEY,
+                    message = "天翼云盘登录已失效，请重新登录。",
+                )
+            }
+            if (!resp.isSuccessful) {
+                throw IOException("天翼云盘 HTTP ${resp.code}")
+            }
             if (text.isBlank()) return@use null
-            runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
+            runCatching { JsonParser.parseString(text).asJsonObject }.getOrElse {
+                // 返回的是 HTML（登录页 / 拦截页）而不是 JSON
+                throw IOException("天翼云盘返回了非 JSON 响应（可能是登录页）")
+            }
         }
     }
+
+    /** 与 `NetdiskLogin.Pan.TIANYI.panKey` 保持一致 */
+    private const val PAN_KEY = "tianyi"
 
     private fun JsonObject.strOrNull(k: String): String? =
         get(k)?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }

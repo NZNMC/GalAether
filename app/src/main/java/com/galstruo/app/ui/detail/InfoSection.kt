@@ -50,6 +50,7 @@ import com.galstruo.app.ui.theme.Sp
  *
  * 角色信息(声优/主角配角)也受同一闸门控制:安全模式下不展开次要角色。
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun InfoSection(
     detail: GameDetail,
@@ -88,18 +89,32 @@ fun InfoSection(
             )
             if (truncated) {
                 Spacer(Modifier.height(Sp.base))
-                Row(
+                // ============================================================
+                // ★ 修：按钮 + 一句 20+ 字的说明塞在同一个 Row 里，没有换行保护
+                // ============================================================
+                //
+                // 「展开全文」TextButton ≈ 86dp，后面跟
+                // 「安全模式已截断,避免剧透 · 可在设置里调整」共 21 个全角字 ≈ 252dp。
+                // 合计 338dp > 328dp 可用宽 —— **说明文字最后一个字被裁掉**，
+                // 而且 `SectionHeader` 之外这一行没有 maxLines，
+                // 说明文字一旦换行就会变成两行、和按钮的垂直居中对不齐。
+                //
+                // 改成 FlowRow：窄屏时说明文字整体掉到按钮下一行。
+                // 顺带把说明文字 `maxLines = 2 + Ellipsis` 兜底。
+                androidx.compose.foundation.layout.FlowRow(
                     Modifier.padding(horizontal = Sp.gutter),
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Sp.base),
+                    verticalArrangement = Arrangement.spacedBy(Sp.tight),
                 ) {
                     TextButton(onClick = { expanded = true }) {
-                        Text("展开全文", style = AppText.chip)
+                        Text("展开全文", style = AppText.chip, maxLines = 1, softWrap = false)
                     }
-                    Spacer(Modifier.width(Sp.base))
                     Text(
                         "安全模式已截断,避免剧透 · 可在设置里调整",
                         style = AppText.statLabel,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -153,11 +168,26 @@ fun InfoSection(
             Spacer(Modifier.height(Sp.section))
             SectionHeader("相关链接")
             Spacer(Modifier.height(Sp.base))
-            Row(
+            // ============================================================
+            // ★ 修：这一行是「不定数量的 TextButton 并排」，没有滚动也没有换行
+            // ============================================================
+            //
+            // 旧写法是 `Row(horizontalArrangement = spacedBy(8dp))` 里
+            // `websites.forEach { TextButton(w.title) }`。
+            // 一部 galgame 的官网常同时有：官网 / Steam / DLsite / Getchu / 推特 / PV
+            // —— 6 个链接就是 6 个 TextButton。每个按钮宽 = 标题文字 + 24dp 内容内边距，
+            // 6 个加起来轻松 500dp+，而可用宽只有 328dp。
+            // 结果：**只有前 3~4 个可见，后面的直接溢出到屏幕外，完全点不到**，
+            // 而且没有任何视觉提示说明"还有更多"。
+            //
+            // 改用 `FlowRow`：超出宽度自动换行。链接是数量不定、长度不定的集合，
+            // FlowRow 是它的正确容器（ExposedDropdownMenu 那种才是定宽 Row）。
+            androidx.compose.foundation.layout.FlowRow(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Sp.gutter),
-                horizontalArrangement = Arrangement.spacedBy(Sp.base),
+                horizontalArrangement = Arrangement.spacedBy(Sp.tight),
+                verticalArrangement = Arrangement.spacedBy(Sp.tight),
             ) {
                 websites.forEach { w ->
                     TextButton(onClick = {
@@ -165,7 +195,13 @@ fun InfoSection(
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(w.link)))
                         }
                     }) {
-                        Text(w.title ?: "链接", style = AppText.chip)
+                        Text(
+                            w.title ?: "链接",
+                            style = AppText.chip,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false,
+                        )
                     }
                 }
             }

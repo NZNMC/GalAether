@@ -2,7 +2,6 @@ package com.galstruo.app.data.netdisk
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,14 +10,20 @@ import org.junit.Test
  * 光鸭云盘解析器的**纯逻辑**单元测试。
  *
  * ## 这里测什么、不测什么
- * 光鸭的四个 API 端点实测都需要登录 token（`{"code":117,"msg":"无效token"}`），
- * 而 token 存在浏览器 `localStorage` 里、不是 Cookie —— 所以在没有真实
- * 账号的情况下**无法端到端测试网络链路**。
+ * 光鸭的分享链路是**匿名**的（`get_share_summary` / `get_share_access_token`
+ * / `get_share_page_files_list` / `get_share_download_url` 在不带 Authorization
+ * 时都进业务逻辑，回的是"参数/分享无效"而不是"未登录"）。
+ * 只有 `search_share_code` 需要登录 —— 而它是**取自己网盘文件**用的，
+ * 分享解析根本不该走它。
  *
- * 所以这里只锁两件能离线验证、且最容易回归的事：
+ * 没有真实分享链接的情况下无法端到端验证网络链路，所以这里锁三件
+ * 能离线验证、且最容易回归的事：
+ *
  * 1. **域名识别** —— 认不出光鸭，整个解析器就永远不会被触发
- * 2. **分享码提取** —— URL 形态很多，抽错了就等于查一个不存在的分享
- * 3. **localStorage dump 的 token 提取** —— 正则写错就永远拿不到 token
+ * 2. **shareId 提取** —— 光鸭的 shareId 就是 URL 路径最后一段，
+ *    抽错了就等于查一个不存在的分享
+ * 3. **提取码提取** —— `?code=` 要能拿到，否则有密码的分享必然失败
+ * 4. **localStorage dump 的 token 提取** —— 正则写错就永远拿不到 token
  */
 class GuangyaResolverTest {
 
@@ -53,6 +58,70 @@ class GuangyaResolverTest {
         for (u in others) {
             assertFalse("不该识别为光鸭: $u", GuangyaResolver.isGuangya(u))
         }
+    }
+
+    // ============================================================
+    // shareId 提取（= URL 路径最后一段）
+    // ============================================================
+
+    @Test
+    fun `从各种分享链接里抽出 shareId`() {
+        val cases = mapOf(
+            "https://www.guangyapan.com/s/abc123" to "abc123",
+            "https://guangyapan.com/s/abc123" to "abc123",
+            "https://gypan.com/s/abc123" to "abc123",
+            "https://www.guangyapan.com/share/xyz789" to "xyz789",
+            // 提取码在 query 里，不能污染 shareId
+            "https://www.guangyapan.com/s/abc123?code=1234" to "abc123",
+            // hash 路由
+            "https://www.guangyapan.com/#/share/abc123" to "abc123",
+            // 末尾斜杠
+            "https://www.guangyapan.com/s/abc123/" to "abc123",
+        )
+        for ((url, expected) in cases) {
+            assertEquals("从 $url 抽 shareId 失败", expected, GuangyaResolver.extractShareId(url))
+        }
+    }
+
+    @Test
+    fun `没有路径时抽不出 shareId`() {
+        assertNull(GuangyaResolver.extractShareId("https://www.guangyapan.com/"))
+        assertNull(GuangyaResolver.extractShareId("https://www.guangyapan.com"))
+    }
+
+    /**
+     * shareId 里带点/横线也要能抽出来。
+     *
+     * 用"跳过含 `.` 的段"这种朴素写法会把这类 ID 当成域名丢掉，
+     * 退回去拿 `s`，于是查一个必然不存在的分享。
+     */
+    @Test
+    fun `shareId 含点或横线时不被误当成域名`() {
+        assertEquals(
+            "abc.123",
+            GuangyaResolver.extractShareId("https://www.guangyapan.com/s/abc.123"),
+        )
+        assertEquals(
+            "a-b_c9",
+            GuangyaResolver.extractShareId("https://guangyapan.com/s/a-b_c9"),
+        )
+    }
+
+    // ============================================================
+    // 提取码
+    // ============================================================
+
+    @Test
+    fun `能从 query 里抽出提取码`() {
+        assertEquals(
+            "1234",
+            GuangyaResolver.extractCodeFromUrl("https://www.guangyapan.com/s/abc?code=1234"),
+        )
+        assertEquals(
+            "abcd",
+            GuangyaResolver.extractCodeFromUrl("https://www.guangyapan.com/s/abc?pwd=abcd"),
+        )
+        assertNull(GuangyaResolver.extractCodeFromUrl("https://www.guangyapan.com/s/abc"))
     }
 
     // ============================================================
@@ -93,32 +162,6 @@ class GuangyaResolverTest {
     }
 
     // ============================================================
-    // 未登录时的行为
-    // ============================================================
-
-    /**
-     * 没有 token 时必须抛 [NetdiskResolver.NeedLoginException]，
-     * **不是**随便 IOException —— UI 靠这个类型决定弹登录引导框。
-     */
-    @Test
-    fun `没有 token 时抛出 NeedLoginException`() = kotlinx.coroutines.runBlocking {
-        val e = runCatching {
-            GuangyaResolver.resolve(
-                shareUrl = "https://www.guangyapan.com/s/abc123",
-                password = null,
-                token = null,
-            )
-        }.exceptionOrNull()
-
-        assertNotNull("没有 token 应该抛异常", e)
-        assertTrue(
-            "必须是 NeedLoginException（UI 靠它弹登录框），实际是 ${e!!::class.simpleName}",
-            e is NetdiskResolver.NeedLoginException,
-        )
-        assertEquals("gyp", (e as NetdiskResolver.NeedLoginException).panKey)
-    }
-
-    // ============================================================
     // Pan 枚举登记
     // ============================================================
 
@@ -129,6 +172,12 @@ class GuangyaResolverTest {
         assertEquals("gyp", pan.code)
     }
 
+    /**
+     * 光鸭的分享解析是**匿名**的，所以 `canResolve` 必须为 true。
+     *
+     * 这一点是本次修复的核心：上一版误判为"必须登录"，
+     * 导致所有光鸭资源一点下载就弹登录框。
+     */
     @Test
     fun `canResolve 认光鸭`() {
         assertTrue(NetdiskResolver.canResolve("https://www.guangyapan.com/s/abc123"))
@@ -149,9 +198,24 @@ class GuangyaResolverTest {
             "光鸭要声明一个占位凭据名以满足结构约束",
             pan.requiredCookies.isNotEmpty(),
         )
-        // 没有任何真实 Cookie 叫 access_token —— 所以即使 Cookie 保险库里
-        // 空空如也，isLoggedIn 也必须能在 token 存在时返回 true
-        // （这里的断言只保证语义分支选择正确：panKey 是 gyp）
         assertEquals("gyp", pan.panKey)
+    }
+
+    /**
+     * `panOfUrl` 必须认得光鸭。
+     *
+     * 之前没有这个分支，任何"按 URL 找网盘"的逻辑都会漏掉光鸭 ——
+     * 设置页的已登录列表、按网盘过滤都会失效。
+     */
+    @Test
+    fun `panOfUrl 能认出光鸭`() {
+        assertEquals(
+            NetdiskLogin.Pan.GUANGYA,
+            NetdiskLogin.panOfUrl("https://www.guangyapan.com/s/abc123"),
+        )
+        assertEquals(
+            NetdiskLogin.Pan.GUANGYA,
+            NetdiskLogin.panOfUrl("https://gypan.com/s/abc"),
+        )
     }
 }

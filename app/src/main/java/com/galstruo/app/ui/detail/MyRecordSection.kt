@@ -2,6 +2,8 @@ package com.galstruo.app.ui.detail
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,9 +11,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -42,6 +47,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.galstruo.app.data.library.LibraryEntry
 import com.galstruo.app.data.library.PlayStatus
+import com.galstruo.app.ui.components.FilledActionChip
 import com.galstruo.app.ui.components.FilterChip
 import com.galstruo.app.ui.components.SectionHeader
 import com.galstruo.app.ui.theme.AppText
@@ -116,46 +122,102 @@ fun MyRecordSection(
         }
 
         // ---- 计时 ----
-        Spacer(Modifier.height(Sp.item))
-        Row(
+        //
+        // ============================================================
+        // ★ 修：以前这一整块挤在一个 Row 里
+        // ============================================================
+        //
+        // 旧写法（用户报的「文字按钮挤在一坨」就是这个）：
+        // ```
+        // Row {
+        //     Icon(Timer); Text(weight(1f));            // 已记录 12h34m
+        //     Text("计时中"); TextButton(停止);          // 计时中才有
+        //     TextButton(+15m); TextButton(+30m); TextButton(+60m);
+        // }
+        // ```
+        // Row 会把**非 weight 子项**先按原始尺寸量完，剩下的才给 weight 子项。
+        // 4 个 `TextButton`（每个 12sp 文字 + 左右各 12dp 内边距）+ 一段
+        // 「计时中」在最窄的 320dp 屏上就已经超过可用宽度（328dp），
+        // 于是：① 状态文字被压成 0 宽看不见；② 最后的「+60m」溢出屏幕被裁掉，
+        // 点不到；③ 按钮之间没有任何视觉分隔，看起来糊成一坨。
+        //
+        // 现在拆成两层：
+        //   第 1 行：图标 + 状态文字（独占整行，永远不会被挤）
+        //   第 2 行：所有动作按钮放 `horizontalScroll` 里
+        //           —— 宽度不够时可以横滑，不会裁切、不会压扁文字
+        Column(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = Sp.gutter),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                Icons.Rounded.Timer,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.width(Sp.base))
-            Text(
-                if (entry == null || entry.playtimeMinutes == 0) "还没记录时长"
-                else "已记录 ${entry.playtimeMinutes / 60}h${entry.playtimeMinutes % 60}m",
-                style = AppText.meta,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            if (playing && (entry?.timerStartedAt ?: 0L) > 0L) {
-                Text(
-                    "计时中",
-                    style = AppText.meta,
-                    color = MaterialTheme.colorScheme.primary,
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Rounded.Timer,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.width(Sp.base))
-                TextButton(onClick = { vm.stopTimer() }) {
-                    Text("停止", style = AppText.chip)
+                Text(
+                    if (entry == null || entry.playtimeMinutes == 0) "还没记录时长"
+                    else "已记录 ${entry.playtimeMinutes / 60}h${entry.playtimeMinutes % 60}m",
+                    style = AppText.meta,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (playing && (entry?.timerStartedAt ?: 0L) > 0L) {
+                    Text(
+                        "计时中",
+                        style = AppText.meta,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                    )
                 }
             }
-            listOf(15, 30, 60).forEach { min ->
-                TextButton(onClick = { vm.addPlaytime(min) }) {
-                    Text("+${min}m", style = AppText.chip)
+            Spacer(Modifier.height(Sp.tight))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Sp.tight),
+            ) {
+                if (playing && (entry?.timerStartedAt ?: 0L) > 0L) {
+                    TextButton(onClick = { vm.stopTimer() }) {
+                        Text("停止", style = AppText.chip, maxLines = 1, softWrap = false)
+                    }
+                }
+                listOf(15, 30, 60).forEach { min ->
+                    TextButton(onClick = { vm.addPlaytime(min) }) {
+                        Text("+${min}m", style = AppText.chip, maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }
 
         // ---- 评分 ----
+        //
+        // ============================================================
+        // ★ 修：10 颗星的可点区域从 22dp 扩到「整条等分 + 40dp 高」
+        // ============================================================
+        //
+        // 旧写法是 `Icon(modifier = Modifier.size(22.dp).clickable {...})`：
+        // 可点区域就是 22×22dp，远低于 Material 要求的 48dp 触控目标，
+        // 手指很难点中第 7 颗还是第 8 颗（而评分恰恰要求精确）。
+        //
+        // 现在每颗星外面套一个 `Box(weight(1f).height(40.dp))`：
+        // - 横向按等分吃满整行（360dp 屏上 ≈ 26dp/颗，比 26 更宽的表也行）
+        // - 纵向 40dp —— 这个方向不受 10 颗星的限制，直接给足
+        // - 视觉星仍是 20dp，视觉密度不变，只是命中区变大
+        //
+        // 为什么不在横向上也做到 48dp：10 颗 × 48dp = 480dp，
+        // 比任何手机屏都宽，物理上不可能。真要 48dp 就得改成 2 行 5 颗
+        // （已记录在 audit 报告的「需真机确认」里，等用户选）。
         Spacer(Modifier.height(Sp.item))
         Row(
             Modifier
@@ -167,21 +229,31 @@ fun MyRecordSection(
                 "我的评分",
                 style = AppText.meta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.width(64.dp),
+                maxLines = 1,
             )
-            (1..10).forEach { score ->
-                val filled = (entry?.rating ?: 0) >= score
-                Icon(
-                    Icons.Rounded.Star,
-                    contentDescription = "$score 分",
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clickable {
-                            vm.setRating(if (entry?.rating == score) 0 else score)
-                        },
-                    tint = if (filled) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outlineVariant,
-                )
+            Spacer(Modifier.width(Sp.base))
+            Row(Modifier.weight(1f)) {
+                (1..10).forEach { score ->
+                    val filled = (entry?.rating ?: 0) >= score
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(Radius.chipShape)
+                            .clickable {
+                                vm.setRating(if (entry?.rating == score) 0 else score)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Star,
+                            contentDescription = "$score 分",
+                            modifier = Modifier.size(20.dp),
+                            tint = if (filled) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outlineVariant,
+                        )
+                    }
+                }
             }
         }
 
@@ -298,15 +370,44 @@ private fun LocalGameBlock(
     val hasPath = !entry?.localPath.isNullOrBlank()
 
     Column(Modifier.fillMaxWidth().padding(horizontal = Sp.gutter)) {
+        // ============================================================
+        // ★ 修：这里原来是「左侧一列文字 + 右侧最多 3 个 TextButton」同一个 Row
+        // ============================================================
+        //
+        // 旧写法：
+        // ```
+        // Row {
+        //     Column(weight(1f)) { Text("本地游戏"); Text(长路径 + 引擎名) }
+        //     if (canLaunch) TextButton("开始游戏")     // 4 个字
+        //     TextButton("重新选择")                     // 4 个字
+        //     if (hasPath) TextButton("解除")            // 2 个字
+        // }
+        // ```
+        //
+        // M3 `TextButton` 的固有宽度 = 文字宽 + 左右各 12dp 内容内边距
+        // + 左右各 8dp 的 minimumInteractiveComponentSize 外扩。
+        // 「开始游戏」实测约 76dp，「重新选择」约 76dp，「解除」约 52dp
+        // → 三个按钮合计 ≈ 204dp，加上按钮间距已经吃掉 200dp+。
+        // 详情页可用内容宽（360dp 屏 − 左右 16dp gutter）只有 328dp，
+        // 于是左侧的 `Column(weight(1f))` 只剩下 ~120dp：
+        //   - 「本地游戏」4 字（12sp）约 52dp，勉强放下
+        //   - 第二行的路径（可能长到 `/storage/emulated/0/Games/xxx`）被压到
+        //     很窄，`maxLines = 2` 又不够，最终显示成两行残缺的省略号
+        //   - 320dp 的小屏上三个按钮直接超出屏幕右边界，**「解除」点不到**
+        //
+        // 现在改成上下两段：
+        //   上：标题 + 状态说明（占满宽度，路径能完整显示两行）
+        //   下：动作按钮放 `horizontalScroll` 里 —— 窄屏横滑，永不裁切
         Row(
             Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
                     "本地游戏",
                     style = AppText.meta,
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
                 )
                 Text(
                     when {
@@ -332,11 +433,19 @@ private fun LocalGameBlock(
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.width(Sp.base))
-
+        }
+        Spacer(Modifier.height(Sp.tight))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Sp.tight),
+        ) {
             if (canLaunch) {
-                TextButton(onClick = {
-                    val path = entry?.localPath ?: return@TextButton
+                // 主按钮给实心色：三个同款 TextButton 并排时看不出哪个是主动作
+                FilledActionChip(text = "开始游戏") {
+                    val path = entry?.localPath ?: return@FilledActionChip
                     val outcome = com.galstruo.app.engine.EngineDispatcher.scanAndLaunch(
                         context = context,
                         gameDir = java.io.File(path),
@@ -349,18 +458,21 @@ private fun LocalGameBlock(
                             android.widget.Toast.LENGTH_LONG,
                         ).show()
                     }
-                }) {
-                    Text("开始游戏", style = AppText.chip)
                 }
             }
 
             TextButton(onClick = { picker.launch(null) }) {
-                Text(if (hasPath) "重新选择" else "关联本地文件", style = AppText.chip)
+                Text(
+                    if (hasPath) "重新选择" else "关联本地文件",
+                    style = AppText.chip,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
 
             if (hasPath) {
                 TextButton(onClick = { vm.detachLocalGame() }) {
-                    Text("解除", style = AppText.chip)
+                    Text("解除", style = AppText.chip, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -374,31 +486,53 @@ private fun StatusChip(
     icon: ImageVector,
     onClick: () -> Unit,
 ) {
-    Row(
+    // ============================================================
+    // ★ 修：可点区域从 30dp 扩到 48dp（视觉仍是 30dp）
+    // ============================================================
+    //
+    // 旧写法把 `.clickable` 直接挂在 `height(Sp.chipHeight)`（30dp）的 Row 上，
+    // 于是**触控目标只有 30dp 高**，低于 Material 规范的 48dp。
+    // 这排 chip 是详情页最常点的东西（改状态），30dp 意味着拇指要很准。
+    //
+    // 现在：外层 48dp 只做命中区（透明、无背景），内层 30dp 才画视觉。
+    // 视觉完全不变，手指的容错从 30dp 变成 48dp。
+    // 横向也补 `widthIn(min = 48.dp)` —— 两字 chip 本来约 62dp 够，
+    // 但「弃坑」在字体放大到 LARGE 时会更宽，min 只是兜底。
+    Box(
         Modifier
-            .height(Sp.chipHeight)
+            .heightIn(min = 48.dp)
+            .widthIn(min = 48.dp)
             .clip(Radius.chipShape)
-            .background(
-                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                else Color.Transparent
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            modifier = Modifier.size(14.dp),
-            tint = if (selected) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.width(Sp.tight))
-        Text(
-            label,
-            style = AppText.chip,
-            color = if (selected) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(
+            Modifier
+                .height(Sp.chipHeight)
+                .clip(Radius.chipShape)
+                .background(
+                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                    else Color.Transparent
+                )
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(Sp.tight))
+            Text(
+                label,
+                style = AppText.chip,
+                color = if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }

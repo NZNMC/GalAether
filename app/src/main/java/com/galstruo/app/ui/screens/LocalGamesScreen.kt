@@ -35,18 +35,32 @@ fun describeLaunchOutcome(outcome: EngineDispatcher.LaunchOutcome): String = whe
     EngineDispatcher.LaunchOutcome.Started -> "已启动引擎"
 
     is EngineDispatcher.LaunchOutcome.Unsupported ->
-        "「${outcome.engine.displayName}」引擎暂未接入。当前支持 " +
-            "KiriKiri / ONScripter / Artemis / Tyrano / Siglus / RealLive / " +
-            "AVG32 / UK2 / FVP / Ethornell / System35 / System4 / CMVS"
+        buildString {
+            append("「${outcome.engine.displayName}」引擎暂未接入。")
+            append("\n\n当前支持：")
+            append(EngineDispatcher.supportedEngineNames().joinToString(" / "))
+            append("\n\n你可以用外部模拟器打开这个游戏目录 —— ")
+            append("在游戏库里长按那一项，选「打开所在目录」，")
+            append("然后用 KRKR2 / ONScripter / Tyrano 等独立模拟器加载。")
+        }
 
     EngineDispatcher.LaunchOutcome.UnknownEngine ->
-        "没认出这个目录是什么引擎。确认选的是游戏的根目录" +
-            "（里面应该有 .xp3 / .nsa / scene.pck 这类文件）"
+        "没认出这个目录是什么引擎。\n\n" +
+            "确认你选的是**游戏的根目录**（不是它的上一层，也不是压缩包）：\n" +
+            "• KiriKiri 应该有 .xp3 文件\n" +
+            "• ONScripter 应该有 0.txt 或 nscript.dat\n" +
+            "• Siglus 应该有 scene.pck\n" +
+            "• Artemis 应该有 root.pfs\n\n" +
+            "如果目录是对的，可能是这个引擎还没有适配。"
 
     is EngineDispatcher.LaunchOutcome.InvalidPath -> outcome.message
 
-    is EngineDispatcher.LaunchOutcome.MissingRuntime ->
-        "缺少运行时组件「${outcome.packId}」：${outcome.detail}"
+    is EngineDispatcher.LaunchOutcome.MissingRuntime -> buildString {
+        append("缺少运行时组件「${outcome.packId}」\n\n")
+        append("这是随安装包一起提供的引擎运行库，正常情况下会自动解压。\n")
+        append("如果反复出现，说明安装包可能损坏 —— 重新安装应用可以修复。\n")
+        append("\n详情：${outcome.detail}")
+    }
 
     is EngineDispatcher.LaunchOutcome.Failed -> "启动失败：${outcome.message}"
 }

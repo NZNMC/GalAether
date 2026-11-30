@@ -1,6 +1,5 @@
 package com.galstruo.app.data.netdisk
 
-import com.galstruo.app.data.network.NetConfig
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
@@ -11,7 +10,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 import com.galstruo.app.core.readJson
 
@@ -59,19 +57,41 @@ object Pan123Resolver {
         """(?:www\.)?(?:123pan\.(?:com|cn)|123684\.com|123865\.com|123912\.com)/s/([A-Za-z0-9_-]+)"""
     )
 
+    /**
+     * 从分享链接推断该用哪个 API 主机。
+     *
+     * ## 为什么不能兜底到 `www.123pan.com`
+     * 旧实现的主机名解析失败时兜底到 `www.123pan.com`。但那台主机
+     * **根本不再提供 `/b/api/` 接口** —— 实测：
+     *
+     * ```
+     * GET https://www.123pan.com/b/api/share/get?...
+     *   → HTTP 404，响应体是一整页 HTML（前端 SPA 的 404 页）
+     * GET https://api.123pan.com/b/api/share/get?...
+     *   → HTTP 200，但同样是 HTML（那是网页站点，不是 API）
+     * GET https://www.123684.com/b/api/share/get?...
+     *   → HTTP 200 {"code":400,"message":"ShareKey格式异常","data":null}   ← 真 API
+     * ```
+     *
+     * 所以兜底到 `www.123pan.com` 等于必然解析失败，而且失败得很隐蔽：
+     * HTML 会被 `JsonParser` 拒掉，用户看到的是一句"接口无响应"。
+     *
+     * 现在兜底到**实测能用**的镜像 `www.123684.com`（123 的官方备域名）。
+     */
     private fun baseOf(url: String): String {
         val host = url.removePrefix("https://").removePrefix("http://")
             .substringBefore('/').substringBefore(':')
-        val h = if (host.isBlank() || !host.contains("123")) "www.123pan.com" else host
+        // 只接受自己列出的那几个分享域名，其余（含空）一律走可用镜像
+        val h = HOSTS.firstOrNull { it.equals(host, ignoreCase = true) }
+            ?: "www.123684.com"
         return "https://$h"
     }
 
-    private fun client() = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .followRedirects(false)   // 直链要自己拿，不要跟随
-        .also { NetConfig.apply(it) }
-        .build()
+    private fun client() = NetdiskHttp.newClient(
+        connectSeconds = 12,
+        readSeconds = 25,
+        followRedirects = false,   // 直链要自己拿，不要跟随
+    )
 
     suspend fun resolve(
         shareUrl: String,
@@ -86,8 +106,24 @@ object Pan123Resolver {
             val pwd = password.orEmpty()
 
             // ---- ① 校验提取码 + 拿分享信息 ----
-            val info = runCatching { shareInfo(c, base, key, pwd) }.getOrNull()
-                ?: return@withContext Result.failure(IOException("123 云盘接口无响应"))
+            //
+            // 旧代码是 `runCatching { shareInfo(...) }.getOrNull() ?: "接口无响应"`
+            // —— 把**所有**异常（HTTP 错误、JSON 解析失败、网络超时、
+            // 甚至协程取消）统统盖成同一句"123 云盘接口无响应"。
+            // 结果用户无论如何都只看到这一句，分不清是断网、被限流还是
+            // 接口变了；`canServiceHelp` 也没法据此判断该不该走服务端。
+            //
+            // 现在把原始异常保留在 message 里（`IOException(friendly, cause)`），
+            // 日志里能查到真正的原因。
+            val info = try {
+                shareInfo(c, base, key, pwd)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return@withContext Result.failure(
+                    IOException("123 云盘接口请求失败：${e.message ?: e::class.java.simpleName}", e)
+                )
+            }
 
             val infoCode = info.intOrNull("code") ?: -1
             if (infoCode != 0 && infoCode != 200) {
@@ -127,6 +163,8 @@ object Pan123Resolver {
                     userAgent = UA,
                 )
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -184,7 +222,18 @@ object Pan123Resolver {
             .get()
             .build()
 
-        val json = runCatching { callJson(c, req) }.getOrNull() ?: return null
+        // 这里不能把异常吞成 null —— 目录列表失败和"分享里没有文件"
+        // 是两种完全不同的情况，后者会让用户以为资源是空的。
+        // 顶层（depth == 0）直接让异常冒上去，由 resolve() 分类报错；
+        // 递归层继续用 null 表示"这层没找到"。
+        val json = try {
+            callJson(c, req)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (depth == 0) throw e
+            return null
+        }
         val list = runCatching {
             json.getAsJsonObject("data")?.getAsJsonArray("InfoList")
         }.getOrNull() ?: return null
@@ -240,12 +289,30 @@ object Pan123Resolver {
     // 工具
     // ============================================================
 
+    /**
+     * 发请求并解析 JSON。
+     *
+     * ## 顺序很重要：先看状态码，再解析
+     * 旧实现是 `readJson()` **先**跑，然后才检查 `resp.code`。
+     * 429/5xx 时响应体通常是**HTML** 拦截页 → `JsonParser.parseString`
+     * 先抛 `JsonSyntaxException`，于是 `429` 那个分支**永远走不到**，
+     * 用户看到的是"Expected BEGIN_OBJECT but was STRING"这种天书。
+     *
+     * 现在状态码优先，解析失败也只会在"确实是 2xx 但内容不是 JSON"时发生，
+     * 那种情况单独给一句能看懂的话。
+     */
     private fun callJson(c: OkHttpClient, req: Request): JsonObject {
         c.newCall(req).execute().use { resp ->
             val body = resp.readJson()
             if (resp.code == 429) throw IOException("123 云盘限流，稍后再试")
-            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
-            return JsonParser.parseString(body).asJsonObject
+            if (resp.code == 401 || resp.code == 403) {
+                throw IOException("123 云盘拒绝访问（HTTP ${resp.code}）")
+            }
+            if (!resp.isSuccessful) throw IOException("123 云盘 HTTP ${resp.code}")
+            if (body.isBlank()) throw IOException("123 云盘返回了空响应")
+            return runCatching { JsonParser.parseString(body).asJsonObject }.getOrElse {
+                throw IOException("123 云盘返回了非 JSON 响应（可能是维护页或被拦截）")
+            }
         }
     }
 

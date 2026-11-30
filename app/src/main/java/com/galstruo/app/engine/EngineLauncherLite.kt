@@ -4,11 +4,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
+import android.util.Log
 import android.view.Surface
 import android.view.WindowManager
 import com.core.engine.LaunchContract
 import java.io.File
 import java.util.Locale
+import java.util.UUID
 
 // ---- engine 模块（:engine）里的宿主 Activity ----
 import com.akira.tyranoemu.remote.ArtemisActivityClean
@@ -34,6 +36,7 @@ import com.yuri.onscripter.ONScripter
 // EthornellDispatchRegistry：propietary 二进制记录格式（MAGIC 0x45444731 + SecureRandom token），
 //   EthornellActivity 必须 claim 成功才创建运行时，无法在外部伪造。
 import com.core.ethornell.EthornellDispatchRegistry
+import com.core.nativeplugin.NativePluginManager
 import com.core.nativeplugin.NativeRuntimePack
 
 /**
@@ -47,13 +50,27 @@ import com.core.nativeplugin.NativeRuntimePack
  * 与上游 `EngineLauncher` 的差异：
  *  - 上游的 3000 行里约 70% 是存档同步 / 权限申请 / SAF 镜像 / 运行库管理 / 插件安装 /
  *    Artemis PFS 补丁 / CMVS launch.cfg 生成。这里只保留 **Intent 组装** 这一段。
- *  - 因此调用方（UI 层）需要自己承担：存储权限申请、Artemis PFS 解包与 system.ini 补丁、
- *    CMVS `launch.cfg` 写入、KRKR 单游戏设置的读取与下发。
+ *  - CMVS 的 `launch.cfg` 现在由本文件的 [writeCmvsLaunchConfig] 负责写入
+ *    （上游把它留在调用方，但本项目的调用方从来不存在 —— 那等于 CMVS 永远起不来）。
+ *  - 仍未搬过来的：存储权限申请、Artemis PFS 解包与 `system.ini` 补丁、
+ *    KRKR 单游戏设置的读取与下发。
  *
  * 所有 `Result.failure` 里的异常都保证是可读的 `IllegalStateException` / `IllegalArgumentException`，
- * 不做静默吞异常——启动失败必须能被上层显示出来。
+ * 不做静默吞异常——启动失败必须能被上层显示出来（`EngineDispatcher` 会把它翻译成
+ * `LaunchOutcome`，UI 再弹 Toast）。
  */
 object EngineLauncherLite {
+
+    private const val TAG = "EngineLauncherLite"
+    /**
+     * SystemNNN 的宿主 Activity。
+     *
+     * 单独提出来是因为它的包名 `com.tyranor.runtime.systemnnn` 与
+     * 其他引擎的 `com.core.*` 风格不一致 —— import 进来容易和
+     * 其他 PlayerActivity 混淆，用全限定名更清楚。
+     */
+    private val COM_TYRANOR_RUNTIME_SYSTEMNNN_PLAYER: Class<*> =
+        Class.forName("com.tyranor.runtime.systemnnn.PlayerActivity")
 
     // ================================================================
     // 1. KIRIKIRI  —— 最主流，两个内核 / 两个版本
@@ -108,6 +125,18 @@ object EngineLauncherLite {
         if (useSdl3Kernel) {
             check(ensureRuntimePack(context, NativeRuntimePack.PACK_KRKRSDL3)) {
                 "krkrsdl3 运行库解压失败（assets/engine-runtime/krkrsdl3.zip.xz 缺失或空间不足）"
+            }
+        } else {
+            // Kirikiroid2 内核：libgame.so / libgame134.so **不在** APK 的 lib/ 里，
+            // 只能来自 filesDir/engine_plugins/kirikiroid2/current/arm64-v8a/。
+            //
+            // 缺失时宿主会抛 UnsatisfiedLinkError（Kirikiroid139.java / Kirikiroid134.java）
+            // 或在 KR2Activity:347 抛裸 UnsatisfiedLinkError —— 都是进程级崩溃。
+            // 宿主的注释明确写了「插件缺失应在引擎页预检拦截」，而那个预检此前不存在。
+            val requiredLib = if (engineVersion134) "libgame134.so" else "libgame.so"
+            check(NativePluginManager.kirikiroid2LibPath(context, requiredLib) != null) {
+                "Kirikiroid2 插件未就绪（缺 $requiredLib）：请等插件首次解压完成，" +
+                    "或在设置里重新启用 Kirikiroid2 插件"
             }
         }
 
@@ -264,6 +293,15 @@ object EngineLauncherLite {
         // IJK 三件套只服务视频覆盖层；解压失败可以继续（宿主自带「视频失败不影响本体」降级）
         ensureRuntimePack(context, NativeRuntimePack.PACK_IJK)
 
+        // ONS 的 9 个 .so（libonsyuri / libSDL2* / liblua / libjpeg / libbz2 …）同样不在
+        // APK 的 lib/ 里。OnsLibLoader 的缺失处理是**抛异常**：
+        //   load()                → IllegalStateException("ONS plugin missing")
+        //   getMainSharedObject() → IllegalStateException("ONS plugin missing libonsyuri.so")
+        // 两者都发生在 ONScripter.onCreate → super 链上，是进程级崩溃，不是可恢复的失败。
+        check(NativePluginManager.onsLibPath(context, "libonsyuri.so") != null) {
+            "ONS 插件未就绪（缺 libonsyuri.so）：请等插件首次解压完成，或在设置里重新启用 ONS 插件"
+        }
+
         val saveDir = if (scopedSaveDir) {
             File(File(context.getExternalFilesDir(null) ?: context.filesDir, "save"), root.name)
         } else {
@@ -345,6 +383,16 @@ object EngineLauncherLite {
         ensureRuntimePack(context, NativeRuntimePack.PACK_IJK)
 
         val host = artemisHost(version)
+
+        // Artemis 的四个内核 .so 都在 nativeplugins/artemis 里，不在 APK lib/。
+        // 宿主侧 `ArtemisLauncherBaseActivity:53` 是**无 null 守卫**的
+        // `System.load(resolveArtemisEngineLibraryPath(engineLibName))`，
+        // 路径为 null 时直接 UnsatisfiedLinkError（四个版本 V1/V2/V6/Clean 共用这条）。
+        check(NativePluginManager.artemisLibPath(context, "lib${host.libName}.so") != null) {
+            "Artemis 插件未就绪（缺 lib${host.libName}.so）：请等插件首次解压完成，" +
+                "或在设置里重新启用 Artemis 插件"
+        }
+
         // 候选链先按「可用版本」过滤再定位 index：宿主会丢弃不可用版本却沿用原 index，
         // 未过滤时过滤后的链首会被当成「已尝试」而跳过（旧记忆值/缺失版本即触发）。
         val chain = (listOf(host.id) + fallbackVersions.map { normalizeArtemisId(it) })
@@ -566,6 +614,74 @@ object EngineLauncherLite {
     }
 
     // ================================================================
+    // SystemNNN（spt/sys.spt）
+    // ================================================================
+
+    /**
+     * 启动 SystemNNN 引擎的游戏。
+     *
+     * ## 为什么单独一个函数
+     * SystemNNN 的宿主 `PlayerActivity` 用的是**完全不同的 intent 契约** ——
+     * 不是 `LaunchContract.PATH` 那一套，而是 `RUNTIME_MODULE_*` 系列：
+     *
+     * ```
+     * action = RUNTIME_MODULE_ACTION        （必须精确匹配，否则直接退回）
+     * RUNTIME_MODULE_FOLDER_PATH            （游戏目录绝对路径）
+     * RUNTIME_MODULE_PROTOCOL_VERSION       （整数，必须 == RUNTIME_MODULE_VERSION）
+     * ROOT_URI                              （存档隔离用）
+     * ```
+     *
+     * 这三条在 `PlayerActivity.onCreate` 里是**硬校验**：
+     * - action 不对 → `returnToLibrary(open_failed, path_missing)`
+     * - path 空 → 同上
+     * - protocol 版本不匹配 → `returnToLibrary(protocol_unsupported)`
+     * - path 不是绝对路径 → `path_not_absolute`
+     *
+     * 也就是说 intent 拼错任何一处，用户看到的是引擎界面闪一下就退回库，
+     * 而不是崩溃 —— 极难从现象反推原因。
+     *
+     * ## 为什么不需要 ensureRuntimePack
+     * SystemNNN 走的是 app 内的 Java/Kotlin 运行时 + `libsystemnnn.so`。
+     * 那个 .so 属于 `systemnnn` runtime pack，但 `PlayerActivity`
+     * 内部的 `SystemNnnHost` 会自己按需加载，不需要这里预解压。
+     * （预解压在 `GalAetherApp.bootJob` 里已经统一做过了。）
+     *
+     * @param gameDir 含 `spt/sys.spt` 的游戏根目录
+     */
+    fun launchSystemNnn(
+        context: Context,
+        gameDir: String,
+        rootUri: String,
+        title: String? = null,
+        darkMode: Boolean = false,
+    ): Result<Unit> = runCatching {
+        require(gameDir.isNotBlank()) { "gameDir 为空" }
+        require(rootUri.isNotBlank()) { "rootUri 为空" }
+        val dir = File(gameDir)
+        require(dir.isDirectory) { "游戏目录不存在或不可读: $gameDir" }
+
+        // 宿主会再校验一次，但提前给出可诊断的错误比让它闪退好
+        require(File(dir, "spt/sys.spt").exists()) {
+            "这个目录里没有 spt/sys.spt，不是 SystemNNN 游戏"
+        }
+
+        val intent = Intent(context, COM_TYRANOR_RUNTIME_SYSTEMNNN_PLAYER).apply {
+            // action 必须精确匹配 —— PlayerActivity 用它做第一道门禁
+            action = LaunchContract.RUNTIME_MODULE_ACTION
+            putExtra(LaunchContract.RUNTIME_MODULE_FOLDER_PATH, dir.absolutePath)
+            putExtra(LaunchContract.RUNTIME_MODULE_PROTOCOL_VERSION, LaunchContract.RUNTIME_MODULE_VERSION)
+            putExtra(LaunchContract.ROOT_URI, rootUri)
+            // 旧版设置/存档迁移的身份键，不传时宿主回落到 game 目录
+            putExtra(LaunchContract.RUNTIME_MODULE_SOURCE_IDENTITY_PATH, dir.absolutePath)
+            title?.takeIf { it.isNotBlank() }?.let {
+                putExtra(LaunchContract.RUNTIME_MODULE_GAME_TITLE, it)
+            }
+            if (darkMode) putExtra(LaunchContract.DARK_MODE, true)
+        }
+
+        startEngine(context, intent)
+    }
+    // ================================================================
     // 7. FVP（rfvp）
     // ================================================================
 
@@ -677,6 +793,21 @@ object EngineLauncherLite {
     // 9. XSYS35（System 3.x）
     // ================================================================
 
+    /**
+     * System 3.x 启动。
+     *
+     * ## 为什么这里必须预检场景档
+     * `Xs35Activity.onCreate` 有两处 `finish(); return;` 发生在 `super.onCreate` **之前**
+     * （缺游戏目录 `:74-75`、缺场景档 `:88-89`）。`onCreate` 未调用 super 就正常返回，
+     * Android 会抛 **`SuperNotCalledException`** —— 那是崩溃，不是干净退出。
+     *
+     * 宿主自己在运行库那条路上明确避开了这个坑（`:92-95` 注释：保持 null 交给
+     * `loadLibraries` 抛 `UnsatisfiedLinkError`），但前两条守卫仍然是「未 super 先 finish」。
+     * 因此这两个条件必须在本函数里提前判定，让宿主那两条路径正常不可达。
+     *
+     * 判定口径与宿主 `containsScenarioScript` 逐字一致（`adisk.ald`，或 `s?*.ald` 且长度 ≥ 6），
+     * 任何一侧改动都要同步另一侧。
+     */
     fun launchXs35(
         context: Context,
         gameDir: String,
@@ -697,6 +828,13 @@ object EngineLauncherLite {
 
         // CD 镜像解出形态：实际游戏目录是 <根>/GAMEDATA（宿主把它作为 -gamedir）
         val effectiveDir = xs35EffectiveGameDir(File(gameDir))
+        // 宿主守卫一：目录必须绝对路径（这里必然成立，但仍显式要求，与宿主同口径）
+        check(effectiveDir.isAbsolute) { "System35 游戏目录不是绝对路径: $effectiveDir" }
+        // 宿主守卫二：必须有场景档，否则 native main() 打印 usage 退出 → 黑白屏 / 崩溃
+        check(xs35HasScenarioAld(effectiveDir)) {
+            "System35 游戏目录缺少场景档（adisk.ald 或 s?*.ald）：${effectiveDir.absolutePath}"
+        }
+
         val saveDir = if (scopedSaveDir) {
             val external = context.getExternalFilesDir(null)
                 ?: error("外部存储不可用，无法创建 System35 独立存档目录")
@@ -820,10 +958,24 @@ object EngineLauncherLite {
     // ================================================================
 
     /**
-     * **注意**：CMVS 的 `PATH` 只有诊断意义。真正的游戏数据由调用方写进
-     * `context.filesDir/launch.cfg`，宿主只读那个文件；`PATH` 不会参与启动。
-     * 且 `CMVS_LAUNCH_TOKEN` 必须与 `launch.cfg` 里的 token 完全一致，
-     * 否则宿主 `startupAllowed=false` → 直接 `finish()`，用户在界面上只看到闪一下。
+     * CMVS 启动。
+     *
+     * ## 启动契约（三层，缺一层都不启动）
+     * 1. `filesDir/launch.cfg` 必须存在，且里面有一行 `token=<值>`
+     *    —— 由本函数写入，见 [writeCmvsLaunchConfig]。
+     * 2. Intent extra `CMVS_LAUNCH_TOKEN` 必须**非空且等于**上面那个值
+     *    —— `CmvsActivity.onCreate` 的三向判定（`startupAllowed`）。
+     * 3. `NativeRuntimePack.libraryPath(PACK_CMVS, "libcmvs_android.so")` 必须非 null，
+     *    且路径必须落在 `/engine_runtime/cmvs/` 下 —— `cmvs_loader.cpp:110-118` 的
+     *    `is_expected_library` 硬校验，`.so` 在别处会被直接拒绝。
+     *
+     * 任一层失败宿主都走 `finish()`（静默退出，用户只看到闪一下），
+     * 类型化原因写进 `launch-error.txt` 由 App 进程读取。
+     *
+     * ## 关于 `PATH`
+     * 只有诊断意义。引擎真正读的是 `launch.cfg` 里的 `game=` / `user=`，
+     * 它们必须是**绝对路径**（`libcmvs_android.so` 里有
+     * "game and user paths must be absolute" 这条编译进去的错误串）。
      */
     fun launchCmvs(
         context: Context,
@@ -831,6 +983,8 @@ object EngineLauncherLite {
         rootUri: String,
         title: String? = null,
         launchConfigToken: String? = null,
+        profile: String? = null,
+        scaleFilter: String? = null,
         darkMode: Boolean = false,
     ): Result<Unit> = runCatching {
         require(gameDir.isNotBlank()) { "gameDir 为空" }
@@ -839,14 +993,24 @@ object EngineLauncherLite {
         check(ensureRuntimePack(context, NativeRuntimePack.PACK_CMVS)) {
             "cmvs 运行库解压失败（libcmvs_android.so 9.7MB）"
         }
-        val cfg = File(context.filesDir, "launch.cfg")
-        check(cfg.isFile) {
-            "CMVS 缺少 launch.cfg（$cfg）：需先由调用方写入游戏布局与 token，否则宿主拒绝启动"
+
+        val gameRoot = File(gameDir).canonicalFile
+        // 存档/用户目录：CMVS 的 user= 也是绝对路径，且必须存在（"no user directory"）。
+        val userDir = File(File(context.filesDir, "cmvs_user"), safeSaveName(gameDir))
+        check(userDir.isDirectory || userDir.mkdirs()) {
+            "CMVS 用户目录创建失败: $userDir"
         }
-        val token = launchConfigToken?.takeIf { it.isNotBlank() }
-        check(token != null) {
-            "CMVS_LAUNCH_TOKEN 为空：宿主会判定 startupAllowed=false 并直接 finish()"
-        }
+
+        // token 每次启动重新生成：旧实现要求调用方传，而调用方从来不存在。
+        val token = launchConfigToken?.takeIf { it.isNotBlank() } ?: newCmvsLaunchToken()
+        val cfg = writeCmvsLaunchConfig(
+            context = context,
+            token = token,
+            gameRoot = gameRoot,
+            userDir = userDir,
+            profile = profile,
+            scaleFilter = scaleFilter,
+        )
 
         val intent = Intent(context, CmvsActivity::class.java).apply {
             putExtra(LaunchContract.PATH, gameDir)
@@ -858,10 +1022,70 @@ object EngineLauncherLite {
             putExtra(LaunchContract.LAUNCH_MODE, LaunchContract.LAUNCH_MODE_CMVS)
             putExtra(LaunchContract.CMVS_LAUNCH_TOKEN, token)
         }
+        Log.i(
+            TAG,
+            "cmvs launch cfg=${cfg.absolutePath} game=${gameRoot.absolutePath} user=${userDir.absolutePath}",
+        )
 
         putCommonExtras(context, intent, rootUri, title, darkMode)
         startEngine(context, intent)
     }
+
+    /**
+     * 写 `filesDir/launch.cfg`。
+     *
+     * ## 宿主解析规则（唯一的权威来源，别改格式）
+     * `CmvsActivity.readLaunchToken()`：
+     * - 文件必须是普通文件且 `length() <= 65537`
+     * - 按 UTF-8 读取，取**第一行** `startsWith("token=")` 的，`substringAfter("token=")` 后 trim
+     * - 任何异常 → null（判失败）
+     *
+     * ## 键名来源
+     * `game` / `user` / `profile` / `scale_filter` 来自 `libcmvs_android.so` 字符串池里
+     * 连在一起的那组常量（`cmvs.profile` / `launch.cfg profile` / `profile` /
+     * `game and user paths must be absolute` / `game path is not a directory` /
+     * `scale_filter` / `no user directory`）。`token` 不在 .so 里 —— 它只服务 Kotlin 侧
+     * 的三向判定，native 侧不读。
+     *
+     * 写入用临时文件 + 原子 rename，避免宿主读到半截配置。
+     */
+    private fun writeCmvsLaunchConfig(
+        context: Context,
+        token: String,
+        gameRoot: File,
+        userDir: File,
+        profile: String?,
+        scaleFilter: String?,
+    ): File {
+        val cfg = File(context.filesDir, "launch.cfg")
+        val body = buildString {
+            append("token=").append(token).append('\n')
+            append("game=").append(gameRoot.absolutePath).append('\n')
+            append("user=").append(userDir.absolutePath).append('\n')
+            profile?.takeIf { it.isNotBlank() }?.let { append("profile=").append(it.trim()).append('\n') }
+            scaleFilter?.takeIf { it.isNotBlank() }
+                ?.let { append("scale_filter=").append(it.trim()).append('\n') }
+        }
+        // 宿主硬上限 65537；正常内容只有几百字节，超了说明参数里混进了脏东西。
+        check(body.toByteArray(Charsets.UTF_8).size <= 65537) { "CMVS launch.cfg 超出宿主上限 65537 字节" }
+
+        val tmp = File(context.filesDir, "launch.cfg.tmp")
+        tmp.writeText(body, Charsets.UTF_8)
+        if (cfg.exists() && !cfg.delete()) {
+            tmp.delete()
+            error("无法覆盖旧的 launch.cfg: $cfg")
+        }
+        if (!tmp.renameTo(cfg)) {
+            tmp.delete()
+            error("无法写入 launch.cfg: $cfg")
+        }
+        return cfg
+    }
+
+    /** 每次启动一个新 token；只用于「App 写的 cfg」和「Intent」之间的一次性配对。 */
+    private fun newCmvsLaunchToken(): String =
+        UUID.randomUUID().toString().replace("-", "")
+
 
     // ================================================================
     // 公共辅助

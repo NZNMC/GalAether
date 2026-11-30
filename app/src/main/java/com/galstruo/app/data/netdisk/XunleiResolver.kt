@@ -1,6 +1,5 @@
 package com.galstruo.app.data.netdisk
 
-import com.galstruo.app.data.network.NetConfig
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
@@ -8,7 +7,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 import com.galstruo.app.core.readJson
 
@@ -119,27 +117,34 @@ object XunleiResolver {
                     directUrl = directLink,
                     fileName = anyFile?.strOrNull("name") ?: "xunlei_file",
                     sizeBytes = anyFile?.longOrNull("size") ?: 0L,
-                    referer = REFERER,
+                    // ⚠ 必须用**这个分享页的 URL** 作为 Referer，不能用固定首页。
+                    // 迅雷的 CDN 会校验 Referer 与请求的分享对应关系：
+                    // 列表接口用的是 `Referer: $shareUrl`（见上面的 header），
+                    // 而旧代码这里给的是固定的 `https://pan.xunlei.com/`。
+                    // 两处不一致 → 下载器拿着直链被 CDN 回 403，
+                    // 表现成"解析成功但下载失败"。
+                    referer = shareUrl,
                     userAgent = UA,
                     cookie = cookie,
                 )
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
-    private fun client(cookie: String) = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .followRedirects(false)
-        .addInterceptor { chain ->
+    private fun client(cookie: String) = NetdiskHttp.newClient(
+        connectSeconds = 12,
+        readSeconds = 25,
+        followRedirects = false,
+        interceptor = okhttp3.Interceptor { chain ->
             chain.proceed(
                 chain.request().newBuilder().header("Cookie", cookie).build()
             )
-        }
-        .also { NetConfig.apply(it) }
-        .build()
+        },
+    )
 
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
 

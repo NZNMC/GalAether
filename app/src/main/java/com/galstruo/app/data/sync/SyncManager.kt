@@ -244,6 +244,13 @@ object SyncManager {
         FavoriteStore.flush()
         HistoryStore.flush()
         SearchHistoryStore.flush()
+        // AttachmentStore / VetoStore / SeriesStore 也走 JsonStore 的异步写,必须一起 flush。
+        // 漏了它们不影响 SyncData.build()(它读内存态),但会让
+        // "导出瞬间磁盘比内存旧"这件事悄悄成立 —— 一旦进程紧接着被杀,
+        // 备份里有的数据在磁盘上反而没有,恢复时就对不上了。
+        AttachmentStore.flush()
+        VetoStore.flush()
+        SeriesStore.flush()
         val data = SyncData.build(cfg)
         val localIsEmpty = data.favorites.isEmpty() &&
             data.library.isEmpty() &&

@@ -135,15 +135,29 @@ data class LibraryEntry(
             }
         }
 
-    /** 时长展示:12.5h / 45m / 空串表示未记录 */
+    /**
+     * 时长展示:12.5h / 45m / 空串表示未记录。
+     *
+     * ## 修掉的小缺陷
+     * 原实现是 `if (m == 0) "${h}h" else "$h.${m * 10 / 60}h"`。
+     * 判据用的是「分钟余数是否为 0」,但小数位是从分钟算出来的 ——
+     * 余数不为 0 而**小数位算出 0** 时,会输出 `5.0h` 这种怪值:
+     * ```
+     * 300 min → 5h      余数 0     → "5h"
+     * 301 min → 5.0h    余数 1,小数位 0 → "5.0h"   ← 同一档内格式不一致
+     * 305 min → 5.0h    余数 5,小数位 0 → "5.0h"
+     * ```
+     * 列表里上下两行一个写 `5h`、一个写 `5.0h`,看着像两个不同的量。
+     * 现在按**最终要显示的那一位**判断:小数位是 0 就退化成整数。
+     */
     val playtimeLabel: String
         get() = when {
             playtimeMinutes <= 0 -> ""
             playtimeMinutes < 60 -> "${playtimeMinutes}m"
             else -> {
                 val h = playtimeMinutes / 60
-                val m = playtimeMinutes % 60
-                if (m == 0) "${h}h" else "$h.${m * 10 / 60}h"
+                val tenths = (playtimeMinutes % 60) * 10 / 60
+                if (tenths == 0) "${h}h" else "$h.${tenths}h"
             }
         }
 }
@@ -332,7 +346,8 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
         )
     }
     /** 手动补时长(计时器不可靠:锁屏、被杀、忘点停,所以必须允许手改) */
-    fun addPlaytime(gid: Long, minutes: Int, seed: LibraryEntry) {        val now = System.currentTimeMillis()
+    fun addPlaytime(gid: Long, minutes: Int, seed: LibraryEntry) {
+        val now = System.currentTimeMillis()
         val old = find(gid) ?: seed.copy(gid = gid, addedAt = now)
         commit(
             listOf(

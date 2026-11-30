@@ -8,7 +8,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 import com.galstruo.app.core.readJson
 
 /**
@@ -39,39 +38,29 @@ import com.galstruo.app.core.readJson
  */
 object NetdiskResolver {
 
-    /**
-     * 解析服务地址。
-     *
-     * 公共实例按顺序尝试；用户自建的话只有他填的那一个。
-     * 这样默认能用，又不强迫每个人自建。
-     */
-    private val publicHosts = listOf(
-        "https://lz.qaiu.top",
-        "https://189.qaiu.top",
-    )
-
-    /** 用户在设置里填的自建地址，非空时优先用它 */
+    /** 用户在设置里填的自建地址。**空 = 不使用任何服务端兜底** */
     @Volatile
     var customHost: String? = null
 
-    /** 当前会用的第一个公共实例（探测用） */
-    fun publicHost(): String = publicHosts.first()
-
-    private fun hosts(): List<String> {
-        val custom = customHost?.trim()?.trimEnd('/')
-        return if (!custom.isNullOrBlank()) listOf(custom) else publicHosts
-    }
+    /**
+     * 是否配置了解析服务（自建）。
+     *
+     * 旧实现有一个 `publicHosts` 列表冒充"默认可用"，并对外暴露
+     * `publicHost()` 给探针用。两个公共实例实测都已失效（见 [resolve] 里的
+     * 探测记录），所以整套公共实例逻辑已删除 —— 留着它只会让用户在
+     * 必然失败的路径上等超时。
+     */
+    fun hasService(): Boolean = !customHost?.trim()?.trimEnd('/').isNullOrBlank()
 
     private val UA =
         "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
 
-    private fun buildClient() = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+    private fun buildClient() = NetdiskHttp.newClient(
+        connectSeconds = 12,
+        readSeconds = 30,
         // 解析接口自己会 302，不要跟随 —— 我们要的是 JSON
-        .followRedirects(false)
-        .also { NetConfig.apply(it) }
-        .build()
+        followRedirects = false,
+    )
 
     @Volatile
     private var client = buildClient()
@@ -101,7 +90,10 @@ object NetdiskResolver {
         QUARK("qk", "夸克网盘", listOf("pan.quark.cn")),
         UC("uc", "UC网盘", listOf("drive.uc.cn", "fast.uc.cn")),
         LANZOU("lz", "蓝奏云", listOf("lanzou.com", "lanzoux.com", "lanzoui.com", "lanzouy.com", "lanzouw.com", "lanzoup.com", "lanzoub.com", "lanzoue.com")),
-        I_LANZOU("iz", "蓝奏优享", listOf("lanzou.com", "ilanzou.com")),
+        // ⚠ 这里**不能**再列 lanzou.com —— 它和上面 LANZOU 重复，而 `of()`
+        // 取的是 `entries` 里的**第一个**匹配，LANZOU 声明在前，于是 I_LANZOU
+        // 永远不可能被 `of()` 返回（死枚举）。蓝奏优享只有自己的独立域。
+        I_LANZOU("iz", "蓝奏优享", listOf("ilanzou.com")),
         PAN123("ye", "123云盘", listOf("123pan.com", "123684.com", "123865.com", "123912.com")),
         FEIJI("fj", "小飞机盘", listOf("feijipan.com", "feiji.cy")),
         CAIYUN("cy", "彩云", listOf("caiyun.139.com")),
@@ -151,13 +143,29 @@ object NetdiskResolver {
     /**
      * 这条链接能不能直接解析。
      *
-     * 有些必然失败的情况提前拦掉，省一次网络请求：
-     * - NFD 不支持的域名（OTHER）
-     * - 明显不是分享链接的（没有路径）
+     * ## 为什么不能只写 `pan != OTHER`
+     * 上一版最后一行是 `return pan != Pan.OTHER` —— 意思是**只要 `Pan.of()`
+     * 认得这个域名就算能解析**。但 `Pan` 枚举里登记了 19 个网盘，本地真正
+     * 写了解析器的只有 9 个（蓝奏/123/阿里/夸克/UC/天翼/百度/迅雷/光鸭）。
+     *
+     * 剩下 8 个（小飞机/彩云/移动/联通/OneDrive/GDrive/城通/MEGA）：
+     * - 本地没有解析器 → `resolve()` 的 `when` 分支全部落空
+     * - 兜底的公共服务实例实测**已全部失效**：
+     *   `lz.qaiu.top` 对任意链接返回 HTTP 500，
+     *   `189.qaiu.top` 直接回 `未提供API Key`
+     *
+     * 结果是：界面显示"下载"按钮 → 用户点了 → 必然失败。
+     * 这正是用户报的"点了没反应/下载不了"的一大来源。
+     *
+     * 现在只有**真的能解析的**才返回 true；其余让 UI 走手动模式
+     * （复制链接 / 浏览器打开），至少不会给用户一个假的成功预期。
+     *
+     * 注意：这里**不**因为"需要登录"就返回 false —— 登录后是能解析的，
+     * 这类由 [resolve] 抛 `NeedLoginException` 引导用户登录。
      */
     fun canResolve(url: String): Boolean {
         if (url.isBlank()) return false
-        // 八个网盘全部支持直连解析（三个纯匿名 + 五个需登录）
+        // 九个有本地解析器的网盘
         if (LanzouResolver.isLanzou(url)) return true
         if (Pan123Resolver.is123(url)) return true
         if (AliyunResolver.isAliyun(url)) return true
@@ -166,11 +174,9 @@ object NetdiskResolver {
         if (TianyiResolver.isTianyi(url)) return true
         if (BaiduResolver.isBaidu(url)) return true
         if (XunleiResolver.isXunlei(url)) return true
-        // 光鸭云盘：能识别，但**必须登录**才能解析（token 不是 Cookie）。
-        // 这里返回 true 表示"这个盘我们认识"，具体能不能下载由 resolve 决定。
+        // 光鸭云盘：匿名可解析（shareId 就在 URL 里），不需要登录
         if (GuangyaResolver.isGuangya(url)) return true
-        val pan = Pan.of(url)
-        return pan != Pan.OTHER
+        return false
     }
 
     // ============================================================
@@ -229,16 +235,25 @@ object NetdiskResolver {
 
                 // ---- 光鸭云盘（鲲galgame 资源大量挂在这）----
                 //
-                // token 不是 Cookie，所以要从我们自己的保险库单独取。
-                // 没登录时 GuangyaResolver 会抛 NeedLoginException，
-                // UI 收到后引导用户去登录，而不是显示一个看不懂的 HTTP 错误。
+                // **分享解析不需要登录** —— shareId 就在 URL 路径最后一段。
+                // token 仅在用户登录过时顺带带上（会员直链等场景），
+                // 没登录也照样能匿名走完四步链路。
+                //
+                // 这里不能用 `runCatching`：它会把 CancellationException
+                // 一起吞掉，导致协程取消后还在继续往下走服务端兜底。
                 GuangyaResolver.isGuangya(shareUrl) ->
-                    runCatching {
-                        GuangyaResolver.resolve(
-                            shareUrl = shareUrl,
-                            password = password,
-                            token = GuangyaTokenVault.load(),
+                    try {
+                        Result.success(
+                            GuangyaResolver.resolve(
+                                shareUrl = shareUrl,
+                                password = password,
+                                token = GuangyaTokenVault.load(),
+                            )
                         )
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        Result.failure(e)
                     }
 
                 else -> null
@@ -257,32 +272,78 @@ object NetdiskResolver {
             }
 
             // ============================================================
-            // 兜底层：用户自建的解析服务（可选）
+            // 兜底层：用户**自建**的解析服务（可选，默认没有）
             // ============================================================
             //
-            // 只有两种情况会走到这里：
-            // 1. 上面八个解析器都不认识的网盘（比如移动云盘、城通）
-            // 2. 本地解析报"页面结构变化"，用户可能配了更新的服务端
+            // ## 为什么默认不再打任何公共服务
+            // 旧代码有一份 `publicHosts = [lz.qaiu.top, 189.qaiu.top]`，
+            // 实测**两个都不可用**（2026-11 逐个验证）：
             //
-            // 没配 customHost 时 hosts() 返回公共实例；
-            // 公共实例实测都已失效（HTTP 500），所以这条路基本是给自建用的。
-            var lastError: Throwable? = null
+            // ```
+            // lz.qaiu.top  /json/parser?url=<蓝奏目录分享>
+            //   → HTTP 500 {"code":500,"msg":"该链接为蓝奏云目录分享，请使用目录解析接口"}
+            // 189.qaiu.top /json/parser?url=<任意>
+            //   → HTTP 500 {"code":500,"msg":"未提供API Key（请在请求头X-API-Key或URL参数token中提供）"}
+            // ```
+            //
+            // 也就是说：一个拒绝主流分享形态，另一个已经改成要 API Key。
+            // 留着它们只会让用户**白等两次超时**（各 12s 连接 + 30s 读），
+            // 最后还得到一句把责任推给"公共服务"的误导性文案。
+            //
+            // 现在只有用户真的填了 [customHost] 才走这条路。
+            val custom = customHost?.trim()?.trimEnd('/')
+            if (custom.isNullOrBlank()) {
+                return@withContext Result.failure(
+                    local?.exceptionOrNull() ?: noResolverError(shareUrl)
+                )
+            }
 
-            for (host in hosts()) {
-                try {
-                    val r = resolveOn(host, shareUrl, password)
-                    if (r != null) return@withContext Result.success(r)
-                } catch (e: Throwable) {
-                    lastError = e
-                }
+            var lastError: Throwable? = null
+            try {
+                val r = resolveOn(custom, shareUrl, password)
+                if (r != null) return@withContext Result.success(r)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                lastError = e
             }
 
             Result.failure(
                 local?.exceptionOrNull()
                     ?: lastError
-                    ?: IOException("无法识别这个网盘的分享链接。支持的网盘见设置页")
+                    ?: noResolverError(shareUrl)
             )
         }
+
+    /**
+     * 没有任何解析器能处理时的错误 —— **必须告诉用户具体该怎么办**。
+     *
+     * ## 为什么不能只说"不支持"
+     * 用户看到"无法识别这个网盘的分享链接"只能干瞪眼。他不知道：
+     * - 是这条链接坏了，还是这个网盘整个不支持
+     * - 有没有别的办法拿到文件
+     *
+     * 所以这里按网盘分类给出可执行的下一步。
+     */
+    private fun noResolverError(shareUrl: String): IOException {
+        val pan = Pan.of(shareUrl)
+        return when (pan) {
+            Pan.OTHER -> IOException(
+                "认不出这个链接是哪个网盘。它可能不是分享链接，" +
+                    "或者是一个还没支持的网盘。" +
+                    "你可以点资源右边的「链接」，在浏览器里打开后手动保存。"
+            )
+            Pan.NEKOGAL -> IOException(
+                "NekoGal 分享站只提供分享页，没有公开的直链接口，App 内取不到文件。" +
+                    "请点资源右边的「链接」，在浏览器里打开后手动下载。"
+            )
+            else -> IOException(
+                "${pan.label}还没有内置解析器，App 内取不到直链。" +
+                    "请点资源右边的「链接」，在浏览器里打开后手动保存。" +
+                    "（如果你自建了 netdisk-fast-download 解析服务，可以在设置页填上地址再试）"
+            )
+        }
+    }
 
     /**
      * 这个错误值得再问一次服务端吗？

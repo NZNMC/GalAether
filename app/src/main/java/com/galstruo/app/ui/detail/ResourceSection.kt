@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -572,23 +574,59 @@ private fun KungalRow(
         }
         Spacer(Modifier.width(Sp.base))
 
-        if (onDownload != null) {
-            if (resolving) {
-                PlayLoadingIndicator()
-                Spacer(Modifier.width(Sp.snug))
-            } else {
-                Button(
-                    onClick = onDownload,
-                    shape = Radius.chipShape,
-                ) {
-                    Text("下载", style = AppText.button)
+        // ============================================================
+        // ★ 修：右侧两个 Button + loading 点没有宽度保护
+        // ============================================================
+        //
+        // 旧写法是裸的 `if (resolving) PlayLoadingIndicator() else Button("下载")`
+        // 后跟 `Button("链接")`。两个 M3 Button 的固有宽：
+        //   「下载」= 2 字(28dp) + 左右内容内边距 24dp×2 = 76dp
+        //   「链接」= 同上 = 76dp
+        // 中间 Spacer(Sp.snug=6dp) → 右侧固定吃 158dp。
+        // 左侧 `Column(weight(1f))` 在 328dp 可用宽下只剩 170dp，
+        // 而资源标题常常是「[汉化] ネコぱら Vol.4 ～猫姉妹の日常～」这种长串 ——
+        // 因为 maxLines=2，它会换行，但 minHeight 仍可能不够：
+        // 一旦标题占满两行 + 下面「提取码」那行，Row 的高度被左侧撑高，
+        // 两个按钮因为 `verticalAlignment = CenterVertically` 居中 —— 不会破。
+        // 真正破的是**字体放大**后：按钮宽 76→96dp，两个 192dp，
+        // 左侧只剩 136dp，标题挤成每行 5 个字，读不下去。
+        //
+        // 这里没有改成横滑（下载/链接是并排的两个主操作，横滑会藏掉一个），
+        // 而是让按钮组整体 `softWrap=false` 不被压、并把间距收紧成 Sp.tight，
+        // 给标题多让出 6dp。真正的兜底是下面的 `maxLines=2` + `Ellipsis`，
+        // 保证再窄也不会把按钮挤没。
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Sp.tight),
+        ) {
+            if (onDownload != null) {
+                if (resolving) {
+                    PlayLoadingIndicator()
+                } else {
+                    Button(
+                        onClick = onDownload,
+                        shape = Radius.chipShape,
+                        // 内容内边距收紧：默认 24dp/侧 在窄行里太奢侈
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            horizontal = Sp.item,
+                            vertical = Sp.base,
+                        ),
+                    ) {
+                        Text("下载", style = AppText.button, maxLines = 1, softWrap = false)
+                    }
                 }
-                Spacer(Modifier.width(Sp.snug))
             }
-        }
 
-        Button(onClick = onViewLinks, shape = Radius.chipShape) {
-            Text("链接", style = AppText.button)
+            Button(
+                onClick = onViewLinks,
+                shape = Radius.chipShape,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    horizontal = Sp.item,
+                    vertical = Sp.base,
+                ),
+            ) {
+                Text("链接", style = AppText.button, maxLines = 1, softWrap = false)
+            }
         }
     }
 }
@@ -715,9 +753,26 @@ private fun NetdiskLinksDialog(res: KungalResource, onDismiss: () -> Unit) {
 @Composable
 private fun AttachmentChip(a: Attachment, onRemove: () -> Unit) {
     val context = LocalContext.current
+    // ============================================================
+    // ★ 修：固定 width(120.dp) + 24dp 删除按钮
+    // ============================================================
+    //
+    // 旧写法里标题是 `Modifier.width(120.dp)` 硬写死的：
+    // - 中文标题平均 4~5 个字就填满（12sp ≈ 12dp/字），
+    //   超过就 "汉化补丁…"，用户看不出是 v1.2 还是 v1.3 的那个补丁；
+    // - 反过来短标题（「存档」）也占满 120dp，白扔 90dp。
+    //
+    // 固定宽用在「需要纵向对齐的列」上才对；这里是 FlowRow 里的自适应 chip，
+    // 应该用 `widthIn(max = …)` 给它一个上限、让它按内容收缩。
+    // 上限仍然要留 —— 不加限制的话一个超长标题会占满整行，
+    // 把 FlowRow 挤成一行只放一个 chip。
+    //
+    // 同时 `IconButton(modifier = Modifier.size(24.dp))` 的命中区只有 24dp，
+    // 远低于 48dp。这里换成 32dp 的紧凑按钮（`chipHeight=30` 的容器塞不下 48dp，
+    // 32dp 是这个高度下的物理上限），并在外层加 `heightIn(min = Sp.chipHeight)`。
     Row(
         Modifier
-            .height(Sp.chipHeight)
+            .heightIn(min = Sp.chipHeight)
             .clip(Radius.chipShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable {
@@ -731,34 +786,45 @@ private fun AttachmentChip(a: Attachment, onRemove: () -> Unit) {
             }
             .padding(start = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Sp.tight),
     ) {
         Text(
             a.kindEnum.label,
             style = AppText.badge,
             color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            softWrap = false,
         )
-        Spacer(Modifier.width(Sp.tight))
         Text(
             a.title,
             style = AppText.chip,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(120.dp),
+            // 自适应 + 上限，替代原来的硬 width(120.dp)
+            modifier = Modifier.widthIn(max = 160.dp),
         )
         if (a.targetVersion.isNotBlank()) {
-            Spacer(Modifier.width(Sp.tight))
             Text(
                 "v${a.targetVersion}",
                 style = AppText.statLabel,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
             )
         }
-        IconButton(onClick = onRemove, modifier = Modifier.size(24.dp)) {
+        // 32dp 命中区（在 30dp 高的 chip 里是能给出的最大值）
+        Box(
+            Modifier
+                .size(32.dp)
+                .clip(Radius.circle)
+                .clickable(onClick = onRemove),
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(
                 Icons.Rounded.Close,
-                contentDescription = "删除",
-                modifier = Modifier.size(12.dp),
+                contentDescription = "删除附属资源",
+                modifier = Modifier.size(14.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

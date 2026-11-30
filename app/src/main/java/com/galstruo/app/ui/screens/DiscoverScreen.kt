@@ -777,6 +777,11 @@ private fun FilterChip(
     active: Boolean,
     onClick: () -> Unit,
 ) {
+    // ★ 修：加 text 的 maxLines/softWrap。
+    // 这个 chip 高度写死 30dp、没有 padding 兜底，
+    // 一旦 label 是长词（如「模拟器可用」），默认 softWrap 会把文字折成两行
+    // → 两行文字在 30dp 高的容器里被**纵向裁掉一半**（下半截不可见）。
+    // 显式 `maxLines = 1` 让它永不折行，超长时由父 Row 处理（调用方多是 LazyRow/Row）。
     Box(
         Modifier
             .height(30.dp)
@@ -797,6 +802,8 @@ private fun FilterChip(
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }

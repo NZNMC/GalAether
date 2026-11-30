@@ -74,11 +74,30 @@ data class LibraryStats(
     val monthlyFinished: Map<Int, Int> = emptyMap(),
     val yearlyFinished: Map<String, Int> = emptyMap(),
 ) {
+    /**
+     * 总时长的展示串。
+     *
+     * ## 修掉的截断
+     * 原实现是 `"${totalPlaytimeMinutes / 60}h"` —— 直接整除,**无条件丢余数**。
+     * 于是 599 分钟(9 小时 59 分)显示成 `9h`,少报了近 1 小时;
+     * 库越大偏差越明显(几千分钟时能少报几个小时)。
+     * 而卡片标题是「总时长」,用户会拿它跟自己的预期对账。
+     *
+     * 现在保留一位小数,小数位为 0 时才退化成整数:
+     * ```
+     * 599 min → 9.9h      600 min → 10h
+     * 359 min → 5.9h      300 min → 5h
+     * ```
+     */
     val totalHoursLabel: String
         get() = when {
             totalPlaytimeMinutes <= 0 -> "0h"
             totalPlaytimeMinutes < 60 -> "${totalPlaytimeMinutes}m"
-            else -> "${totalPlaytimeMinutes / 60}h"
+            else -> {
+                val h = totalPlaytimeMinutes / 60
+                val tenths = (totalPlaytimeMinutes % 60) * 10 / 60
+                if (tenths == 0) "${h}h" else "$h.${tenths}h"
+            }
         }
 
     val doneCount: Int get() = byStatus[PlayStatus.DONE] ?: 0
@@ -93,22 +112,40 @@ object StatsEngine {
         val rated = entries.filter { it.rating > 0 }
         val distribution = (1..10).associateWith { score -> rated.count { it.rating == score } }
 
-        // 标签:用户手动标签 + 内容是推算结果的合并统计
+        // 标签:只统计用户手动打的标签(userTags)。
+        //
+        // 内容雷达(ContentRadar)推算出的标签**不在这里合并**:
+        // 它需要 gameDetail 才能算,而 StatsEngine 只拿到库条目,
+        // 库条目里只有用户标签。之前注释写成"合并统计"是错的,
+        // 会让后来的人以为这里漏了一路数据。
         val tagCounts = mutableMapOf<String, Int>()
         entries.forEach { e ->
             e.userTags.forEach { tagCounts[it] = (tagCounts[it] ?: 0) + 1 }
         }
         val topTags = tagCounts.entries.sortedByDescending { it.value }.take(8).map { it.key to it.value }
 
-        // 月度完成:按 finishedAt 的月份聚合(当前年)
+        // 月度完成:按 finishedAt 的**月份**聚合,但只统计**本年度**。
+        //
+        // ## 修掉的 bug
+        // 原实现把 month 直接当 key,不过滤年份 —— 于是 2023-03 和 2025-03
+        // 的通关记录都累加到第 3 根柱子上。而 StatsScreen 画的是
+        // "今年 12 个月"的柱状图,用户看到的是"今年 3 月通关了 5 部",
+        // 实际可能是跨三年凑出来的 5 部 —— 数据是错的,而且越用越错
+        // (库留存越久,往年数据堆积越多)。
+        //
+        // 年度分布 yearly 本来按年分桶,不受影响。
+        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         val monthly = mutableMapOf<Int, Int>()
         val yearly = mutableMapOf<String, Int>()
         entries.filter { it.finishedAt > 0 }.forEach { e ->
             val cal = java.util.Calendar.getInstance().apply { timeInMillis = e.finishedAt }
-            val month = cal.get(java.util.Calendar.MONTH) + 1
-            monthly[month] = (monthly[month] ?: 0) + 1
-            val year = cal.get(java.util.Calendar.YEAR).toString()
-            yearly[year] = (yearly[year] ?: 0) + 1
+            val year = cal.get(java.util.Calendar.YEAR)
+            if (year == currentYear) {
+                val month = cal.get(java.util.Calendar.MONTH) + 1
+                monthly[month] = (monthly[month] ?: 0) + 1
+            }
+            val yearKey = year.toString()
+            yearly[yearKey] = (yearly[yearKey] ?: 0) + 1
         }
 
         return LibraryStats(

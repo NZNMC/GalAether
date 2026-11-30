@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import com.galstruo.app.GalAetherApp
+import com.galstruo.app.core.AppLog
 import java.io.File
 import java.io.FileInputStream
 
@@ -85,17 +86,53 @@ object DownloadDir {
     /**
      * 把源文件复制进所选文件夹,返回目标文件名。
      * 文件夹被删/授权失效等情况返回 null,调用方应回退到系统下载目录。
+     *
+     * ## 旧实现的三个问题
+     * 1. **异常全吞**：`catch (_: Exception) { null }` —— 磁盘满、权限失效、
+     *    SAF 目标被删，全都变成同一个 null，调用方无从区分，用户也拿不到原因。
+     * 2. **createFile 重名冲突**：SAF 的 `createFile` 遇到同名会自己加 ` (1)`，
+     *    但我们**返回的是 `src.name`** —— 于是返回的名字和磁盘上的实际名字不一致，
+     *    调用方按返回名去找文件会找不到。
+     * 3. **写完不校验**：复制中途失败（空间不足）会留下一个**截断的文件**，
+     *    而这里已经返回了名字，上层当成成功。
+     *
+     * 现在：记录真实创建出来的文件名、复制后校验长度、失败时删掉半成品并记日志。
      */
     fun copyInto(context: Context, src: File): String? {
         val uri = treeUri ?: return null
+        var created: DocumentFile? = null
         return try {
-            val tree = DocumentFile.fromTreeUri(context, uri) ?: return null
-            val out = tree.createFile("application/octet-stream", src.name) ?: return null
-            context.contentResolver.openOutputStream(out.uri)?.use { os ->
+            val tree = DocumentFile.fromTreeUri(context, uri) ?: run {
+                AppLog.w("下载目录授权已失效，无法复制 ${src.name}")
+                return null
+            }
+            created = tree.createFile("application/octet-stream", src.name)
+            if (created == null) {
+                AppLog.w("在所选目录里创建文件失败：${src.name}")
+                return null
+            }
+            context.contentResolver.openOutputStream(created.uri)?.use { os ->
                 FileInputStream(src).use { it.copyTo(os) }
-            } ?: return null
-            src.name
-        } catch (_: Exception) {
+            } ?: run {
+                AppLog.w("打不开目标文件的输出流：${created.name}")
+                runCatching { created.delete() }
+                return null
+            }
+
+            // 复制后校验：截断/空间不足必须当成失败
+            val expected = src.length()
+            val actual = created.length()
+            if (expected > 0 && actual != expected) {
+                AppLog.w("复制不完整（$actual/$expected 字节）：${src.name}，已删除残file")
+                runCatching { created.delete() }
+                return null
+            }
+
+            // 返回**真实**文件名（SAF 可能给重名文件加了后缀）
+            created.name ?: src.name
+        } catch (e: Exception) {
+            AppLog.w("复制到所选目录失败：${src.name}", e)
+            runCatching { created?.delete() }
             null
         }
     }

@@ -496,8 +496,8 @@ class SettingsStore(private val context: Context) {
         val KEY_SHOW_HOME_RECENT = booleanPreferencesKey("show_home_recent")
         val KEY_SHOW_JP_NAMES = booleanPreferencesKey("show_japanese_names")
         val KEY_SKIPPED_VERSION = stringPreferencesKey("skipped_version")
-    private val KEY_NETDISK_HOST = stringPreferencesKey("netdisk_host")
-    private val KEY_NEXTMOE_KEY = stringPreferencesKey("nextmoe_key")
+        val KEY_NETDISK_HOST = stringPreferencesKey("netdisk_host")
+        val KEY_NEXTMOE_KEY = stringPreferencesKey("nextmoe_key")
         val KEY_SPOILER_GATE = stringPreferencesKey("spoiler_gate")
         val KEY_RADAR_IN_LIST = booleanPreferencesKey("radar_in_list")
         val KEY_LIBRARY_META = booleanPreferencesKey("library_meta")
@@ -506,12 +506,13 @@ class SettingsStore(private val context: Context) {
         val KEY_RUNNER_HINT = booleanPreferencesKey("runner_hint")
         val KEY_HOME_RESUME = booleanPreferencesKey("home_resume")
 
-    // ---- 平板 / 大屏 ----
-    val KEY_TABLET_MODE = booleanPreferencesKey("tablet_mode_v1")
-    val KEY_TABLET_TWO_PANE = booleanPreferencesKey("tablet_two_pane_v1")
+        // ---- 平板 / 大屏 ----
+        val KEY_TABLET_MODE = booleanPreferencesKey("tablet_mode_v1")
+        val KEY_TABLET_TWO_PANE = booleanPreferencesKey("tablet_two_pane_v1")
 
-    // ---- 液态玻璃 ----
-    val KEY_GLASS = booleanPreferencesKey("glass_enabled_v1")
+        // ---- 液态玻璃 ----
+        val KEY_GLASS = booleanPreferencesKey("glass_enabled_v1")
+
         val KEY_GH_TOKEN = stringPreferencesKey("github_token")
         val KEY_GH_USER = stringPreferencesKey("github_user")
         val KEY_GH_AVATAR = stringPreferencesKey("github_avatar")

@@ -85,7 +85,11 @@ import java.io.File
  * - 已完成:安装(APK)/ 保存到下载目录 / 打开下载目录 / 删除
  * 记录持久化在本地,重启 App 后依然可见。
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalFoundationApi::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+)
 @Composable
 fun DownloadsScreen(
     /**
@@ -372,9 +376,18 @@ private fun ActiveRow(task: DownloadTask, modifier: Modifier = Modifier) {
             }
 
             // ---- 取消 ----
+            //
+            // ★ 修：32dp 的命中区 → 视觉仍 32dp，命中区 48dp
+            //
+            // 旧写法 `.size(32.dp).springClickable{...}` —— 可点区域只有 32dp，
+            // 而这是「取消下载」这种**必须点得准**的操作（点歪了下载继续跑）。
+            // 现在外层 48dp 命中盒包住 32dp 的视觉块。
+            //
+            // 注意 `springClickable` 放在视觉块上、还是命中盒上：
+            // 必须放命中盒上 —— 放视觉块上的话，命中区就还是 32dp。
             Box(
                 Modifier
-                    .size(32.dp)
+                    .size(48.dp)
                     .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 8.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
                     .springClickable(pressScale = 0.86f) {
                         DownloadManager.cancel(task.id)
@@ -413,9 +426,32 @@ private fun ActiveRow(task: DownloadTask, modifier: Modifier = Modifier) {
 
 @Composable
 private fun ErrorRow(rec: DownloadRecord, onDelete: () -> Unit, modifier: Modifier = Modifier) {
+    // ============================================================
+    // ★ 修：Row 里「长文件名 + 重试 + 删除」抢空间
+    // ============================================================
+    //
+    // 旧写法：
+    // ```
+    // Card { Row(Modifier.padding(start = 16.dp, ...)) {   // ← 只有 start，没有 end
+    //     Column(weight(1f)) { Text(文件名); Text(错误原因) }
+    //     TextButton("重试")                                  // ~62dp
+    //     TextButton("删除")                                  // ~62dp
+    // }}
+    // ```
+    //
+    // 两个问题：
+    // 1. **`padding` 只给了 start，没有 end** —— 右侧「删除」按钮的文字
+    //    紧贴 Card 的右边界，圆角处会被裁掉半个字（120dp 圆角 24dp，
+    //    按钮文字离边界 0dp 时正好落在弧线上）。
+    // 2. 两个 TextButton 没有 weight，溢出时先压 weight 兄弟，
+    //    文件名被压到只剩 "…"，错误原因（往往是最关键的信息，如
+    //    "403 Forbidden" / "空间不足"）会被压成空白。
+    //
+    // 修法：补齐 end padding，并给两个按钮 `softWrap=false`
+    // 保证按钮文字不被压成竖排；文件名/错误原因保持 weight(1f) 吃剩余空间。
     Card(shape = com.kyant.shapes.RoundedRectangle(cornerRadius = 24.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous), modifier = modifier.pressScale()) {
         Row(
-            Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
+            Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -430,12 +466,17 @@ private fun ErrorRow(rec: DownloadRecord, onDelete: () -> Unit, modifier: Modifi
                     "${rec.typeLabel} · ${rec.error ?: "下载失败"}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            TextButton(onClick = { DownloadManager.retryRecord(rec) }) { Text("重试") }
-            TextButton(onClick = onDelete) { Text("删除") }
+            Spacer(Modifier.width(4.dp))
+            TextButton(onClick = { DownloadManager.retryRecord(rec) }) {
+                Text("重试", maxLines = 1, softWrap = false)
+            }
+            TextButton(onClick = onDelete) {
+                Text("删除", maxLines = 1, softWrap = false)
+            }
         }
     }
 }
@@ -518,7 +559,40 @@ private fun DoneRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // ============================================================
+            // ★ 修：底部这一排按钮以前没有滚动、没有换行、没有 weight
+            // ============================================================
+            //
+            // 旧写法：
+            // ```
+            // Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            //     if (isApk && fileExists) Button("安装")               // ~64dp
+            //     if (!isApk && !archived && fileExists)
+            //         Button("保存到下载目录")                          // ~140dp
+            //     if (archived) OutlinedButton("打开下载目录")          // ~140dp
+            //     OutlinedButton("删除")                                // ~76dp
+            // }
+            // ```
+            //
+            // 最坏的组合是「保存到下载目录 + 删除」同时出现：
+            // 140 + 8 + 76 = 224dp，Card 的内容宽只有
+            // 360（屏） − 32（列表 horizontal padding）
+            // − 32（Card 内部 padding 16×2）= 296dp —— 勉强够。
+            // 但一旦系统字体放大（设置页有「大」档 + 无障碍可再放大），
+            // 140dp 的按钮会变成 ~180dp，总宽 264dp+，
+            // 加上 M3 Button 自带的 24dp 水平内容内边距，
+            // **「删除」直接被推出 Card 右边界并裁掉** —— 用户点不到删除。
+            //
+            // 现在改成 `FlowRow`：宽度不够时自动换行到下一排。
+            // 为什么不是 `horizontalScroll`：
+            // 这一排是**终态动作**（安装/保存/删除），用户必须看全才知道有哪些选项；
+            // 横滑会让最后一个按钮"藏起来"，反而更糟。
+            // FlowRow 换行后所有按钮都可见、都点得到。
+            androidx.compose.foundation.layout.FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (isApk && fileExists) {
                     Button(onClick = { SmartArchive.installApk(context, file) }) { Text("安装") }
                 }

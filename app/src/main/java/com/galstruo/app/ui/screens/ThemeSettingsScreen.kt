@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -108,6 +109,10 @@ import java.util.Date
 import java.util.Locale
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @OptIn(
     ExperimentalMaterial3Api::class,
@@ -858,11 +863,19 @@ fun ThemeSettingsScreen(
                                 onClick = {
                                     com.galstruo.app.data.netdisk.NetdiskLogin.logout(pan)
                                 },
-                            ) { Text("退出") }
+                            ) { Text("退出", maxLines = 1, softWrap = false) }
                         }
                         TextButton(
                             onClick = { onOpenNetdiskLogin(pan.panKey) },
-                        ) { Text(if (logged) "重新登录" else "登录") }
+                        ) { Text(if (logged) "重新登录" else "登录", maxLines = 1, softWrap = false) }
+                        // ★ 说明：这一行已登录时是「退出 + 重新登录」两个 TextButton 并排
+                        // （约 62 + 86 = 148dp）。左侧 Column(weight(1f)) 拿剩余宽度，
+                        // 网盘名（"夸克"/"百度"…）都很短，不会挤爆 —— 这一处是安全的。
+                        // 未登录时只有一个「登录」，更宽松。
+                        // 唯一需要注意的：`pan.why` 那行说明文字在未登录时可能较长，
+                        // 但它有自己的 Column 换行，且 maxLines 未限制 ——
+                        // 文字换行会让整行变高，而按钮是 CenterVertically 居中，
+                        // 不会因此被裁。所以这里只补 softWrap 防按钮文字被压。
                     }
                 }
 
@@ -918,9 +931,30 @@ fun ThemeSettingsScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                // ============================================================
+                // ★ 修：这一行最多有 3 个 TextButton 挤在 Arrangement.End
+                // ============================================================
+                //
+                // 「恢复默认」+「测试连接」+「保存」= 86 + 86 + 62 = 234dp。
+                // 设置页内容宽 = 360 − 左右 gutter 16×2 = 328dp。
+                // 234dp 塞得下，但：
+                // - 字体放大档 = LARGE 时文字宽 ×1.15 → 268dp，逼近边界
+                // - 加上 M3 TextButton 左右各 8dp 的 minimumInteractiveComponentSize
+                //   外扩（视觉不外扩但**占位外扩**），实际占用约 282dp
+                // → 已经贴到右边；再叠一层系统无障碍字号放大就**溢出屏幕**，
+                //   「保存」会被裁掉（而它是这一块唯一的提交动作）。
+                //
+                // 改成 `horizontalScroll` + 左对齐：
+                // 窄的时候可以横滑看到全部三个；宽的时候因为用 Start 对齐，
+                // 按钮组贴左而不是悬在右半边，读起来也是「设置项 → 动作」的自然顺序。
+                // 为什么从 End 改成 Start：End 对齐在横滑容器里会失去意义
+                // （容器宽度就是内容宽度，End 和 Start 看起来一样），
+                // 但对齐语义要显式写清楚，避免以后有人以为是 bug。
                 Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (netdiskHost.isNotBlank()) {
                         TextButton(
@@ -929,7 +963,7 @@ fun ThemeSettingsScreen(
                                 probeResult = null
                                 scope.launch { settings.setNetdiskHost("") }
                             },
-                        ) { Text("恢复默认") }
+                        ) { Text("恢复默认", maxLines = 1, softWrap = false) }
                     }
                     // 测试连接：填完能立刻知道通不通，不用等真正下载才发现
                     TextButton(
@@ -951,7 +985,7 @@ fun ThemeSettingsScreen(
                             }
                         },
                     ) {
-                        Text(if (probing) "测试中…" else "测试连接")
+                        Text(if (probing) "测试中…" else "测试连接", maxLines = 1, softWrap = false)
                     }
                     TextButton(
                         onClick = {
@@ -960,7 +994,7 @@ fun ThemeSettingsScreen(
                                 Toast.makeText(context, "已保存", Toast.LENGTH_SHORT).show()
                             }
                         },
-                    ) { Text("保存") }
+                    ) { Text("保存", maxLines = 1, softWrap = false) }
                 }
 
                 Spacer(Modifier.height(14.dp))
@@ -1061,6 +1095,116 @@ fun ThemeSettingsScreen(
             }
             GroupGap()
             GroupedSection(title = "Galgame 模拟器") {
+                // ============================================================
+                // 「所有文件访问」权限（Android 11+ 必需）
+                // ============================================================
+                //
+                // ## 为什么必须在这里给入口
+                // 引擎是原生代码，只认真实文件路径。而 Android 11+ 的分区存储
+                // 让 app 默认读不到 /storage/emulated/0/ 下的任意目录。
+                //
+                // 没有这个权限，会导致：
+                // - KRKR 无法解压到 /storage/emulated/0/Kirikiroid2
+                // - ONS 无法解压到 /storage/emulated/0/ONS
+                // - 引擎无法读 SD 卡上的游戏
+                // - 用户看到的现象是「能启动但黑屏」或「游戏不在列表里」
+                //
+                // ## 之前的问题
+                // SmartArchive 里有 `Environment.isExternalStorageManager()`
+                // **检查**，但从没有任何地方**请求**它 ——
+                // 用户永远拿不到这个权限，KRKR/ONS 归档必然降级。
+                //
+                // ## 为什么用 ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION
+                // 这是唯一能直接跳到「本应用」那一页的 Intent。
+                // 用 ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION 会跳到应用列表，
+                // 用户还得自己找我们。
+                val hasAllFiles = remember { mutableStateOf(
+                    android.os.Build.VERSION.SDK_INT < 30 ||
+                        android.os.Environment.isExternalStorageManager()
+                ) }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "所有文件访问",
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            if (hasAllFiles.value) {
+                                "已授权 · 引擎可以读写手机存储"
+                            } else {
+                                "未授权 · KRKR/ONS 游戏无法解压到模拟器目录，" +
+                                    "引擎也读不到 SD 卡上的游戏。" +
+                                    "点右边按钮去系统设置里打开"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (hasAllFiles.value) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            },
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    if (android.os.Build.VERSION.SDK_INT >= 30) {
+                        TextButton(
+                            onClick = {
+                                try {
+                                    context.startActivity(
+                                        android.content.Intent(
+                                            android.provider.Settings
+                                                .ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                            android.net.Uri.parse("package:${context.packageName}"),
+                                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                } catch (_: Exception) {
+                                    // 部分 ROM 没有这个页面，退到总列表
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent(
+                                                android.provider.Settings
+                                                    .ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION,
+                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                }
+                            },
+                        ) {
+                            Text(if (hasAllFiles.value) "已开启" else "去授权")
+                        }
+                    }
+                }
+                // ============================================================
+                // 从系统设置返回时刷新授权状态
+                // ============================================================
+                //
+                // ## 为什么不能只用 LaunchedEffect(Unit)
+                // 那个只在**首次组合**时跑一次。用户点「去授权」跳到系统设置，
+                // 打开开关再返回 —— 这里已经不是首次组合了，状态不会更新，
+                // 用户会看到「去授权」按钮还在，以为没生效。
+                //
+                // ## 为什么用 LifecycleEventObserver 而不是 ON_RESUME
+                // Compose 1.5 之后 LifecycleResumeEffect 才是首选，
+                // 但为了不引入新 import，这里用最稳定的
+                // DisposableEffect + LifecycleEventObserver 组合 ——
+                // 它在任何 Compose 版本上都成立。
+                //
+                // 监听 ON_RESUME 而不是 ON_START：用户从设置页回来时
+                // Activity 走的是 onResume，ON_START 在部分机型上会漏。
+                // 用 LifecycleResumeEffect：它专门为"从别的界面返回时刷新"设计，
+                // 比手动 addObserver/removeObserver 安全（自动处理生命周期）。
+                androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+                    hasAllFiles.value =
+                        android.os.Build.VERSION.SDK_INT < 30 ||
+                        android.os.Environment.isExternalStorageManager()
+                    onPauseOrDispose { }
+                }
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                Spacer(Modifier.height(12.dp))
+
                 EmulatorRepository.list.forEach { emulator ->
                     val busy = emulatorBusy == emulator.name
                     Row(
@@ -1163,6 +1307,26 @@ fun ThemeSettingsScreen(
                     TextButton(onClick = ::clearCache) { Text("清除") }
                 }
                 Spacer(Modifier.height(12.dp))
+                // ============================================================
+                // ★ 修：这一行是「超长路径 + 最多两个 TextButton」
+                // ============================================================
+                //
+                // `dirLabel` 的取值来自 `DownloadDir.label` —— 如果是用户自选的
+                // SAF 目录，它是类似
+                // `content://com.android.externalstorage.documents/tree/primary%3AGames`
+                // 这种长串（60~80 字符）。而这里原来是
+                // ```
+                // Column(weight(1f)) { Text("下载目录"); Text("当前:$it") }   // ← 没有 maxLines
+                // if (dirLabel.isNotBlank()) TextButton("恢复默认")
+                // TextButton("选择文件夹")
+                // ```
+                // 没有 `maxLines` → 长 URI 会折成 4~5 行，整行被撑高，
+                // 两个按钮垂直居中浮在中间。更糟的是折行后的 URI 会把
+                // 右侧按钮挤到几乎贴边（Row 压缩非 weight 子项）。
+                //
+                // 修：给路径 `maxLines = 2 + Ellipsis`（路径结尾才是关键，
+                // 但 Ellipsis 截尾比折 5 行可读性高得多），
+                // 并把两个按钮放进 FlowRow 让窄屏自动换行。
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1174,18 +1338,27 @@ fun ThemeSettingsScreen(
                                 ?: "未选择(默认系统下载文件夹)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
                     }
-                    if (dirLabel.isNotBlank()) {
-                        TextButton(
-                            onClick = {
-                                DownloadDir.update(null)
-                                dirLabel = ""
-                                scope.launch { settings.setDownloadUri("") }
-                            },
-                        ) { Text("恢复默认") }
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (dirLabel.isNotBlank()) {
+                            TextButton(
+                                onClick = {
+                                    DownloadDir.update(null)
+                                    dirLabel = ""
+                                    scope.launch { settings.setDownloadUri("") }
+                                },
+                            ) { Text("恢复默认", maxLines = 1, softWrap = false) }
+                        }
+                        TextButton(onClick = { dirLauncher.launch(null) }) {
+                            Text("选择文件夹", maxLines = 1, softWrap = false)
+                        }
                     }
-                    TextButton(onClick = { dirLauncher.launch(null) }) { Text("选择文件夹") }
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(
@@ -1332,8 +1505,27 @@ fun ThemeSettingsScreen(
                             syncStatusText,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
                     }
+                    // ============================================================
+                    // ★ 修：这里两个 TextButton 并排且都没有 weight
+                    // ============================================================
+                    //
+                    // 「立即同步」（4 字，约 86dp）+「从云端恢复」（5 字，约 100dp）
+                    // = 186dp。而 `syncStatusText` 在同步过的机器上会变成
+                    // 「上次同步 14:32 · 成功推送 12 项 / 拉取 3 项」这种长句 ——
+                    // 它是 `Column(weight(1f))` 的子项，会被压到 328−186 = 142dp，
+                    // 而当时没有 maxLines，于是折成 3~4 行，
+                    // 整行高度被拉高，两个按钮居中后看起来"漂"在中间。
+                    // 字体放大档下更糟：按钮总宽涨到 ~220dp，左侧只剩 ~108dp，
+                    // 状态说明变成一行两个字，完全读不了。
+                    //
+                    // 修法：给状态说明 `maxLines = 2 + Ellipsis`（它在等信息，不需要全文），
+                    // 并给两个按钮 `softWrap = false` 保证按钮文字不被压成竖排。
+                    // 这一处不能改成 FlowRow —— 设置页这一行是"状态 + 动作"，
+                    // 换行后按钮会掉到左边状态文字下面，视觉关系会乱。
                     TextButton(
                         onClick = {
                             scope.launch {
@@ -1341,14 +1533,11 @@ fun ThemeSettingsScreen(
                             }
                         },
                         enabled = !syncStatus.syncing,
-                    ) { Text(if (syncStatus.syncing) "同步中…" else "立即同步") }
-                    // 必须二次确认:这一步会把云端快照合并回本机,
-                    // 设置项会被云端值覆盖。旧版本没有确认框也没有 enabled 判断,
-                    // 手滑一次就能把本机全部进度与配置改掉。
+                    ) { Text(if (syncStatus.syncing) "同步中…" else "立即同步", maxLines = 1, softWrap = false) }
                     TextButton(
                         onClick = { pullConfirm = true },
                         enabled = !syncStatus.syncing,
-                    ) { Text("从云端恢复") }
+                    ) { Text("从云端恢复", maxLines = 1, softWrap = false) }
                 }
             }
             GroupGap()

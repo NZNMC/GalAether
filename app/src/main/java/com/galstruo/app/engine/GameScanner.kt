@@ -237,11 +237,45 @@ object GameScanner {
             return ScanResult(EngineType.SHIINARIO, 95, "DIR", dir.name)
         }
 
-        // ---- WebOther：有 index.html 但没有更具体的特征 ----
+        // ---- WebOther 的位置被挪到了链尾（见下方），原因不是口味问题 ----
         //
-        // 必须排在 KiriKiri 之前 —— 上游注释明确指出这个顺序。
-        if (hasIndexHtml && !File(dir, "spt/sys.spt").exists()) {
-            return ScanResult(EngineType.WEB_OTHER, 70, "DIR", dir.name)
+        // 上游把 WebOther 排在 KiriKiri 之前。在这个 App 里那是**直通启动失败**：
+        // EngineDispatcher 把 WEB_OTHER 归入 Unsupported，而 KIRIKIRI 是真接了的引擎。
+        // 于是一个「data.xp3 + 顺带一个 index.html（官网/攻略页/打包器残留）」的
+        // KRKR 游戏会被判成 WebOther，用户点启动得到「这个引擎还不支持」——
+        // 明明装的就是 KRKR 本体。
+        //
+        // WebOther 本身没有任何正向特征（只等于「有 index.html」），
+        // 它是**兜底**而不是**判定**，所以必须排在所有真引擎之后。
+
+        // ============================================================
+        // FVP（Fuzz? Visual Presenter）—— 之前完全没识别
+        // ============================================================
+        //
+        // ## 这里补的是什么
+        // `EngineDispatcher` 早就有 `EngineType.FVP ->` 的分发分支，
+        // 但 `GameScanner` 里**没有 FVP 的识别规则** —— 于是 FVP 游戏
+        // 永远返回 UNKNOWN，用户看到「没认出这是什么引擎」。
+        //
+        // 这是覆盖缺口，不是逻辑错误。分发侧等着，扫描侧不认。
+        //
+        // ## 判据（来自上游 detectEngine）
+        // **硬特征**：根目录有 `*.hcb` 或 `*.bch` —— 这两个是 FVP 的
+        // 归档格式，别的引擎不用。
+        //
+        // **辅助特征**：FVP 把资源分成 9 个固定命名的包
+        // （graph / bgm / se / voice…），出现 2 个以上就几乎可以确定。
+        // 单靠辅助特征不够 —— 有些非 FVP 游戏也有叫 `bgm.bin` 的文件。
+        val fvpHard = exts.contains("hcb") || exts.contains("bch")
+        if (fvpHard) {
+            val auxHits = FVP_PACK_NAMES.count { names.contains(it) }
+            // 有硬特征就算 90；再加辅助包名命中共 3 个以上给 96
+            return ScanResult(
+                EngineType.FVP,
+                if (auxHits >= 3) 96 else 90,
+                "DIR",
+                dir.name,
+            )
         }
 
         // ---- KiriKiri：xp3 归档，或 startup/config.tjs ----
@@ -291,6 +325,14 @@ object GameScanner {
             }
         }
 
+        // ---- WebOther：有 index.html，且上面所有真引擎特征都没命中 ----
+        //
+        // 兜底位（见上方说明）：EngineDispatcher 把 WEB_OTHER 判为 Unsupported，
+        // 所以它绝不能抢在任何真引擎前面，否则能跑的游戏会被拒。
+        if (hasIndexHtml && !File(dir, "spt/sys.spt").exists()) {
+            return ScanResult(EngineType.WEB_OTHER, 70, "DIR", dir.name)
+        }
+
         // ---- 认不出来 ----
         return ScanResult(EngineType.UNKNOWN, 0, "DIR", dir.name)
     }
@@ -299,6 +341,16 @@ object GameScanner {
     // 常量与正则（与上游一致）
     // ============================================================
 
+    /**
+     * FVP 的 9 个资源包名（小写）。
+     *
+     * FVP 把资源按类型固定命名成这几个包，与 `*.hcb` / `*.bch`
+     * 一起构成识别特征。来自上游 `FVP_PACK_NAMES`。
+     */
+    private val FVP_PACK_NAMES = listOf(
+        "graph.bin", "graph_vis.bin", "bgm.bin", "se.bin", "se_env.bin",
+        "se_sys.bin", "voice.bin", "voice2.bin", "etc.bin",
+    )
     /** ONS 的脚本文件名。小写比较 */
     private val ONS_SCRIPT_NAMES = setOf(
         "0.txt", "00.txt", "nscript.dat", "onscript.nt2", "onscript.nt3",

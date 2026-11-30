@@ -35,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import com.galstruo.app.ui.components.pageBackground
 import androidx.compose.runtime.LaunchedEffect
@@ -395,11 +396,18 @@ private fun ProfileRow(
         }
         Spacer(Modifier.width(Sp.item))
         Column(Modifier.weight(1f)) {
+            // ★ 修：Title 只有 maxLines=1 没有 overflow。
+            // 没有 overflow 时 Compose 的默认是 TextOverflow.Clip ——
+            // 超出的字被**硬切**在半空中（"ネコぱら Vol.4" 显示成 "ネコぱら Vol."），
+            // 看起来像渲染错误而不是省略。加 Ellipsis 变成 "…" 才是正常观感。
+            // 这两个字段来源：title 是用户名/游戏名，subtitle 里有
+            // 「萌汁 12345 · 今日已签到」这类拼接串，都会超长。
             Text(
                 title,
                 style = AppText.rowTitle,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(Sp.tight))
             Text(
@@ -407,6 +415,7 @@ private fun ProfileRow(
                 style = AppText.meta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (trailing != null) {

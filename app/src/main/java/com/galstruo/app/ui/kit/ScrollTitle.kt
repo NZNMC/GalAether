@@ -104,11 +104,17 @@ fun ScrollTitle(
             )
             if (!subtitle.isNullOrBlank()) {
                 Spacer(Modifier.height(3.dp))
+                // ★ 修：副标题原来只有 maxLines=1，没有 overflow。
+                // 下载页的副标题是「3 个进行中 · 已完成 27 个」（拼接串），
+                // 频道页是「148 部」，历史页是「最近 50 条」——
+                // 这些都可能因为字体放大档而超宽。
+                // 默认的 Clip 会把最后一个字切一半，加 Ellipsis 才是正常省略。
                 Text(
                     subtitle,
                     style = AppText.metaTiny,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

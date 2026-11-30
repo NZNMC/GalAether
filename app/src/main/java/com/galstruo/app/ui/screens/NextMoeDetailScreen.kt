@@ -258,6 +258,30 @@ fun NextMoeDetailScreen(
                                 SectionLabel("评分（各源刻度不同，分开看）")
                                 Spacer(Modifier.height(Sp.base))
                                 d.ratings.forEach { r ->
+                                    // ============================================================
+                                    // ★ 修：源名固定 width(110.dp)，后面各段没有 weight/overflow
+                                    // ============================================================
+                                    //
+                                    // 旧写法：
+                                    // ```
+                                    // Row {
+                                    //     Text(r.source, modifier = Modifier.width(110.dp))   // ← 硬宽
+                                    //     Text(分数)                                           // ← 无约束
+                                    //     if (count != null) Text("(N 人)")                    // ← 无约束
+                                    // }
+                                    // ```
+                                    // 两个问题：
+                                    // 1. 源名写死 110dp：短名（"VNDB"）白占 60dp，
+                                    //    长名（"Bangumi 番组计划" / "ErogameScape"）超出 110dp 时
+                                    //    默认 Clip → **源名被硬切**，用户不知道是哪个站的分。
+                                    // 2. 后面两段无 weight 无 overflow：`Row` 里非 weight 子项
+                                    //    溢出时按比例压缩，分数文字会被压到需要折行 ——
+                                    //    分数是短数字（"8.6"），一旦折行就变成 "8." / "6" 竖排，
+                                    //    看起来像乱码。
+                                    //
+                                    // 修法：源名改 `weight(1f)` 吃剩余空间（配 Ellipsis），
+                                    // 分数和人数 `softWrap=false` 保证绝不折行 ——
+                                    // 源名可省，数字不可省（数字才是这一行的信息）。
                                     Row(
                                         Modifier
                                             .fillMaxWidth()
@@ -268,19 +292,26 @@ fun NextMoeDetailScreen(
                                             r.source,
                                             style = AppText.meta,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.width(110.dp),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
                                         )
+                                        Spacer(Modifier.width(Sp.base))
                                         Text(
                                             r.score?.let { fmtScore(it) } ?: "—",
                                             style = AppText.rowTitle,
                                             color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            softWrap = false,
                                         )
-                                        r.count?.let {
+                                        if (r.count != null) {
                                             Spacer(Modifier.width(Sp.snug))
                                             Text(
-                                                "($it 人)",
+                                                "(${r.count} 人)",
                                                 style = AppText.metaTiny,
                                                 color = MaterialTheme.colorScheme.outline,
+                                                maxLines = 1,
+                                                softWrap = false,
                                             )
                                         }
                                     }

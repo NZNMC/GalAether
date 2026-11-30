@@ -1,6 +1,5 @@
 package com.galstruo.app.data.netdisk
 
-import com.galstruo.app.data.network.NetConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -8,7 +7,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 import com.galstruo.app.core.readJson
 
@@ -76,13 +74,11 @@ object LanzouResolver {
         return LANZOU_SUFFIXES.any { host == it || host.endsWith(".$it") }
     }
 
-    private fun client() = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .also { NetConfig.apply(it) }
-        .build()
+    private fun client() = NetdiskHttp.newClient(
+        connectSeconds = 12,
+        readSeconds = 20,
+        followRedirects = true,
+    )
 
     // ============================================================
     // 主流程
@@ -112,12 +108,17 @@ object LanzouResolver {
 
             // ---- ③ 提参数：先在本页找，找不到去 iframe 找 ----
             var args = extractArgs(html)
+            // 文件大小在分享页 / iframe 页的 HTML 里（形如「大小：1.2 M」），
+            // 先记下来，等确定是哪一页有真正的下载信息时再用
+            var sizeBytes = extractSizeBytes(html)
 
             if (args == null) {
                 val iframeUrl = extractIframeUrl(html, host)
                 if (iframeUrl != null) {
                     val iframeHtml = fetch(c, iframeUrl, referer = shareUrl)
                     args = extractArgs(iframeHtml)
+                    // iframe 页才是真正带文件信息的那一页，优先用它的大小
+                    extractSizeBytes(iframeHtml)?.let { sizeBytes = it }
                 }
             }
 
@@ -126,7 +127,7 @@ object LanzouResolver {
             }
 
             // ---- ④ 换直链 ----
-            val link = requestDirectLink(c, host, args)
+            val link = requestDirectLink(c, host, args, sizeBytes)
                 ?: return@withContext Result.failure(LanzouStructureChanged())
 
             Result.success(link)
@@ -266,6 +267,7 @@ object LanzouResolver {
         c: OkHttpClient,
         host: String,
         args: Args,
+        sizeBytes: Long? = null,
     ): NetdiskResolver.ResolvedLink? {
         val bodyText = listOf(
             "action=downprocess",
@@ -308,12 +310,60 @@ object LanzouResolver {
         return NetdiskResolver.ResolvedLink(
             directUrl = direct,
             fileName = guessFileName(cleanUrl) ?: "lanzou_file",
-            sizeBytes = 0,
+            // 蓝奏的 ajaxm 响应里**没有**文件大小，只能从分享页 HTML 里
+            // 的「大小：1.2 M」抠。抠不到就是 0（下载进度条显示不了总量，
+            // 但下载本身不受影响 —— DownloadManager 会退化成"只显示已下载"）。
+            sizeBytes = sizeBytes ?: 0L,
             // ★ 关键：下载必须带这个 Referer，否则返回 HTML 而不是文件
             referer = "https://$host/",
             userAgent = UA,
         )
     }
+
+    /**
+     * 从页面 HTML 里抽文件大小。
+     *
+     * 蓝奏的分享页会显示 `大小：1.2 M` 或 `文件大小：345.6K`，
+     * 有时是 `<span class="p7">1.2 M</span>` 这类结构。
+     * 多候选正则 —— 蓝奏前端改版频繁，单一模式必然失效。
+     *
+     * 返回字节数；**抽不到就返回 null**（交给调用方保持 0），
+     * 绝不猜一个值 —— 猜错会让进度条显示错误的百分比。
+     */
+    private fun extractSizeBytes(html: String): Long? {
+        // 匹配「大小」后面的数字 + 单位
+        val candidates = listOf(
+            """(?:文件)?大小[：:]\s*([\d.]+\s*[KMGkmg]?B?)""",
+            """class=["'][^"']*\bp7\b[^"']*["'][^>]*>\s*([\d.]+\s*[KMGkmg]?B?)\s*<""",
+            """([\d.]+\s*[KMG]B)\s*</""",
+        )
+        for (p in candidates) {
+            val raw = matchOne(html, p) ?: continue
+            parseHumanSize(raw)?.let { return it }
+        }
+        return null
+    }
+
+    /** `1.2 M` / `345.6K` / `2 GB` → 字节数 */
+    private fun parseHumanSize(raw: String): Long? = runCatching {
+        val s = raw.trim().replace(" ", "")
+        val numMatch = Regex("""([\d.]+)""").find(s) ?: return null
+        val num = numMatch.groupValues[1].toDoubleOrNull() ?: return null
+
+        // 数字之后的部分就是单位；顺序不能反 —— 先大写再砍 'B'，
+        // 否则 "KB".removeSuffix("B") 只在末尾匹配，容易把 "B" 单独留下
+        val unit = s.substring(numMatch.range.last + 1).uppercase().removeSuffix("B")
+
+        val mul = when (unit) {
+            "" -> 1L          // 纯数字 = 字节
+            "K" -> 1024L
+            "M" -> 1024L * 1024
+            "G" -> 1024L * 1024 * 1024
+            "T" -> 1024L * 1024 * 1024 * 1024
+            else -> return null   // 认不出的单位就别猜
+        }
+        (num * mul).toLong().takeIf { it > 0 }
+    }.getOrNull()
 
     // ============================================================
     // 工具

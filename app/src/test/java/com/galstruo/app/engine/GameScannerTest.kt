@@ -1,0 +1,297 @@
+package com.galstruo.app.engine
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/**
+ * `GameScanner` 的判定优先级测试。
+ *
+ * ## 为什么这个测试很重要
+ *
+ * 引擎识别错了，用户看到的不是「识别失败」，而是**「引擎启动后黑屏」**
+ * 或者**「认出了但玩不了」**。这种 bug 比崩溃更难排查 ——
+ * 崩溃至少有堆栈，误判只有一个不工作的窗口。
+ *
+ * ## 测什么
+ *
+ * 每个用例都在临时目录里造出**某个引擎的特征文件组合**，
+ * 然后断言扫描器给出正确的引擎。
+ *
+ * 重点覆盖：
+ * 1. 每个主流引擎的正向识别
+ * 2. **容易互相抢的判定**（System35 vs System4、KRKR vs WebOther）
+ * 3. 认不出来时返回 UNKNOWN 而不是瞎猜
+ */
+class GameScannerTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private fun dir(vararg files: String): File {
+        val d = tmp.newFolder()
+        files.forEach { path ->
+            val f = File(d, path)
+            f.parentFile?.mkdirs()
+            f.writeText("x")
+        }
+        return d
+    }
+
+    private fun dirWithFolder(folder: String, vararg files: String): File {
+        val d = tmp.newFolder()
+        File(d, folder).mkdirs()
+        files.forEach { path ->
+            val f = File(d, path)
+            f.parentFile?.mkdirs()
+            f.writeText("x")
+        }
+        return d
+    }
+
+    // ============================================================
+    // 主流引擎正向识别
+    // ============================================================
+
+    @Test
+    fun `识别 KiriKiri`() {
+        val d = dir("data.xp3", "startup.tjs")
+        assertEquals(EngineType.KIRIKIRI, GameScanner.scan(d).engine)
+    }
+
+    @Test
+    fun `识别 KiriKiri（只有 xp3 没有 tjs）`() {
+        val d = dir("game.xp3")
+        assertEquals(EngineType.KIRIKIRI, GameScanner.scan(d).engine)
+    }
+
+    @Test
+    fun `识别 Siglus`() {
+        val d = dir("scene.pck", "gameexe.dat")
+        assertEquals(EngineType.SIGLUS, GameScanner.scan(d).engine)
+    }
+
+    @Test
+    fun `识别 ONS`() {
+        val d = dir("0.txt", "nscript.dat")
+        assertEquals(EngineType.ONS, GameScanner.scan(d).engine)
+    }
+
+    @Test
+    fun `识别 ONS（onscript nt2）`() {
+        val d = dir("onscript.nt2")
+        assertEquals(EngineType.ONS, GameScanner.scan(d).engine)
+    }
+
+    @Test
+    fun `识别 Artemis（root pfs）`() {
+        val d = dir("root.pfs", "system.ini")
+        assertEquals(EngineType.ARTEMIS, GameScanner.scan(d).engine)
+    }
+
+    @Test
+    fun `识别 Artemis（system ini 加 first iet）`() {
+        val d = dirWithFolder("system", "system.ini", "system/first.iet")
+        assertEquals(EngineType.ARTEMIS, GameScanner.scan(d).engine)
+    }
+
+    @Test
+    fun `识别 Tyrano`() {
+        val d = dirWithFolder("tyrano", "index.html")
+        assertEquals(EngineType.TYRANO, GameScanner.scan(d).engine)
+    }
+
+    @Test
+    fun `识别 RPG Maker XP`() {
+        val d = dir("Game.rgssad")
+        val r = GameScanner.scan(d)
+        assertEquals(EngineType.RPGMAKER, r.engine)
+        // 目标必须是那个具体文件，不是目录
+        assertTrue("RPGMAKER 的 launchTarget 应该是 .rgssad 文件",
+            r.launchTarget.endsWith(".rgssad", ignoreCase = true))
+    }
+
+    @Test
+    fun `识别 RenPy`() {
+        val d = dir("archive.rpa")
+        assertEquals(EngineType.RENPY, GameScanner.scan(d).engine)
+    }
+
+    @Test
+    fun `识别 CMVS`() {
+        val d = dirWithFolder("data/pack", "data/pack/script.cpz")
+        assertEquals(EngineType.CMVS, GameScanner.scan(d).engine)
+    }
+
+    @Test
+    fun `识别 SystemNNN`() {
+        val d = dirWithFolder("spt", "spt/sys.spt")
+        assertEquals(EngineType.SYSTEMNNN, GameScanner.scan(d).engine)
+    }
+
+    @Test
+    fun `识别 FVP`() {
+        val d = dir("data.hcb", "graph.bin")
+        assertEquals(EngineType.FVP, GameScanner.scan(d).engine)
+    }
+
+    @Test
+    fun `识别 UK2`() {
+        val d = dir("uk2.cfg")
+        assertEquals(EngineType.UK2, GameScanner.scan(d).engine)
+    }
+
+    @Test
+    fun `识别 EasyRPG`() {
+        val d = dir("rpg_rt.ldb", "rpg_rt.lmt")
+        assertEquals(EngineType.EASYRPG, GameScanner.scan(d).engine)
+    }
+
+    // ============================================================
+    // 容易互相抢的判定（重点）
+    // ============================================================
+
+    /**
+     * **KRKR 不能被 WebOther 抢走**。
+     *
+     * 这是 engine-auditor 修过的 P1：`WEB_OTHER` 原本排在
+     * `KIRIKIRI` 之前，于是「既有 index.html 又有 .xp3」的目录
+     * 被判成 WebOther（= 不支持），而它其实是正牌 KRKR 游戏。
+     *
+     * 有些 KRKR 游戏确实带一个 index.html（教程/官网镜像），
+     * 而 .xp3 才是引擎真正读的东西。
+     */
+    @Test
+    fun `同时有 index html 和 xp3 时判 KiriKiri 而不是 WebOther`() {
+        val d = dir("index.html", "data.xp3")
+        val engine = GameScanner.scan(d).engine
+        assertEquals(
+            "带 index.html 的 KRKR 游戏必须判 KIRIKIRI —— " +
+                "判成 WEB_OTHER 会显示「引擎暂未接入」",
+            EngineType.KIRIKIRI,
+            engine,
+        )
+    }
+
+    @Test
+    fun `只有 index html 才判 WebOther`() {
+        val d = dir("index.html")
+        assertEquals(EngineType.WEB_OTHER, GameScanner.scan(d).engine)
+    }
+
+    /**
+     * **System4 和 System35 的互斥**。
+     *
+     * 两者都有 `gameexe` / `*.ain` 特征，靠 `System40.ini` 与
+     * `System39.*` 的互斥来区分。判错会导致用错引擎启动 = 黑屏。
+     */
+    @Test
+    fun `System40 ini 判 System4`() {
+        val d = dir("System40.ini", "AliceStart.ini")
+        assertEquals(EngineType.XSYS4, GameScanner.scan(d).engine)
+    }
+
+    @Test
+    fun `System39 ini 不判 System4`() {
+        val d = dir("System39.ini")
+        // 没有 System40.ini，所以不是 System4；也没有足够特征判 XSYS35
+        // （XSYS35 要 .ald 名字长度 >= 6）
+        assertTrue(
+            "只有 System39.ini 不该判成 System4",
+            GameScanner.scan(d).engine != EngineType.XSYS4,
+        )
+    }
+
+    /**
+     * **AVG32 vs RealLive 靠 seen 文件位数区分**。
+     *
+     * `seen####.txt`（4 位）= RealLive
+     * `seen###.txt`（3 位）= AVG32
+     *
+     * 这是 VisualArt's 两代引擎的固定命名。判错就是引擎不认存档。
+     */
+    @Test
+    fun `seen 四位判 RealLive`() {
+        val d = dir("gameexe.ini", "seen1000.txt")
+        assertEquals(EngineType.REALLIVE, GameScanner.scan(d).engine)
+    }
+
+    @Test
+    fun `seen 三位判 AVG32`() {
+        val d = dir("gameexe.ini", "seen100.txt")
+        assertEquals(EngineType.AVG32, GameScanner.scan(d).engine)
+    }
+
+    // ============================================================
+    // 边界与兜底
+    // ============================================================
+
+    @Test
+    fun `空目录返回 UNKNOWN`() {
+        val d = tmp.newFolder()
+        val r = GameScanner.scan(d)
+        assertEquals(EngineType.UNKNOWN, r.engine)
+        assertEquals(0, r.confidence)
+    }
+
+    @Test
+    fun `不存在的目录返回 UNKNOWN 而不是崩溃`() {
+        val ghost = File(tmp.root, "does-not-exist")
+        val r = GameScanner.scan(ghost)
+        assertEquals(EngineType.UNKNOWN, r.engine)
+    }
+
+    @Test
+    fun `无特征文件的目录返回 UNKNOWN`() {
+        val d = dir("readme.txt", "manual.pdf")
+        assertEquals(EngineType.UNKNOWN, GameScanner.scan(d).engine)
+    }
+
+    /**
+     * 识别的引擎必须**都有 confidence > 0** ——
+     * confidence 为 0 表示「不确定」，那种情况应该返回 UNKNOWN。
+     *
+     * 一个非 UNKNOWN 但 confidence = 0 的结果会让 UI 无法判断
+     * 该自动启动还是该问用户。
+     */
+    @Test
+    fun `识别成功时置信度大于零`() {
+        val cases = mapOf(
+            dir("data.xp3") to EngineType.KIRIKIRI,
+            dir("scene.pck", "gameexe.dat") to EngineType.SIGLUS,
+            dir("0.txt") to EngineType.ONS,
+            dir("uk2.cfg") to EngineType.UK2,
+        )
+        cases.forEach { (d, expected) ->
+            val r = GameScanner.scan(d)
+            assertEquals(expected, r.engine)
+            assertTrue(
+                "${expected.name} 的置信度应该是正数，实际 ${r.confidence}",
+                r.confidence > 0,
+            )
+        }
+    }
+
+    /**
+     * `launchTarget` 永远不能是空串 ——
+     * 空串会让 EngineLauncherLite 拼出无效路径。
+     */
+    @Test
+    fun `launchTarget 永不为空`() {
+        listOf(
+            dir("data.xp3"),
+            dir("scene.pck", "gameexe.dat"),
+            dir("0.txt"),
+            tmp.newFolder(),
+        ).forEach { d ->
+            val r = GameScanner.scan(d)
+            assertTrue(
+                "launchTarget 不能为空（引擎 ${r.engine.name}）",
+                r.launchTarget.isNotBlank(),
+            )
+        }
+    }
+}

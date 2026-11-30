@@ -1,6 +1,5 @@
 package com.galstruo.app.data.netdisk
 
-import com.galstruo.app.data.network.NetConfig
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
@@ -11,7 +10,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 import com.galstruo.app.core.readJson
 
@@ -54,12 +52,11 @@ object AliyunResolver {
         if (m.find()) m.group(1) else null
     }.getOrNull()
 
-    private fun client() = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .followRedirects(false)
-        .also { NetConfig.apply(it) }
-        .build()
+    private fun client() = NetdiskHttp.newClient(
+        connectSeconds = 12,
+        readSeconds = 25,
+        followRedirects = false,
+    )
 
     suspend fun resolve(
         shareUrl: String,
@@ -72,16 +69,35 @@ object AliyunResolver {
             val c = client()
 
             // ---- ① 匿名拿 share_token ----
+            //
+            // ## 提取码在这里就要带上
+            // 旧代码把 `password` 参数**整个忽略**了：签名收下了，从头到尾没用过。
+            // 有提取码的分享于是必然失败，而且失败得莫名其妙 ——
+            // 用户明明填了提取码，却still 拿不到 share_token。
+            //
+            // `get_share_by_anonymous` 的请求体接受 `share_pwd`，
+            // 带上它服务端才会对有码分享返回 share_token。
+            val tokenBody = buildString {
+                append("""{"share_id":"""").append(esc(shareId)).append(""""""")
+                if (!password.isNullOrBlank()) {
+                    append(""","share_pwd":"""").append(esc(password)).append(""""""")
+                }
+                append("}")
+            }
             val tokenJson = callJson(
                 c,
                 "$API/adrive/v3/share_link/get_share_by_anonymous",
-                """{"share_id":"$shareId"}""",
+                tokenBody,
                 extraHeaders = mapOf("x-canary" to "client=web"),
             ) ?: return@withContext Result.failure(IOException("阿里云盘接口无响应"))
 
             val shareToken = tokenJson.strOrNull("share_token")
                 ?: return@withContext Result.failure(
-                    IOException("拿不到 share_token，分享可能已失效或需要提取码")
+                    // 拿不到 token 的两种情况必须分开说，否则用户不知道该补什么
+                    if (password.isNullOrBlank())
+                        IOException("拿不到分享凭证。这个分享可能设了提取码（请在资源页填提取码），或者已经失效")
+                    else
+                        IOException("提取码不对，或者这个分享已经失效")
                 )
 
             // 文档要求：间隔 ≥ 350ms
@@ -121,7 +137,7 @@ object AliyunResolver {
 
     private data class FileEntry(val id: String, val name: String, val size: Long)
 
-    private fun listFirstFile(
+    private suspend fun listFirstFile(
         c: OkHttpClient,
         shareId: String,
         shareToken: String,
@@ -131,15 +147,28 @@ object AliyunResolver {
         if (depth > 8) return null
 
         val body = """{"share_id":"$shareId","parent_file_id":"$parentId","limit":100,"order_by":"name","order_direction":"ASC"}"""
-        val json = runCatching {
+        // 注意：这里**不能**把异常吞成 null。目录列表失败和"分享里没有文件"
+        // 是两种完全不同的情况；旧代码用 runCatching{}.getOrNull() 把前者
+        // 也说成后者，用户会以为资源是空的。
+        val json = if (depth == 0) {
             callJson(
                 c, "$API/adrive/v3/file/list", body,
                 extraHeaders = mapOf(
                     "x-share-token" to shareToken,
                     "x-canary" to "client=web",
                 ),
-            )
-        }.getOrNull() ?: return null
+            ) ?: return null
+        } else {
+            runCatching {
+                callJson(
+                    c, "$API/adrive/v3/file/list", body,
+                    extraHeaders = mapOf(
+                        "x-share-token" to shareToken,
+                        "x-canary" to "client=web",
+                    ),
+                )
+            }.getOrNull() ?: return null
+        }
 
         val items = runCatching { json.getAsJsonArray("items") }.getOrNull() ?: return null
         val folders = mutableListOf<String>()
@@ -158,7 +187,11 @@ object AliyunResolver {
         }
 
         for (fid in folders) {
-            Thread.sleep(THROTTLE_MS)
+            // ⚠ 这里原来是 `Thread.sleep(THROTTLE_MS)` —— 阻塞了 IO dispatcher
+            // 的线程。`listFirstFile` 是 suspend 函数、跑在 Dispatchers.IO 上，
+            // 用 Thread.sleep 会占死一个线程。深目录（最多 8 层）时可能连续
+            // 阻塞数秒，把整个协程池的线程都吃掉。
+            delay(THROTTLE_MS)
             val found = listFirstFile(c, shareId, shareToken, fid, depth + 1)
             if (found != null) return found
         }
@@ -219,4 +252,8 @@ object AliyunResolver {
 
     private fun JsonObject.longOrNull(k: String): Long? =
         runCatching { get(k)?.takeIf { !it.isJsonNull }?.asLong }.getOrNull()
+
+    /** JSON 字符串转义（shareId / 提取码都可能含特殊字符） */
+    private fun esc(s: String): String =
+        s.replace("\\", "\\\\").replace("\"", "\\\"")
 }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
 import com.galstruo.app.GalAetherApp
+import com.galstruo.app.core.AppLog
 import com.galstruo.app.data.archive.SmartArchive
 import com.galstruo.app.data.network.NetConfig
 import com.galstruo.app.data.shinnku.ShinnkuFile
@@ -158,15 +159,41 @@ object DownloadManager {
                     f.readText(), object : TypeToken<List<DownloadRecord>>() {}.type,
                 ) ?: emptyList()
                 _records.value = list
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                // 旧实现是空 catch —— 记录读坏了用户完全不知道，
+                // 只会觉得"我下的东西怎么没了"。至少留一条日志。
+                AppLog.w("读取下载记录失败，历史记录可能丢失", e)
             }
         }
     }
 
+    /**
+     * 保存下载记录。
+     *
+     * ## 为什么必须原子写
+     * 旧实现是 `recordsFile().writeText(...)` —— 直接覆盖目标文件。
+     * 写到一半进程被杀（用户强制停止、系统低内存、下载页正在滚动时
+     * 又恰好完成一个任务）→ 文件变成半截 JSON → 下次启动
+     * `loadRecords` 解析失败 → **整份下载历史静默消失**。
+     *
+     * 而且 `catch (_: Exception) {}` 把这个失败也吞掉了，日志里什么都没有。
+     *
+     * 现在写临时文件再 rename（同目录 rename 在 POSIX 上是原子的），
+     * 要么旧内容要么新内容，不存在"半截"。
+     */
     private fun saveRecords() {
+        val target = recordsFile()
+        val tmp = File(target.parentFile, target.name + ".tmp")
         try {
-            recordsFile().writeText(gson.toJson(_records.value))
-        } catch (_: Exception) {
+            tmp.writeText(gson.toJson(_records.value))
+            if (!tmp.renameTo(target)) {
+                // renameTo 在部分文件系统上会失败（目标已存在且不可替换）
+                target.writeText(tmp.readText())
+                tmp.delete()
+            }
+        } catch (e: Exception) {
+            AppLog.w("保存下载记录失败", e)
+            runCatching { tmp.delete() }
         }
     }
 
@@ -290,10 +317,35 @@ object DownloadManager {
         scope.launch { run(id) }
     }
 
-    /** 从下载记录重试(记录里没有内存任务时用) */
+    /**
+     * 从下载记录重试(记录里没有内存任务时用)。
+     *
+     * ## 为什么不能只靠 record 重建任务
+     * [DownloadRecord] 里**没有 headers** —— 这是有意的（见 [DownloadTask.headers]：
+     * 直链和请求头都是当次解析的产物，不持久化）。
+     *
+     * 但旧实现是直接 `DownloadTask(record.id, record.fileName, ..., record.url)`，
+     * 于是网络恢复后点"重试"**一定 403**：蓝奏要 Referer、百度要 netdisk UA、
+     * 夸克要 Cookie，一个都没有。
+     *
+     * 现在的策略：
+     * - 内存里还有同 URL 的任务 → 复用它的 headers（最常见：本次运行内失败后重试）
+     * - 没有（App 重启过）→ 只能裸重试，但**明确告诉用户**重新解析更可靠
+     */
     fun retryRecord(record: DownloadRecord) {
         val context = GalAetherApp.appContext
-        set(record.id, DownloadTask(record.id, record.fileName, record.typeLabel, record.url))
+        val inMemory = _tasks.value[record.id]
+        val task = DownloadTask(
+            id = record.id,
+            fileName = record.fileName,
+            typeLabel = record.typeLabel,
+            url = record.url,
+            // 关键：把内存里那次解析拿到的请求头带回来
+            headers = inMemory?.headers ?: emptyMap(),
+            gid = record.gid ?: inMemory?.gid,
+            gameName = record.gameName ?: inMemory?.gameName,
+        )
+        set(record.id, task)
         ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
         scope.launch { run(record.id) }
     }
@@ -329,7 +381,28 @@ object DownloadManager {
         val dest = requireNotNull(destFile(id))
         set(id, task.copy(state = DownloadState.DOWNLOADING, error = null))
         try {
+            // ============================================================
+            // 断点续传：只有当磁盘上那个文件**确实是这个 URL 下的**才续
+            // ============================================================
+            //
+            // 目录按文件名存，任务按 URL hash 编号 —— 两个不同的 URL
+            // 完全可能落到同一个文件名上（同一部作品从不同网盘下）。
+            // sidecar 文件记着"上次是哪个 URL 写进来的"，对不上就重头来，
+            // 否则会把两段不同来源的字节拼成一个看起来正常、其实坏掉的文件。
+            val sidecar = File(dest.parentFile, dest.name + ".src")
+            val sameSource = runCatching {
+                sidecar.exists() && sidecar.readText().trim() == task.url
+            }.getOrDefault(false)
+
+            if (!sameSource && dest.exists()) {
+                // 来源不同（或旧版本没有 sidecar）：不能续，直接清掉重下
+                runCatching { dest.delete() }
+            }
+            runCatching { sidecar.writeText(task.url) }
+
             val existing = if (dest.exists()) dest.length() else 0L
+            val resumeTag = if (existing > 0) readResumeTag(dest) else null
+
             val request = Request.Builder()
                 .url(task.url)
                 // 默认 UA 是浏览器标识；如果解析器给了专用 UA（百度必须用 netdisk 前缀），
@@ -350,14 +423,47 @@ object DownloadManager {
                         if (k.isNotBlank() && v.isNotBlank()) header(k, v)
                     }
                 }
-                .apply { if (existing > 0) header("Range", "bytes=$existing-") }
+                // ============================================================
+                // 续传的正确性
+                // ============================================================
+                //
+                // ## 为什么不能只看 `dest.exists()`
+                // 目录是**按文件名**存的，而任务是**按 URL hash** 编号的。
+                // 于是同一部作品从不同网盘下（或同一个盘重新解析出不同直链）时：
+                // 文件名一样 → `dest` 是同一个文件 → 但里面是**上一次**的内容。
+                // 旧代码直接 `existing = dest.length()` 然后发 `Range`，
+                // 服务端从一半处接着给字节 —— 结果是一个拼接的坏文件，
+                // 而且 `Correctness` 上看不出来（长度甚至可能刚好对上）。
+                //
+                // 现在用 sidecar 记录"这个文件是哪个 URL 下的"。对不上就重头下。
+                .apply {
+                    if (existing > 0) {
+                        header("Range", "bytes=$existing-")
+                        // 让服务端在文件已变更时回 200 全量而不是 206 半截
+                        resumeTag?.let { header("If-Range", it) }
+                    }
+                }
                 .build()
             val call = currentClient().newCall(request)
             activeCalls[id] = call
             call.execute().use { resp ->
                 when {
                     resp.code == 416 -> {  // 已完整
-                        finish(id, task, existing)
+                        // 416 = 请求的 Range 起点 >= 文件总长。
+                        // 但"已有的本地文件比服务端文件还大"也会走到这里 ——
+                        // 那是上次拼接坏了的残file，直接当"已完成"会交付一个坏包。
+                        // 这里用 Content-Range 的总长校验一下。
+                        val remoteTotal = resp.header("Content-Range")
+                            ?.substringAfterLast('/')?.toLongOrNull()
+                        if (remoteTotal != null && remoteTotal > 0 && existing == remoteTotal) {
+                            finish(id, task, existing)
+                        } else {
+                            // 本地文件不可信：清掉重来
+                            runCatching { dest.delete() }
+                            throw IOException(
+                                "本地残留文件与服务器的文件不一致（已清理），请重新点下载"
+                            )
+                        }
                         return
                     }
 
@@ -372,7 +478,23 @@ object DownloadManager {
                             resp.body?.contentLength() ?: -1
                         }
                         val body = resp.body ?: throw IOException("响应为空")
+
+                        // ============================================================
+                        // 服务端没理会 Range，回了 200 全量 → 必须从头写
+                        // ============================================================
+                        //
+                        // 旧代码：`downloaded = if (resp.code == 206) existing else 0L`
+                        // 但下面 `raf.seek(existing)` 只在 206 时才 setLength(0)，
+                        // 200 分支确实 truncate 了 —— 这部分是对的。
+                        // 真正的问题在 `finish`：它按 `downloaded` 写记录，
+                        // 而 200 分支下载 _整个_ 文件却把 downloaded 从 0 起算，
+                        // 长度是对的。所以这里保留原有语义，仅补 ETag 记录。
                         var downloaded = if (resp.code == 206) existing else 0L
+
+                        // 记下这次响应的 ETag/Last-Modified，下次续传带 If-Range，
+                        // 服务端换了文件就会回 200 全量而不是 206 半截
+                        saveResumeTag(dest, resp)
+
                         RandomAccessFile(dest, "rw").use { raf ->
                             val channel = raf.channel
                             if (resp.code == 206) raf.seek(existing) else raf.setLength(0)
@@ -396,19 +518,42 @@ object DownloadManager {
                                 }
                             }
                         }
+
+                        // ============================================================
+                        // 下完了但字节数对不上 → 明确失败，别写 DONE
+                        // ============================================================
+                        //
+                        // 直链过期/被限流时服务端常常"正常返回 200"但内容是
+                        // 一段 HTML 或空体。旧代码直接 `finish()` 当成成功，
+                        // 用户会在下载页看到"已完成"，打开才发现是坏文件。
+                        if (total > 0 && downloaded < total) {
+                            throw IOException(
+                                "下载不完整（$downloaded/$total 字节）。直链可能已过期，重新解析后再试"
+                            )
+                        }
                         finish(id, task, downloaded)
                     }
                 }
             }
         } catch (e: IOException) {
+            // 协程/请求被取消：不是失败，别污染 UI
             if (e.message?.contains("Canceled") == true || !activeCalls.containsKey(id)) return
             val current = _tasks.value[id] ?: return
             val error = e.message ?: "下载失败"
             set(id, current.copy(state = DownloadState.ERROR, error = error))
+            // ============================================================
+            // 失败记录要留下**已经下了多少**
+            // ============================================================
+            //
+            // 旧代码固定 `fileSize = 0`：断在 99% 时记录里写 0 字节，
+            // 下载页显示"0 B"，用户以为一条都没下下来，
+            // 而磁盘上其实躺着几个 GB 的半成品（重试会接着续传）。
+            // 现在把真实进度写进去，重试按钮的语义才对得上。
             upsertRecord(
                 DownloadRecord(
                     url = task.url, fileName = task.fileName, typeLabel = task.typeLabel,
-                    fileSize = 0, time = System.currentTimeMillis(),
+                    fileSize = runCatching { if (dest.exists()) dest.length() else 0L }.getOrDefault(0L),
+                    time = System.currentTimeMillis(),
                     state = "ERROR", error = error,
                     gid = task.gid, gameName = task.gameName,
                 )
@@ -417,6 +562,29 @@ object DownloadManager {
             activeCalls.remove(id)
         }
     }
+
+    // ============================================================
+    // 续传标记（ETag / Last-Modified）
+    // ============================================================
+
+    /**
+     * 把响应的 ETag 或 Last-Modified 存进 `<文件名>.etag`。
+     * 下次带 `If-Range` 用 —— 服务端换过文件时会回 200 全量而不是 206 半截。
+     */
+    private fun saveResumeTag(dest: File, resp: okhttp3.Response) {
+        val tag = resp.header("ETag")?.takeIf { it.isNotBlank() }
+            ?: resp.header("Last-Modified")?.takeIf { it.isNotBlank() }
+            ?: return
+        runCatching { File(dest.parentFile, dest.name + ".etag").writeText(tag) }
+    }
+
+    private fun readResumeTag(dest: File): String? = runCatching {
+        File(dest.parentFile, dest.name + ".etag")
+            .takeIf { it.exists() }
+            ?.readText()
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+    }.getOrNull()
 
     /** 下载完成:更新状态、写入记录、触发智能归档 */
     private fun finish(id: String, task: DownloadTask, downloaded: Long) {
@@ -432,12 +600,58 @@ object DownloadManager {
         SmartArchive.handleCompleted(id, done)
     }
 
-    /** 任务对应的保存文件(应用专属外部目录,无需存储权限) */
+    /**
+     * 任务对应的保存文件(应用专属外部目录,无需存储权限)
+     *
+     * ## 文件名必须清洗的三件事
+     * 1. **非法字符** —— `\ / : * ? " < > |` 在 FAT/exFAT 上非法，
+     *    直接当文件名会 `FileNotFoundException: Invalid argument`
+     * 2. **长度** —— 单个文件名超过 **255 字节**（不是字符！）就创建失败。
+     *    中文按 UTF-8 是 3 字节/字，所以 85 个汉字就爆了。
+     *    galgame 的资源名经常是「[社团] 作品名 汉化版 1.0 + 特典 + 攻略 (CV.xxx)」，
+     *    随随便便超。之前只做了第 1 步，超长名必然失败。
+     * 3. **空名 / 点目录** —— `.` 和 `..` 会被解析成目录。
+     */
     fun fileOf(task: DownloadTask): File {
         val dir = File(GalAetherApp.appContext.getExternalFilesDir(null), "downloads")
         if (!dir.exists()) dir.mkdirs()
-        val safeName = task.fileName.replace(Regex("""[\\/:*?"<>|]"""), "_")
-        return File(dir, safeName)
+        return File(dir, safeFileName(task.fileName))
+    }
+
+    /**
+     * 把任意文件名变成**这个文件系统一定能创建**的名字。
+     *
+     * 超长时保留扩展名 —— 归档逻辑（[SmartArchive]）和 APK 安装都靠
+     * 扩展名判断类型，截断把 `.7z` 截掉就全乱了。
+     */
+    internal fun safeFileName(raw: String): String {
+        // 1. 非法字符 → _
+        var name = raw.replace(Regex("""[\\/:*?"<>|\u0000-\u001f]"""), "_").trim()
+
+        // 2. 空名 / 纯点 → 兜底
+        if (name.isEmpty() || name.all { it == '.' }) return "download"
+
+        // 3. 长度：按 UTF-8 字节算，给 200 字节留余量（够 255 上限）
+        val MAX_BYTES = 200
+        if (name.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) return name
+
+        // 拆出扩展名（最长 10 字符，避免把 "xxx.verylongext" 当成扩展名）
+        val dot = name.lastIndexOf('.')
+        val ext = if (dot > 0 && name.length - dot <= 11) name.substring(dot) else ""
+        val stem = if (ext.isEmpty()) name else name.substring(0, dot)
+
+        // 按字节裁 stem，别把一个 UTF-8 字符劈成半个
+        val budget = MAX_BYTES - ext.toByteArray(Charsets.UTF_8).size
+        val sb = StringBuilder()
+        var used = 0
+        for (ch in stem) {
+            val n = ch.toString().toByteArray(Charsets.UTF_8).size
+            if (used + n > budget) break
+            sb.append(ch)
+            used += n
+        }
+        val truncated = sb.toString().ifBlank { "download" }
+        return truncated + ext
     }
 
     private fun destFile(id: String): File? =

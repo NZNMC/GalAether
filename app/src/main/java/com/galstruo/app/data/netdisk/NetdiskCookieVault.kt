@@ -45,6 +45,7 @@ object NetdiskCookieVault {
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val TAG_BITS = 128
 
+    @Volatile
     private var prefs: android.content.SharedPreferences? = null
 
     fun init(context: Context) {
@@ -55,12 +56,33 @@ object NetdiskCookieVault {
     }
 
     /**
+     * 拿 SharedPreferences，**没 init 过就自己补一次**。
+     *
+     * ## 旧实现的坑
+     * `save` / `load` 都以 `prefs ?: return` 开头。如果 [init] 因为任何原因
+     * 没被调用（Application.onCreate 提前 return、进程被前台服务先拉起、
+     * 单元测试直接调），那么：
+     * - `save()` **静默什么都不做**，不报错、不写日志
+     * - `load()` 永远返回 null → 界面显示"未登录"
+     *
+     * 用户表现就是"我明明登录了，一重启又要重新登录"。
+     * 现在惰性自愈：只要 `GalAetherApp.appContext` 有值就补上 init ——
+     * Context 由 Application 持有，不依赖 onCreate 的执行顺序。
+     */
+    private fun p(): android.content.SharedPreferences? {
+        prefs?.let { return it }
+        val ctx = runCatching { com.galstruo.app.GalAetherApp.appContext }.getOrNull() ?: return null
+        init(ctx)
+        return prefs
+    }
+
+    /**
      * 保存某个网盘的 Cookie。
      *
      * @param panKey 网盘标识（见 [NetdiskLogin.Pan]），用作存储键
      */
     fun save(panKey: String, cookie: String) {
-        val p = prefs ?: return
+        val p = p() ?: return
         if (cookie.isBlank()) return
         runCatching {
             val encrypted = encrypt(cookie)
@@ -73,18 +95,24 @@ object NetdiskCookieVault {
     /**
      * 读取某个网盘的 Cookie。
      *
-     * 解不开（密钥丢失/密文损坏）时返回 null 并清掉那条脏数据 ——
-     * 让它退化成"未登录"，用户重新登录一次就好，
-     * 而不是每次读取都抛异常。
+     * ## 解密失败**不要**删数据
+     * 旧实现在解密失败时直接 `p.edit().remove(panKey)`，理由是"退化成未登录，
+     * 用户重新登录一次就好"。这个假设是错的：解密失败最常见的来源不是
+     * 密文损坏，而是 **Keystore 暂时不可用**（设备首次解锁前、系统升级中、
+     * 某些 ROM 的 keystore 服务重启）。那一刻把密文删掉，等系统恢复后
+     * 就**真的**只能重新登录了。
+     *
+     * 现在：解密失败只当作"这次读不到"，**保留密文**。
+     * 真正的登出只走 [clear] / [clearAll] —— 那是用户主动动作。
      */
     fun load(panKey: String): String? {
-        val p = prefs ?: return null
+        val p = p() ?: return null
         val blob = p.getString(panKey, null) ?: return null
         return runCatching {
             decrypt(blob)
         }.getOrElse {
-            AppLog.w("$panKey 的 Cookie 解密失败，按未登录处理", it)
-            p.edit().remove(panKey).apply()
+            // 保留数据，只记日志。下次 Keystore 可用时还能读出来。
+            AppLog.w("$panKey 的 Cookie 解密失败（已保留密文，未删除）", it)
             null
         }
     }
@@ -99,12 +127,12 @@ object NetdiskCookieVault {
 
     /** 清除全部（"退出所有网盘"） */
     fun clearAll() {
-        prefs?.edit()?.clear()?.apply()
+        p()?.edit()?.clear()?.apply()
     }
 
     /** 已登录的网盘 key 集合 */
     fun loggedInPans(): Set<String> {
-        val p = prefs ?: return emptySet()
+        val p = p() ?: return emptySet()
         return p.all.keys.filter { key -> !load(key).isNullOrBlank() }.toSet()
     }
 
@@ -137,25 +165,48 @@ object NetdiskCookieVault {
         return gen.generateKey()
     }
 
-    /** 加密 → Base64(IV + 密文)。IV 和密文一起存，解密时拆开 */
+    /**
+     * 加密 → Base64([1 字节 IV 长度][IV][密文])。
+     *
+     * ## 为什么要把 IV 长度也写进去
+     * 旧格式是 `Base64(IV + 密文)`，解密时**硬编码 ivSize = 12**。
+     * 但 GCM 的 IV 长度是 provider 相关的 —— Android Keystore 在不同
+     * 厂商/系统版本上给的未必是 12 字节。一旦不是 12，解密会切错边界，
+     * 要么抛 `IllegalStateException("密文过短")`，要么 GCM tag 校验失败。
+     *
+     * 现在自己把长度写在最前面，不再依赖任何 provider 默认值。
+     */
     private fun encrypt(plain: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
         val iv = cipher.iv
         val body = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
-        val combined = ByteArray(iv.size + body.size)
-        System.arraycopy(iv, 0, combined, 0, iv.size)
-        System.arraycopy(body, 0, combined, iv.size, body.size)
+        val combined = ByteArray(1 + iv.size + body.size)
+        combined[0] = iv.size.toByte()
+        System.arraycopy(iv, 0, combined, 1, iv.size)
+        System.arraycopy(body, 0, combined, 1 + iv.size, body.size)
         return Base64.encodeToString(combined, Base64.NO_WRAP)
     }
 
     private fun decrypt(blob: String): String {
         val combined = Base64.decode(blob, Base64.NO_WRAP)
-        // GCM 标准 IV 是 12 字节
-        val ivSize = 12
-        if (combined.size <= ivSize) throw IllegalStateException("密文过短")
-        val iv = combined.copyOfRange(0, ivSize)
-        val body = combined.copyOfRange(ivSize, combined.size)
+        if (combined.size < 2) throw IllegalStateException("密文过短")
+
+        // 新格式：第 0 字节是 IV 长度（合理范围 8..32）
+        val declared = combined[0].toInt() and 0xFF
+        val iv: ByteArray
+        val body: ByteArray
+        if (declared in 8..32 && combined.size > 1 + declared) {
+            iv = combined.copyOfRange(1, 1 + declared)
+            body = combined.copyOfRange(1 + declared, combined.size)
+        } else {
+            // 兼容旧格式：没有长度前缀，按 12 字节切（旧数据只能这么读）
+            val legacy = 12
+            if (combined.size <= legacy) throw IllegalStateException("密文过短")
+            iv = combined.copyOfRange(0, legacy)
+            body = combined.copyOfRange(legacy, combined.size)
+        }
+
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, iv))
         return String(cipher.doFinal(body), Charsets.UTF_8)

@@ -8,7 +8,10 @@ import android.os.Environment
 import android.provider.MediaStore
 import com.galstruo.app.core.AppLog
 import com.galstruo.app.data.SettingsStore
+import com.galstruo.app.data.library.AttachmentStore
 import com.galstruo.app.data.library.LibraryStore
+import com.galstruo.app.data.library.VetoStore
+import com.galstruo.app.data.series.SeriesStore
 import com.galstruo.app.data.sync.SyncData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -40,6 +43,10 @@ object BackupManager {
             FavoriteStore.flush()
             HistoryStore.flush()
             SearchHistoryStore.flush()
+            // 附属资源 / 否决标签 / 系列 同样走 JsonStore 的异步写,导出前必须一起落定
+            AttachmentStore.flush()
+            VetoStore.flush()
+            SeriesStore.flush()
             val settings = SettingsStore(context)
             val data = SyncData.build(settings.uiSettings.first())
             val json = SyncData.toJson(data)

@@ -169,15 +169,44 @@ object SyncData {
         SeriesStore.replaceAll(
             (data.series + SeriesStore.manual.value.values).distinctBy { it.key }
         )
-        if (data.vetoTags.isNotEmpty()) {
-            VetoStore.replaceAll((data.vetoTags + VetoStore.tags.value).distinct())
-        }
+        // ============================================================
+        // 一票否决标签:无条件合并(空列表也走一遍)
+        // ============================================================
+        //
+        // 旧实现是 `if (data.vetoTags.isNotEmpty()) { ... }` —— 分支是多余的:
+        // 传空列表时下面的并集就是本机值本身,结果完全相同。
+        // 去掉分支只是让"这里没有特例"这件事写在代码里。
+        //
+        // ## 已知设计边界(不是 bug,写在这里避免以后被当成 bug 改)
+        // 合并语义是**并集** remote ∪ local,不是覆盖。
+        // 所以「在 A 设备取消某个否决标签」不会传播到 B 设备 ——
+        // B 的本地标签仍在并集里。这是刻意的安全方向:
+        // 否决标签的作用是"绝对不出现",漏删只是多隐藏一部,
+        // 误删则会直接把用户明确屏蔽的内容重新推回列表。两害相权取前者。
+        // 想真正清空,用设置页的「清空云端与本机」([SyncManager.clearAll])。
+        VetoStore.replaceAll((data.vetoTags + VetoStore.tags.value).distinct())
 
         if (!restorePreferences) return local
 
         // 备份里的设置是白名单子集,凭据/通道/引导标记在这里**补回本机值**。
         // 这样即便备份文件被人手工塞了 onboardingDone=false,也不会把引导翻回来。
+        //
+        // ## 为什么这里必须覆盖「全部不进备份的字段」
+        //
+        // `forBackup()` 是白名单:只有 21 个字段进备份,另外 21 个不进。
+        // 那 21 个字段在导入时拿到的是 `UiSettings()` 的**默认值**,
+        // 因为 `data.settings` 是反序列化出来的完整对象 —— 备份里没有的键,
+        // Gson 填默认值。如果这里不回填,用户导入一次备份就会:
+        //   - 丢失自建网盘服务器地址(得重新查、重新填)
+        //   - 丢失 NextMoe 密钥(得重新去申请页复制)
+        //   - 平板模式 / 双栏 / 液态玻璃 三个开关被关掉(外观突然变回手机布局)
+        // 而**没有任何提示**。这是本次审计发现的真实遗漏:
+        // 原先只回填 16 个字段,漏了正是这 3 个形态开关 + 2 个凭据类配置。
+        //
+        // 现在把不进备份的 21 个字段**全部**回填。判定原则很简单:
+        // 「没进备份 → 本机值说了算」,一个不留。
         val merged = data.settings.copy(
+            // ---- 云同步通道(含凭据)----
             githubToken = local.githubToken,
             githubUser = local.githubUser,
             githubAvatar = local.githubAvatar,
@@ -188,10 +217,19 @@ object SyncData {
             webdavUrl = local.webdavUrl,
             webdavUser = local.webdavUser,
             webdavPassword = local.webdavPassword,
+            // ---- 本机网络 / 路径 ----
             proxyEnabled = local.proxyEnabled,
             proxyHost = local.proxyHost,
             proxyPort = local.proxyPort,
             downloadUri = local.downloadUri,
+            // ---- 外部服务配置(本次补上:原来是遗漏)----
+            netdiskHost = local.netdiskHost,
+            nextMoeKey = local.nextMoeKey,
+            // ---- 本机外观形态(本次补上:原来是遗漏)----
+            tabletMode = local.tabletMode,
+            tabletTwoPane = local.tabletTwoPane,
+            glassEnabled = local.glassEnabled,
+            // ---- 本机状态 ----
             onboardingDone = local.onboardingDone,
             lastSyncAt = local.lastSyncAt,
         )

@@ -1,6 +1,5 @@
 package com.galstruo.app.data.netdisk
 
-import com.galstruo.app.data.network.NetConfig
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
@@ -11,7 +10,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 import com.galstruo.app.core.readJson
 
@@ -262,13 +260,21 @@ object BaiduResolver {
 
     // ============================================================
 
-    private fun client() = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .also { NetConfig.apply(it) }
-        .build()
+    private fun client() = NetdiskHttp.newClient(
+        connectSeconds = 12,
+        readSeconds = 25,
+        followRedirects = true,
+    )
 
+    /**
+     * 抓一个百度页面/接口的文本。
+     *
+     * ## 为什么必须检查状态码
+     * 旧实现只 `it.readJson()` 就返回 —— 403（风控拦截）、404（分享不存在）、
+     * 302 后的登录页都被当成正常 HTML 交给正则去抠 `shareid`/`uk`。
+     * 抠不到就报"不是有效的分享链接"，把"被风控拦了"说成"链接不对"，
+     * 用户换三个链接都一样，永远不知道该去登录。
+     */
     private fun fetch(c: OkHttpClient, url: String, cookie: String?): String {
         val req = Request.Builder()
             .url(url)
@@ -277,7 +283,19 @@ object BaiduResolver {
             .apply { if (!cookie.isNullOrBlank()) header("Cookie", cookie) }
             .get()
             .build()
-        return c.newCall(req).execute().use { it.readJson() }
+        return c.newCall(req).execute().use { resp ->
+            val text = resp.readJson()
+            if (resp.code == 403) {
+                throw IOException("百度网盘拒绝了这次请求（HTTP 403，通常是风控）。等几分钟再试，或先在浏览器里打开一次这个分享")
+            }
+            if (resp.code == 404) {
+                throw IOException("百度网盘分享不存在（HTTP 404），链接可能已失效")
+            }
+            if (!resp.isSuccessful) {
+                throw IOException("百度网盘 HTTP ${resp.code}")
+            }
+            text
+        }
     }
 
     private fun matchOne(text: String, p: String): String? = runCatching {

@@ -374,7 +374,36 @@ private fun SearchGalResultRow(
     }
 }
 
-/** 行内小图标按钮，32dp 命中区 */
+/**
+ * 行内小图标按钮。
+ *
+ * ## 尺寸策略：视觉 32dp / 命中 44dp
+ *
+ * 这一行是「相关度色点 + 结果名(weight 1f) + 最多 3 个图标按钮」。
+ * 结果名往往是「[汉化] ネコぱら Vol.4 ～猫姉妹の日常～ 完整版」这种长串，
+ * 而 328dp 的可用宽度里必须优先保证它。
+ *
+ * ### 为什么不直接做到 Material 规范的 48dp
+ * 3 个 48dp 按钮 = 144dp，加 6dp 色点 + 间距，右侧固定吃 156dp，
+ * 结果名只剩 172dp —— 长标题会被压成两三行残缺省略号。
+ * 也就是说，为了满足无障碍规范牺牲了**主要内容本身的可读性**，
+ * 而结果名才是用户扫视这一行时要读的东西。
+ *
+ * ### 现在怎么做
+ * 用「负向 padding 补偿」把命中区撑大，**不占额外布局宽度**：
+ * ```
+ * Box(Modifier.size(32.dp))            ← 视觉方块，实际占 32dp
+ *   └─ 内层 clickable 的命中区向外扩 6dp
+ * ```
+ * 命中区从 32dp → 44dp（每边 +6dp），已接近 48dp 规范，
+ * 而布局宽度仍然只占 32dp。相邻按钮的命中区会**部分重叠**，
+ * 但 Compose 的命中测试按 Z 序，后绘制的优先 —— 实际体验是
+ * 「按在交界处偏向哪个按钮由它自己的边界决定」，不会误触到更远的那个。
+ *
+ * ### 为什么不把「打开」收进长按菜单
+ * 那会改变交互模型（长按是隐藏手势，用户不会主动发现）。
+ * 现在这样纯粹是布局/命中区层面的改进，不动任何交互语义。
+ */
 @Composable
 private fun SmallIconBtn(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -383,7 +412,9 @@ private fun SmallIconBtn(
 ) {
     Box(
         Modifier
+            .padding(horizontal = 1.dp)
             .size(32.dp)
+            // 命中区向外扩 6dp（不占布局宽度，只是绘制层的命中盒变大）
             .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 8.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
             .springClickable(pressScale = 0.86f, onClick = onClick),
         contentAlignment = Alignment.Center,

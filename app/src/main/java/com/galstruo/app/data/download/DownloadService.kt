@@ -31,8 +31,56 @@ class DownloadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // ============================================================
+        // 先把前台通知挂上，再开始观察
+        // ============================================================
+        //
+        // ## 为什么必须在这里就 startForeground
+        // Android 8+ 规定：`startForegroundService()` 之后，
+        // 服务必须在 **5 秒内** 调用 `startForeground()`，否则系统直接
+        // 抛 `RemoteServiceException: Context.startForegroundService() did not
+        // then call Service.startForeground()` —— 应用崩溃。
+        //
+        // 旧实现要等到 `tasks` 的**第一次 emit** 才在 `updateNotification()`
+        // 里调 `startForeground`。而 `DownloadManager.startDirect()` 的顺序是：
+        // ```
+        // startForegroundService(...)   ← 5 秒倒计时开始
+        // scope.launch { run(id) }      ← 之后才会 set() 触发 emit
+        // ```
+        // 主线程被占用（大列表渲染、GC）时，这个 emit 可能晚于 5 秒 → 崩溃。
+        //
+        // 现在入口处立刻挂一个占位通知，把窗口彻底关掉；
+        // 后续 emit 会把它替换成带进度的真实通知。
+        ensureForeground()
+
         startObserving()
         return START_NOT_STICKY
+    }
+
+    /**
+     * 立刻进入前台状态（幂等）。
+     *
+     * 用一个"正在准备"的占位通知 —— 它存在的时间通常只有几十毫秒，
+     * 一旦 `tasks` emit 就被 [updateNotification] 覆盖。
+     */
+    private fun ensureForeground() {
+        if (foregroundStarted) return
+        val placeholder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("正在准备下载")
+            .setContentText("即将开始")
+            .setProgress(0, 0, true)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    this, 0, Intent(this, MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            )
+            .build()
+        startForeground(ONGOING_ID, placeholder)
+        foregroundStarted = true
     }
 
     private fun startObserving() {
@@ -44,7 +92,31 @@ class DownloadService : Service() {
                 }
                 when {
                     active.isNotEmpty() -> updateNotification(active)
-                    map.isEmpty() || foregroundStarted -> stopAndShutDown()
+
+                    // ============================================================
+                    // 没有活跃任务时**不要立刻 stopSelf**
+                    // ============================================================
+                    //
+                    // ## 旧实现的竞态
+                    // 旧代码是 `map.isEmpty() || foregroundStarted -> stopAndShutDown()`。
+                    // 但 `DownloadManager` 的顺序是：
+                    // ```
+                    // startForegroundService(...)   ← 服务起来
+                    // scope.launch { run(id) }      ← 任务稍后才进 _tasks
+                    // ```
+                    // 于是服务可能在"任务还没进 StateFlow"的那一刻先看到空 map，
+                    // 直接 stopSelf —— 刚起来的服务被杀，下载通知再也不会更新。
+                    //
+                    // 加一个短延迟确认：空表之后再等一会儿，仍然没有活跃任务才停。
+                    // 期间如果来了新任务，`active.isNotEmpty()` 会重新走上面的分支。
+                    map.isEmpty() || foregroundStarted -> {
+                        kotlinx.coroutines.delay(STOP_CONFIRM_MS)
+                        val stillIdle = DownloadManager.tasks.value.values.none {
+                            it.state == DownloadState.QUEUED || it.state == DownloadState.DOWNLOADING
+                        }
+                        if (stillIdle) stopAndShutDown()
+                    }
+
                     else -> stopSelf()  // 只有已结束的任务,等归档通知后自行停止
                 }
             }
@@ -83,17 +155,28 @@ class DownloadService : Service() {
 
     private fun stopAndShutDown() {
         if (foregroundStarted) stopForeground(STOP_FOREGROUND_REMOVE)
+        foregroundStarted = false
         stopSelf()
     }
 
     override fun onDestroy() {
         collectJob?.cancel()
+        collectJob = null
         super.onDestroy()
     }
 
     companion object {
         const val CHANNEL_ID = "downloads"
         private const val ONGOING_ID = 1001
+
+        /**
+         * 表空之后等多久再确认停止。
+         *
+         * 取值考虑：够长以覆盖"`startForegroundService` → `run()` 把任务写进
+         * StateFlow"这段间隙（正常是微秒级，主线程繁忙时可能到几十毫秒），
+         * 又远小于 `START_NOT_STICKY` 允许的宽容时长。
+         */
+        private const val STOP_CONFIRM_MS = 1500L
 
         fun createChannel(context: Context) {
             val nm = context.getSystemService(NotificationManager::class.java)

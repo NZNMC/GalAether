@@ -284,6 +284,15 @@ object NetdiskLogin {
      * 根据分享链接判断它是哪个需要登录的网盘。
      *
      * 返回 null 表示这个链接不需要登录（123 / 阿里 / 蓝奏 / 未知）。
+     *
+     * ## 光鸭为什么也在里面
+     * 光鸭的**分享解析**是匿名的，所以严格说它不是"必须登录"的盘。
+     * 但这里仍然要能认出来，有两个实际用途：
+     * 1. 光鸭的会员/超限直链需要登录 token —— `isLoggedIn` 要能查它
+     * 2. 设置页"已登录网盘"列表要能正确显示它
+     *
+     * 之前这里没有光鸭分支，导致 `panOfUrl("https://www.guangyapan.com/s/x")`
+     * 返回 null —— 任何"按 URL 找网盘"的逻辑都会漏掉光鸭。
      */
     fun panOfUrl(url: String): Pan? {
         val u = url.lowercase()
@@ -293,6 +302,7 @@ object NetdiskLogin {
             u.contains("cloud.189.cn") -> Pan.TIANYI
             u.contains("pan.baidu.com") || u.contains("yun.baidu.com") -> Pan.BAIDU
             u.contains("pan.xunlei.com") -> Pan.XUNLEI
+            u.contains("guangyapan.com") || u.contains("gypan.com") -> Pan.GUANGYA
             else -> null
         }
     }

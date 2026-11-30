@@ -1,6 +1,5 @@
 package com.galstruo.app.data.netdisk
 
-import com.galstruo.app.data.network.NetConfig
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
@@ -11,7 +10,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 import com.galstruo.app.core.readJson
 
@@ -166,13 +164,14 @@ object QuarkResolver {
             //
             // 分类之后用户至少知道下一步该干什么。
             val msg = e.message.orEmpty()
+            val label = site.login.label
             val friendly = when {
                 // 登录态问题 → 引导重新登录
                 msg.contains("401") ||
                     msg.contains("31001") ||
                     msg.contains("need_login", ignoreCase = true) ||
                     msg.contains("登录") ->
-                    FAIL_LOGIN
+                    failLogin(label)
 
                 // 空响应 / 解析失败 → 大概率是限流，可重试
                 msg.contains("无响应") ||
@@ -180,16 +179,16 @@ object QuarkResolver {
                     msg.contains("Expected", ignoreCase = true) ||
                     msg.contains("End of input", ignoreCase = true) ||
                     msg.contains("Unexpected", ignoreCase = true) ->
-                    FAIL_EMPTY
+                    failEmpty(label)
 
                 // 网络层
                 e is java.net.SocketTimeoutException ||
                     e is java.net.UnknownHostException ||
                     e is java.io.InterruptedIOException ->
-                    FAIL_NETWORK
+                    failNetwork(label)
 
                 // 明确说过的业务错误（提取码不对之类）原样保留
-                else -> msg.ifBlank { "${site.login.label}解析失败" }
+                else -> msg.ifBlank { "${label}解析失败" }
             }
 
             // 可重试的两类：用一次退避重试兜住偶发限流。
@@ -198,17 +197,26 @@ object QuarkResolver {
         }
     }
 
+    // ============================================================
+    // 错误文案
+    // ============================================================
+    //
+    // 夸克和 UC 共用这一套接口，但**网盘名字不一样**。
+    // 之前这里是三个写死"夸克"的常量：UC 用户解析失败时会看到
+    // "夸克登录状态已失效，请去登录夸克网盘" —— 而他从没登录过夸克，
+    // 只会更迷惑。所以全部改成按 site 的 label 生成。
+
     /** 登录态失效：引导去登录 */
-    private const val FAIL_LOGIN =
-            "夸克登录状态已失效，请到「我的」页重新登录夸克网盘后再试"
+    private fun failLogin(label: String) =
+        "$label 登录状态已失效，请到「我的」页重新登录$label 后再试"
 
     /** 空响应 / 限流：可重试 */
-    private const val FAIL_EMPTY =
-            "夸克返回了空数据（通常是短时间请求太频繁）。等几秒再点一次就行"
+    private fun failEmpty(label: String) =
+        "$label 返回了空数据（通常是短时间请求太频繁）。等几秒再点一次就行"
 
     /** 网络层 */
-    private const val FAIL_NETWORK =
-            "网络不稳定，连不上夸克。检查一下网络再重试"
+    private fun failNetwork(label: String) =
+        "网络不稳定，连不上 $label。检查一下网络再重试"
 
     // ============================================================
     // 接口
@@ -320,19 +328,18 @@ object QuarkResolver {
     // 工具
     // ============================================================
 
-    private fun client(cookie: String) = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .followRedirects(false)
-        .addInterceptor { chain ->
+    private fun client(cookie: String) = NetdiskHttp.newClient(
+        connectSeconds = 12,
+        readSeconds = 25,
+        followRedirects = false,
+        interceptor = okhttp3.Interceptor { chain ->
             // 每个请求都注入登录 Cookie —— 这是能不能取到直链的关键
             val req = chain.request().newBuilder()
                 .header("Cookie", cookie)
                 .build()
             chain.proceed(req)
-        }
-        .also { NetConfig.apply(it) }
-        .build()
+        },
+    )
 
     private fun callJson(
         c: OkHttpClient,

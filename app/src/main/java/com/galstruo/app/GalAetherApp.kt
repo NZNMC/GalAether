@@ -50,6 +50,44 @@ class GalAetherApp : Application() {
             runCatching { AttachmentStore.load() }
             runCatching { VetoStore.load() }
             runCatching { SeriesStore.load() }
+
+            // ============================================================
+            // 引擎原生插件预装（用户报「引擎跑不起来」的关键一环）
+            // ============================================================
+            //
+            // ## 为什么必须在这里调
+            // KRKR / ONS / ARTEMIS 三个引擎的 .so 不在 APK 的 lib/ 里，
+            // 而是打成 assets/nativeplugins/<engine>.zip.xz，首次使用时
+            // 由 EnginePluginBootstrap 解压到 filesDir/engine_plugins/current/。
+            //
+            // 引擎启动时按**绝对路径** dlopen 那些 .so。没解压 = 找不到 =
+            // 启动即失败（用户看到的是黑屏或直接闪退）。
+            //
+            // ## 之前的问题
+            // EnginePluginBootstrap 这个类被移植过来了，但**从没被调用过**。
+            // 这是纯粹的接线遗漏，不是逻辑错误。
+            //
+            // ## 为什么放在 IO 协程里
+            // 解压三个包总共约 20MB（artemis 5.4 + kirikiroid2 13.5 + ons 1.3），
+            // 在主线程做会 ANR。这里是 ioScope，不阻塞启动。
+            // provisionIfNeeded 内部自己的判断是幂等的 ——
+            // 已安装且版本一致时直接跳过，不会每次启动都解压。
+            runCatching {
+                com.galstruo.app.engine.plugin.EnginePluginBootstrap
+                    .provisionIfNeeded(this@GalAetherApp)
+                AppLog.d("引擎插件预装完成")
+            }
+
+            // 大体积运行库（siglus 24MB / krkrsdl3 28MB / fvp 41MB / ethornell 26MB …）
+            // 同样在首启解压，同样不能放在主线程。这里预解压**所有**已随包的 pack：
+            // 引擎宿主进程只按绝对路径 dlopen，解压没跑完就点启动等于必然失败。
+            runCatching {
+                for (pack in RUNTIME_PACKS) {
+                    com.core.nativeplugin.NativeRuntimePack.ensure(this@GalAetherApp, pack)
+                }
+                AppLog.d("引擎运行库预解压完成")
+            }
+
             AppLog.d("本地数据加载完成")
         }
 
@@ -85,6 +123,25 @@ class GalAetherApp : Application() {
             private set
 
         private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        /**
+         * 随 `assets/engine-runtime/` 打包、需要首启解压的全部运行库。
+         *
+         * 与 `EngineDispatcher.preflightRuntimePacks` 的清单保持一致；
+         * 这里多列不存在的会静默返回 false，漏列则会让对应引擎首次启动必失败。
+         */
+        // internal 而非 private：EngineDispatcher.preflightRuntimePacks 也要用。
+        // 只留这一份清单，避免两处漂移（之前就写了两遍，见那边的注释）。
+        internal val RUNTIME_PACKS = listOf(
+            com.core.nativeplugin.NativeRuntimePack.PACK_SIGLUS,
+            com.core.nativeplugin.NativeRuntimePack.PACK_FVP,
+            com.core.nativeplugin.NativeRuntimePack.PACK_ETHORNELL,
+            com.core.nativeplugin.NativeRuntimePack.PACK_KRKRSDL3,
+            com.core.nativeplugin.NativeRuntimePack.PACK_IJK,
+            com.core.nativeplugin.NativeRuntimePack.PACK_XSYSTEM,
+            com.core.nativeplugin.NativeRuntimePack.PACK_CMVS,
+            com.core.nativeplugin.NativeRuntimePack.PACK_SYSTEMNNN,
+        )
 
         /** 本地数据加载任务;界面可以在需要时 join 它 */
         lateinit var bootJob: Job

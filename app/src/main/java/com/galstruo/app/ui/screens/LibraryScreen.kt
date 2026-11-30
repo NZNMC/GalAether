@@ -244,6 +244,20 @@ fun LibraryScreen(
                         item = e.toGameItem(),
                         onClick = { actionTarget = e },
                         entry = e,
+                        // ============================================================
+                        // ★ 修：网格视图以前**完全没接** onLaunchGame
+                        // ============================================================
+                        //
+                        // `LibraryScreen` 接了 `onLaunchGame` 参数、
+                        // `GalStoreApp` 也认真传了一个做扫描 + Toast 的 lambda，
+                        // 但网格分支这里没往下传 —— 于是用户在网格视图里
+                        // **看不到任何「开始」入口**，只能切回紧凑行才能启动。
+                        // 这是「用户要求本地游戏启动直接放在游戏库」这个需求
+                        // 在网格模式下的实现缺失。
+                        //
+                        // 只有回调非 null 且这一项确实有本地文件时才传，
+                        // GameGridCell 内部也会再判 `entry.canLaunch`。
+                        onLaunch = onLaunchGame?.let { launch -> { launch(e) } },
                     )
                 }
             }
@@ -271,6 +285,11 @@ fun LibraryScreen(
                         item = e.toGameItem(),
                         onClick = { actionTarget = e },
                         entry = e,
+                        // ★ 同上：紧凑行视图也要接上启动入口。
+                        // 这里以前同样漏了 —— onLaunchGame 传进来但没人用，
+                        // 导致「游戏库里直接启动本地游戏」这个功能整条链路
+                        // 从 UI 层就是断的（引擎、数据层都写好了，唯独按钮不存在）。
+                        onLaunch = onLaunchGame?.let { launch -> { launch(e) } },
                     )
                     RowDivider()
                 }

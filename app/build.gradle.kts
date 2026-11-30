@@ -30,8 +30,8 @@ android {
         minSdk = 26
         targetSdk = 34
         // 1.2.0：接入 Tyranor 引擎（GPL-2.0），可以直接在游戏库里启动本地 galgame
-        versionCode = 33
-        versionName = "1.2.1"
+        versionCode = 34
+        versionName = "1.3.0"
     }
 
     buildTypes {

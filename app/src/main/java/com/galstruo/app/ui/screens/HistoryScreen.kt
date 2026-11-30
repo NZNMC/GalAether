@@ -175,6 +175,7 @@ private fun HistoryRow(entry: HistoryEntry, onClick: () -> Unit) {
                 style = AppText.meta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

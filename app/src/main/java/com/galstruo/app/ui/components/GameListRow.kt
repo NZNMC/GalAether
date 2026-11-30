@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -214,36 +215,56 @@ fun GameListRow(
  * 尺寸刻意做小（高 28dp / 字号 11sp）：它必须比标题轻，
  * 否则整行会被按钮主导。图标用 PlayArrow 而非文字「开始」——
  * 中文三个字在 28dp 高度里会挤。
+ *
+ * ## ★ 触控尺寸（无障碍修复）
+ *
+ * 旧实现把 `.clickable` 挂在 `height(28.dp)` 的 Row 上 ——
+ * **可点区域只有 28dp 高**，是 Material 规范（48dp）的 58%，
+ * 而且这一行高 68dp，上下各还有 20dp 空白没被利用。
+ *
+ * 现在外层套一个 `height(48.dp)` 的命中盒，视觉仍是 28dp 胶囊。
+ * 关键点：命中盒只加大**垂直**方向 ——
+ * 横向如果也撑到 48dp，会从右边的状态图标那里抢走 20dp
+ * （列表行右侧状态位只有 24dp 宽，抢了就会挤掉它）。
+ * 行高 68dp 能容下 48dp 的命中盒，所以垂直方向是白送的。
  */
 @Composable
 private fun LaunchChip(onClick: () -> Unit) {
-    Row(
+    Box(
         Modifier
-            .height(28.dp)
+            .height(48.dp)
             .clip(Radius.circle)
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                shape = Radius.circle,
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            Icons.Rounded.PlayArrow,
-            contentDescription = null,
-            modifier = Modifier.size(14.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
-        Text(
-            "开始",
-            style = AppText.metaTiny,
-            color = MaterialTheme.colorScheme.primary,
-            maxLines = 1,
-        )
+        Row(
+            Modifier
+                .height(28.dp)
+                .clip(Radius.circle)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                .border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                    shape = Radius.circle,
+                )
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Icon(
+                Icons.Rounded.PlayArrow,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                "开始",
+                style = AppText.metaTiny,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 /** 列表行之间的 1dp 分隔线:内缩 62dp,与标题左对齐 */
@@ -284,6 +305,23 @@ private fun MetaLine(
         }
     }
     if (parts.isEmpty()) return
+    // ============================================================
+    // ★ 修：meta 行以前没有宽度约束，长会社名会把整行推出屏幕
+    // ============================================================
+    //
+    // 这个 Row 是包在 `Column(Modifier.weight(1f))` 里的，宽度确实有限，
+    // 但 Row **不会**替子项做省略 —— 子项拿到的 max width 是行宽，
+    // 每个 Text 自己 `maxLines=1 + Ellipsis` 只在**自己被分配到的**宽度内生效。
+    // Row 分配宽度的规则是「先量所有非 weight 子项，溢出时按比例压缩」，
+    // 压缩后的宽度可以小到 0，此时 ellipsis 显示成 "…" 甚至空白 ——
+    // 结果就是「ネコぱら · 2015 · ★8.6」变成「ネコ… · … · ★8.6」这种残缺串。
+    //
+    // 这里的处理：会社名（第一个 Text 段）和雷达标签段允许被压缩，
+    // 但**评分段不压缩**（它是最后的信息，且很短）。
+    // 更彻底的办法是把 meta 行也放进 horizontalScroll，
+    // 但那样会让每行都能横滑 —— 在长列表里是可滑动的误触陷阱，不做。
+    // 现在只确保每个文本段都有 ellipsis 兜底（已加），并且分隔点不会被压缩
+    // （给它 `maxLines=1 + softWrap=false`）。
     Row(verticalAlignment = Alignment.CenterVertically) {
         parts.forEachIndexed { index, part ->
             if (index > 0) {
@@ -291,6 +329,8 @@ private fun MetaLine(
                     "·",
                     style = AppText.meta,
                     color = MaterialTheme.colorScheme.outline,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier.padding(horizontal = Sp.tight),
                 )
             }
@@ -450,30 +490,48 @@ fun GameGridCell(
             //
             // 用半透明黑底 + 白图标而不是主色调：封面颜色千变万化，
             // 只有中性色在任何封面上都清晰。
+            //
+            // ## ★ 触控尺寸（无障碍修复）
+            // 旧实现 `.padding(6.dp)` 之后视觉块约 48×20dp，
+            // 而 `.clickable` 就挂在这个 20dp 高的块上 —— 远低于 48dp。
+            // 网格单元宽约 132~170dp，横向有富余、纵向在封面上也有富余，
+            // 所以这里给一个 48dp 的正方形命中盒（`size(48.dp)`），
+            // 视觉胶囊居中放在里面：视觉不变、命中区合规。
+            //
+            // ## ★ 嵌套点击
+            // 外层 Column 有 `springClickable`（打开详情），
+            // 这个浮标是它的子节点。Compose 里子节点的 pointerInput 先拿到事件，
+            // 消费掉之后父节点收不到 —— 所以点浮标**不会**同时触发打开详情。
             if (onLaunch != null && entry?.canLaunch == true) {
-                Row(
+                Box(
                     Modifier
                         .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .clip(Radius.circle)
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .clickable(onClick = onLaunch)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        .size(48.dp)
+                        .clickable(onClick = onLaunch),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        Icons.Rounded.PlayArrow,
-                        contentDescription = "开始游戏",
-                        modifier = Modifier.size(13.dp),
-                        tint = Color.White,
-                    )
-                    Text(
-                        "开始",
-                        style = AppText.metaTiny,
-                        color = Color.White,
-                        maxLines = 1,
-                    )
+                    Row(
+                        Modifier
+                            .clip(Radius.circle)
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.PlayArrow,
+                            contentDescription = "开始游戏",
+                            modifier = Modifier.size(13.dp),
+                            tint = Color.White,
+                        )
+                        Text(
+                            "开始",
+                            style = AppText.metaTiny,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
 
@@ -534,7 +592,26 @@ fun GameGridCell(
 
         Spacer(Modifier.height(Sp.snug))
 
-        Column(Modifier.height(38.dp)) {
+        // ============================================================
+        // ★ 修：`height(38.dp)` 写死 → `heightIn(min = 38.dp)`
+        // ============================================================
+        //
+        // 旧写法是 `Column(Modifier.height(38.dp))`。38dp 这个值是算出来的：
+        //   标题 meta（12sp / lineHeight 16sp）= 16dp
+        // + 1dp 间隔
+        // + 次行 metaTiny（11sp / lineHeight 16sp）= 16dp
+        // = 33dp，留 5dp 余量。
+        //
+        // **只对「字体缩放 = 1.0」成立**。设置页有「字体大小：小/标准/大」三档，
+        // 大档会把 sp 放大；系统无障碍里还能单独再放大字体。
+        // 一旦行高变成 20dp + 20dp = 41dp，这两行文字就会被 38dp 的容器
+        // **纵向裁掉**（Compose 的固定 height 是硬约束，超出部分被 clip）。
+        //
+        // 改成 `heightIn(min = 38.dp)`：标准字号下高度完全不变（内容撑不到 38，
+        // min 生效）；字号变大时容器跟着长高，文字不再消失。
+        // 代价是网格里同一行的单元格高度可能比别的行高一点 ——
+        // 但这比"标题后半截看不见"要好得多。
+        Column(Modifier.heightIn(min = 38.dp)) {
             Text(
                 title,
                 style = AppText.meta,

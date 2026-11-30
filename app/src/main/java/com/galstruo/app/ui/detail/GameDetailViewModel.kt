@@ -708,17 +708,29 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                 // ## 仍然不能自动下载的
                 // - NEKOGAL：只提供分享页，没有公开的直链 API
                 // - OTHER：未知网盘
+                // - 那几个登记了 `Pan` 但**没有解析器**的盘（飞集/彩云/移动/
+                //   联通/OneDrive/GDrive/城通/MEGA）—— `canResolve` 现在对它们
+                //   返回 false，不再骗用户说有下载能力。
                 val pan = com.galstruo.app.data.netdisk.NetdiskResolver.Pan.of(target)
-                val autoResolvable = when (pan) {
-                    com.galstruo.app.data.netdisk.NetdiskResolver.Pan.NEKOGAL,
-                    com.galstruo.app.data.netdisk.NetdiskResolver.Pan.OTHER,
-                    -> false
-                    else -> com.galstruo.app.data.netdisk.NetdiskResolver.canResolve(target)
-                }
+                val autoResolvable = com.galstruo.app.data.netdisk.NetdiskResolver.canResolve(target)
                 if (!autoResolvable) {
-                    netdiskError = "${pan.label}不能自动下载。" +
-                        "请点这条资源右边的「链接」，在浏览器里打开后手动保存。" +
-                        "（这是网盘本身的限制，不是应用出错）"
+                    // 文案要**说清下一步该做什么**，不能只说"不能下载"。
+                    // 不同网盘的原因不同，处理方式也不同。
+                    netdiskError = when (pan) {
+                        com.galstruo.app.data.netdisk.NetdiskResolver.Pan.NEKOGAL ->
+                            "NekoGal 分享站只提供分享页，没有公开的直链接口，App 内取不到文件。" +
+                                "请点这条资源右边的「链接」，在浏览器里打开后手动下载。"
+
+                        com.galstruo.app.data.netdisk.NetdiskResolver.Pan.OTHER ->
+                            "认不出这个链接是哪个网盘。它可能不是分享链接，或者是还没支持的网盘。" +
+                                "请点这条资源右边的「链接」，在浏览器里打开后手动保存。"
+
+                        else ->
+                            "${pan.label}还没有内置解析器，App 内取不到直链。" +
+                                "请点这条资源右边的「链接」，在浏览器里打开后手动保存。" +
+                                "（如果你自建了 netdisk-fast-download 解析服务，" +
+                                "可以在设置页填上地址再回来试）"
+                    }
                     return@launch
                 }
 
@@ -764,8 +776,19 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                         }
                     },
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // 协程取消不是错误 —— 原样抛出去，别写成 netdiskError
+                throw e
             } catch (e: Exception) {
-                netdiskError = e.message ?: "下载失败"
+                // 这里也要过一遍 findNeedLogin：`resolve()` 之外的地方
+                // 也可能抛 NeedLoginException（例如 GuangyaResolver 直接抛），
+                // 漏掉这一步用户只会看到一句"下载失败"而不知道该去登录。
+                val need = findNeedLogin(e)
+                if (need != null) {
+                    pendingLoginPan = need.pan
+                } else {
+                    netdiskError = e.message ?: "下载失败"
+                }
             } finally {
                 netdiskResolving = null
             }
