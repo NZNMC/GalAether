@@ -574,6 +574,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                                 // 下载页要靠这个跳回详情，游戏库要靠这个关联条目
                                 gid = gid,
                                 gameName = seed().name,
+                                gameCover = seed().coverUrl,
                             )
                         }.onFailure { netdiskError = "下载启动失败：${it.message}" }
                     },
@@ -764,6 +765,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                                 // 下载页要靠这个跳回详情，游戏库要靠这个关联条目
                                 gid = gid,
                                 gameName = seed().name,
+                                gameCover = seed().coverUrl,
                             )
                         }.onFailure { netdiskError = "下载启动失败：${it.message}" }
                     },
@@ -859,9 +861,9 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
             ) != android.content.pm.PackageManager.PERMISSION_GRANTED
         if (needsNotif) {
             // 权限申请由界面的 launcher 处理;这里直接下载,只是没有通知
-            runCatching { DownloadManager.start(file, gid = gid, gameName = seed().name) }
+            runCatching { DownloadManager.start(file, gid = gid, gameName = seed().name, gameCover = seed().coverUrl) }
         } else {
-            DownloadManager.start(file, gid = gid, gameName = seed().name)
+            DownloadManager.start(file, gid = gid, gameName = seed().name, gameCover = seed().coverUrl)
         }
     }
 

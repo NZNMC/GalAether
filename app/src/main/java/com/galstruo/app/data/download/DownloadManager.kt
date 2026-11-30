@@ -51,6 +51,20 @@ data class DownloadTask(
      */
     val gid: Long? = null,
     val gameName: String? = null,
+
+    /**
+     * 游戏封面 URL。
+     *
+     * ## 为什么必须透传
+     * 下载完成后会往游戏库插一条记录（`SmartArchive.registerToLibrary`）。
+     * 如果这里不带封面，那条记录的 `coverUrl` 就是 null ——
+     * 用户在游戏库里看到的是**一片灰色占位块**，认不出是哪个游戏。
+     *
+     * 封面在下载那一刻是已知的（详情页的 `seed().coverUrl`），
+     * 只是之前没往下传。
+     */
+    val coverUrl: String? = null,
+
     /**
      * 下载这个直链必须带的请求头。
      *
@@ -104,6 +118,9 @@ data class DownloadRecord(
 
     /** 发起下载时的游戏名（用于在下载卡片上显示「来自 xxx」） */
     val gameName: String? = null,
+
+    /** 游戏封面 URL（透传给游戏库条目，否则库里是灰块） */
+    val coverUrl: String? = null,
 ) {
     val id: String get() = url.hashCode().toString()
 
@@ -236,7 +253,12 @@ object DownloadManager {
         fileOf(DownloadTask(record.id, record.fileName, record.typeLabel, record.url))
 
     /** 开始下载一个资源文件(同 URL 已在任务列表中则忽略) */
-    fun start(file: ShinnkuFile, gid: Long? = null, gameName: String? = null) {
+    fun start(
+        file: ShinnkuFile,
+        gid: Long? = null,
+        gameName: String? = null,
+        gameCover: String? = null,
+    ) {
         val url = file.downloadUrl()
         val id = url.hashCode().toString()
         if (_tasks.value[id]?.state == DownloadState.DOWNLOADING) return
@@ -249,6 +271,7 @@ object DownloadManager {
                 url = url,
                 gid = gid,
                 gameName = gameName,
+                coverUrl = gameCover,
             )
         )
         // 启动前台服务,显示下载通知
@@ -287,6 +310,8 @@ object DownloadManager {
         /** 发起下载的游戏 gid（详情页传进来，用于下载页跳回详情 + 游戏库关联） */
         gid: Long? = null,
         gameName: String? = null,
+        /** 游戏封面，透传到 DownloadRecord 与游戏库条目 */
+        gameCover: String? = null,
     ) {
         if (url.isBlank()) return
         val id = url.hashCode().toString()
@@ -301,6 +326,7 @@ object DownloadManager {
                 headers = headers,
                 gid = gid,
                 gameName = gameName,
+                coverUrl = gameCover,
             )
         )
         val context = GalAetherApp.appContext
@@ -555,7 +581,7 @@ object DownloadManager {
                     fileSize = runCatching { if (dest.exists()) dest.length() else 0L }.getOrDefault(0L),
                     time = System.currentTimeMillis(),
                     state = "ERROR", error = error,
-                    gid = task.gid, gameName = task.gameName,
+                    gid = task.gid, gameName = task.gameName, coverUrl = task.coverUrl,
                 )
             )
         } finally {
@@ -594,7 +620,7 @@ object DownloadManager {
             DownloadRecord(
                 url = task.url, fileName = task.fileName, typeLabel = task.typeLabel,
                 fileSize = downloaded, time = System.currentTimeMillis(), state = "DONE",
-                gid = task.gid, gameName = task.gameName,
+                gid = task.gid, gameName = task.gameName, coverUrl = task.coverUrl,
             )
         )
         SmartArchive.handleCompleted(id, done)

@@ -115,6 +115,41 @@ fun LibraryScreen(
 ) {
     val entries by LibraryStore.entries.collectAsStateWithLifecycle()
 
+    // ============================================================
+    // 自动补封面（老记录）
+    // ============================================================
+    //
+    // ## 为什么需要
+    // 旧版下载流程建库条目时没传 coverUrl，那些游戏的封面是 null，
+    // 在库里显示成灰色占位块。修好下载流程只能覆盖新下载的，
+    // **已经下过的老记录仍然是灰的** —— 用户会以为「功能没修好」。
+    //
+    // ## 怎么做
+    // 进页面时检查有没有缺封面的条目，有就逐个去月幕拉详情补上。
+    // 一次最多补 20 个（防抖），失败静默忽略 ——
+    // 补图是锦上添花，不该因为这个让用户看到错误提示。
+    //
+    // ## 为什么放 LaunchedEffect(Unit) 而不是每次重组
+    // 拉网络是有代价的。只在进入页面时跑一次，
+    // 补完的条目会自动从「缺封面」列表里消失，不会重复请求。
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val missing = LibraryStore.gidsMissingCover().take(20)
+        if (missing.isEmpty()) return@LaunchedEffect
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            missing.forEach { gid ->
+                runCatching {
+                    // 走 Repository 而不是 Api：它带缓存，
+                    // 详情页刚看过的话这里直接命中，不会重复打网络。
+                    val detail = com.galstruo.app.data.ymgal.YmgalRepository.detail(gid)
+                    val cover = detail?.mainImg
+                    if (!cover.isNullOrBlank()) {
+                        LibraryStore.setCoverIfMissing(gid, cover)
+                    }
+                }
+            }
+        }
+    }
+
     var filterStatus by rememberSaveable { mutableStateOf(-1) }
     var sortName by rememberSaveable { mutableStateOf(LibrarySort.RECENT.name) }
     val sort = LibrarySort.fromName(sortName)

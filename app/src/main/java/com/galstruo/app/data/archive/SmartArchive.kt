@@ -77,6 +77,8 @@ object SmartArchive {
                 com.galstruo.app.data.library.LibraryEntry(
                     gid = gid,
                     name = task.gameName?.takeIf { it.isNotBlank() } ?: task.fileName,
+                    // 封面必须带上 —— 不带的话游戏库里是一片灰块，认不出是哪个游戏
+                    coverUrl = task.coverUrl?.takeIf { it.isNotBlank() },
                     status = com.galstruo.app.data.library.PlayStatus.NONE,
                 )
             )
@@ -279,6 +281,7 @@ object SmartArchive {
                     com.galstruo.app.data.library.LibraryEntry(
                         gid = gid,
                         name = task.gameName?.takeIf { it.isNotBlank() } ?: dir.name,
+                        coverUrl = task.coverUrl?.takeIf { it.isNotBlank() },
                     )
                 )
             }
@@ -289,6 +292,7 @@ object SmartArchive {
                 seed = com.galstruo.app.data.library.LibraryEntry(
                     gid = gid,
                     name = task.gameName?.takeIf { it.isNotBlank() } ?: dir.name,
+                    coverUrl = task.coverUrl?.takeIf { it.isNotBlank() },
                 ),
             )
         }

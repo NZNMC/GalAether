@@ -292,6 +292,55 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
     }
 
     // ============================================================
+    // 封面回填
+    // ============================================================
+
+    /**
+     * 补一个库条目的封面。
+     *
+     * ## 什么时候需要
+     * 老版本下载流程创建库条目时**没有传 coverUrl** ——
+     * 于是那些游戏的封面是 null，在游戏库里显示成一片灰色占位块，
+     * 用户完全认不出是哪个游戏。
+     *
+     * 修好下载流程只覆盖「以后新下载的」，**已经下过的老记录仍然是灰的**。
+     * 这个方法给 UI 一个回填通道：拿到封面后写回来。
+     *
+     * ## 为什么不在这里自己拉网络
+     * 这一层是纯本地存储，不该依赖网络和 API。
+     * 拉封面的逻辑（月幕 `gameDetail(gid)`）留在 UI/ViewModel 层，
+     * 拿到之后调这里写回。
+     *
+     * ## 只在原来没有封面时才写
+     * 用户可能已经手动换过封面（将来会支持），
+     * 或者详情页写入的是更准确的那张 —— 不要用旧数据覆盖新数据。
+     *
+     * @param coverUrl 拿到的封面地址
+     * @return 是否真的写入了
+     */
+    fun setCoverIfMissing(gid: Long, coverUrl: String?): Boolean {
+        if (coverUrl.isNullOrBlank()) return false
+        val old = find(gid) ?: return false
+        // 已经有封面就不动
+        if (!old.coverUrl.isNullOrBlank()) return false
+        commit(
+            listOf(old.copy(coverUrl = coverUrl, updatedAt = System.currentTimeMillis())) +
+                _entries.value.filterNot { it.gid == gid }
+        )
+        return true
+    }
+
+    /**
+     * 所有**缺封面**的库条目 gid。
+     *
+     * UI 用它在进游戏库时决定要不要发起补图请求。
+     * 返回 gid 而不是整个条目 —— 调用方只需要知道「要补哪几个」。
+     */
+    fun gidsMissingCover(): List<Long> =
+        _entries.value
+            .filter { it.coverUrl.isNullOrBlank() && it.gid > 0 }
+            .map { it.gid }
+    // ============================================================
     // 本地游戏目录关联
     // ============================================================
 
