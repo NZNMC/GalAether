@@ -95,6 +95,8 @@ import com.galstruo.app.ui.kit.pageExit
 import com.galstruo.app.ui.kit.pagePopEnter
 import com.galstruo.app.ui.kit.pagePopExit
 import com.galstruo.app.ui.screens.NetdiskLoginScreen
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 private data class BottomItem(
     val route: String,
@@ -171,6 +173,32 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
             })
             return@CompositionLocalProvider
         }
+        // ============================================================
+        // 液态玻璃的 backdrop（必须在这里创建，NavHost 和导航栏都要用）
+        // ============================================================
+        //
+        // 玻璃的原理是「抓身后像素 → 模糊 → 折射 → 画回来」。
+        // 所以 backdrop 里必须是**真实的页面内容**：
+        //
+        //   rememberLayerBackdrop()            创建一个内容图层
+        //   NavHost(Modifier.layerBackdrop(..)) 把页面内容录进去
+        //   LiquidGlassNavBar(backdrop = ..)    玻璃去抓那一层
+        //
+        // ## 上一版为什么变成纯白
+        // 我第一版在 backdrop 里手画了一层**纯色/渐变**。玻璃抓它，
+        // 模糊之后还是同一块颜色 —— 玻璃退化成色块。再叠加 vibrancy
+        // 提亮 + White/Overlay 混白，用户看到的就是"一片白"。
+        //
+        // ## 为什么关掉玻璃时是 null
+        // LayerBackdrop 需要一个离屏 GraphicsLayer。关掉玻璃还挂着它是
+        // 纯浪费显存（平板大分辨率下更明显）。用 null 表示"完全没有"，
+        // 导航栏那边就不会走玻璃分支。
+        val glassBackdrop = if (uiSettings.glassEnabled) {
+            com.kyant.backdrop.backdrops.rememberLayerBackdrop()
+        } else {
+            null
+        }
+
         Box(Modifier.fillMaxSize()) {
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -211,13 +239,30 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                 } else {
                     0.dp
                 }
+
+                // 液态玻璃：把真实页面内容录进图层
+                // （glassBackdrop 在更外层的 Box 前创建，导航栏也要用它）
+                //
+                // 注意这里用局部变量 `gb`：`glassBackdrop` 是可空类型，
+                // 在 `.let { }` 闭包里访问外部可空变量时智能转换会失效，
+                // 所以先取出来存成局部值。
+                val gb = glassBackdrop
+                val navModifier: Modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(start = tabletRailWidth)
+                    .let { base ->
+                        if (gb != null) {
+                            base.layerBackdrop(gb)
+                        } else {
+                            base
+                        }
+                    }
+
                 NavHost(
                     navController = navController,
                     startDestination = "home",
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .padding(start = tabletRailWidth),
+                    modifier = navModifier,
                     // 页面转场：位移 + 缩放 + 淡入，用物理弹簧做过冲。
                     //
                     // 上一版只做了 fadeIn/fadeOut，理由是"三样同时变像廉价 PPT"。
@@ -664,17 +709,16 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                         if (uiSettings.glassEnabled) {
                             // ---- 液态玻璃胶囊 ----
                             //
-                            // 需要 backdrop 告诉它"抓哪层像素"。这里直接用
-                            // GlassBackdropHost 给的页面底色 —— 玻璃的
-                            // vibrancy + blur + lens 会把那层处理成磨砂质感。
-                            com.galstruo.app.ui.glass.GlassBackdropHost { backdrop ->
-                                com.galstruo.app.ui.glass.LiquidGlassNavBar(
-                                    items = navItems,
-                                    currentRoute = currentRoute.orEmpty(),
-                                    onNavigate = goTo,
-                                    backdrop = backdrop,
-                                )
-                            }
+                            // 用 glassBackdrop（在 NavHost 那层创建，见上面），
+                            // 它录的是**真实的页面像素**。
+                            // 上一版这里用的是纯色 backdrop —— 玻璃抓纯色
+                            // 模糊后还是纯色，表现就是"一片白"，用户报的就是这个。
+                            com.galstruo.app.ui.glass.LiquidGlassNavBar(
+                                items = navItems,
+                                currentRoute = currentRoute.orEmpty(),
+                                onNavigate = goTo,
+                                backdrop = glassBackdrop!!,
+                            )
                         } else {
                             com.galstruo.app.ui.kit.FloatingNavBar(
                                 items = navItems,
