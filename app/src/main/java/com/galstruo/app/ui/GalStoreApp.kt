@@ -354,7 +354,16 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             },
                         )
                     }
-                    composable("downloads") { DownloadsScreen() }
+                    composable("downloads") {
+                        DownloadsScreen(
+                            // 下载卡片点进详情页。
+                            // gid 来自 DownloadRecord（下载时从详情页带过来的），
+                            // 所以这里能精确跳回那个游戏 —— 而不是靠文件名瞎猜。
+                            onOpenGame = { gid, org ->
+                                navController.navigate(gameRoute(gid, org))
+                            },
+                        )
+                    }
                     composable("library") {
                         // 启动本地游戏要用 Context 拉起引擎 Activity。
                         // 在 composable 作用域里取，不能提到外面（那里还没有 Composition）。

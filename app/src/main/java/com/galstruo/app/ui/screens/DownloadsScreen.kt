@@ -75,6 +75,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import com.galstruo.app.ui.kit.springClickable
 import com.galstruo.app.ui.theme.AppText
+import android.net.Uri
+import java.io.File
 
 /**
  * 下载管理:集中管理所有下载。
@@ -85,7 +87,21 @@ import com.galstruo.app.ui.theme.AppText
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun DownloadsScreen() {
+fun DownloadsScreen(
+    /**
+     * 点下载卡片跳回游戏详情页。
+     *
+     * ## 用户报的 bug：「下载页面点不进游戏详情页」
+     *
+     * 根因不是 UI 少了点击，而是**下载记录里没有游戏身份** ——
+     * `DownloadRecord` 只存了 `fileName` 和 `url`，
+     * 从「xxx.7z」这种文件名反推不出是哪个游戏。
+     *
+     * 现在 `DownloadRecord` 加了 `gid` / `gameName`（下载时从详情页带进来），
+     * 老记录这两个字段是 null，此时卡片不可点 —— 这比点了跳到错误页面好。
+     */
+    onOpenGame: ((gid: Long, orgName: String?) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val tasks by DownloadManager.tasks.collectAsStateWithLifecycle()
     val records by DownloadManager.records.collectAsStateWithLifecycle()
@@ -128,6 +144,20 @@ fun DownloadsScreen() {
                     // 标题进列表当第一项，所以顶部只要状态栏高度 —— 没有固定栏，没有白条
                     top = scrollTitleTopPadding(),
                     bottom = contentBottomInset(),
+                    // ============================================================
+                    // 水平内边距（用户报：「卡片靠近屏幕边缘」「已完成三个字靠近屏幕边缘」）
+                    // ============================================================
+                    //
+                    // 之前这里只有 top 和 bottom，**没有 horizontal** ——
+                    // Card 在 LazyColumn 里默认 fillMaxWidth，于是卡片的圆角
+                    // 直接贴到屏幕左右边缘，看起来像被切掉。
+                    //
+                    // 用 Sp.gutter（16dp）是全 App 统一的屏幕水平留白 token。
+                    // 注意标题「下载」和 SectionTitle「已完成 · N」也在同一个
+                    // LazyColumn 里，所以这一改它们也跟着有边距了 ——
+                    // 用户提到的「已完成三个字靠近屏幕边缘」正是这个原因。
+                    start = Sp.gutter,
+                    end = Sp.gutter,
                 ),
                 verticalArrangement = Arrangement.spacedBy(Sp.item),
             ) {
@@ -182,6 +212,15 @@ fun DownloadsScreen() {
                             context, rec,
                             onDelete = { deleteTarget = rec },
                             modifier = Modifier.animateItem(),
+                            // 有来源游戏才给入口 —— gid 是下载时从详情页带进来的，
+                            // 旧记录没有，此时按钮不出现（避免点了跳错页）
+                            onOpenGame = if (onOpenGame != null && rec.hasGame) {
+                                {
+                                    onOpenGame(rec.gid!!, rec.gameName)
+                                }
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
@@ -407,6 +446,8 @@ private fun DoneRow(
     rec: DownloadRecord,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 有来源游戏时给个「看详情」入口 */
+    onOpenGame: (() -> Unit)? = null,
 ) {
     val file = remember(rec) { DownloadManager.recordFile(rec) }
     val fileExists = remember(rec) { file.exists() }
@@ -430,6 +471,26 @@ private fun DoneRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(6.dp))
+            // ---- 来源游戏（用户报：下载页点不进详情页）----
+            //
+            // 有 gid 才显示。旧记录没有 gid（那时还没存），
+            // 所以这里对它们保持沉默 —— 显示一个点不动的「来自 xxx」
+            // 比不显示更让人困惑。
+            if (rec.hasGame && !rec.gameName.isNullOrBlank()) {
+                Text(
+                    "来自「${rec.gameName}」",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (onOpenGame != null) {
+                        Modifier.clickable(onClick = onOpenGame)
+                    } else {
+                        Modifier
+                    },
+                )
+                Spacer(Modifier.height(6.dp))
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -508,28 +569,120 @@ private fun TypeChip(text: String) {
 }
 
 /**
- * 打开下载目录(文件管理器),逐级兜底:
- * 1. 选了自选目录 → 直接打开它
- * 2. 否则打开系统下载目录(部分手机不支持,会抛异常)
- * 3. 都不行 → 退回系统文件夹选择器,并定位到下载目录
+ * 打开下载目录（文件管理器）。
+ *
+ * ## 之前为什么「点了没效果」（用户报的）
+ *
+ * 旧实现第一优先级是：
+ * ```kotlin
+ * Intent(ACTION_VIEW).setDataAndType(treeUri, MIME_TYPE_DIR)
+ * ```
+ * 也就是把 SAF 的 `content://...tree/...` URI 当成「要查看的东西」。
+ *
+ * **绝大多数文件管理器不支持这个**，包括 MT 管理器 ——
+ * tree URI 是给 `DocumentFile` API 用的，不是给 `FileProvider` 那种
+ * 文件浏览用的。系统会静默地什么都不做（或者闪一下又退回），
+ * 于是在用户看来就是「点了没有效果」。
+ *
+ * ## 现在的策略（按成功率排序）
+ *
+ * 1. **已知真实路径** → `ACTION_VIEW` + `file://` + `resource/folder` MIME。
+ *    MT 管理器、Solid Explorer、Mixplorer 都认这个。
+ *    问题：Android 7+ 的 StrictMode 禁止暴露 `file://`，
+ *    所以要 catch `FileUriExposedException` 后降级。
+ *
+ * 2. **只有 SAF tree URI** → 发 `ACTION_VIEW` 但用 `DocumentsContract`
+ *    的标准 MIME，并**同时**给出 `EXTRA_INITIAL_URI` 提示。
+ *    部分 ROM 的「文件」应用能吃这个。
+ *
+ * 3. **都不行** → 退化到 `ACTION_OPEN_DOCUMENT_TREE` 让用户自己选
+ *    （至少能让他知道文件在哪）。
+ *
+ * 4. **连选择器都没有** → Toast 告诉他去哪找。
+ *
+ * ## 为什么不用 ACTION_GET_CONTENT
+ * 它是「选文件」，不是「查看目录」，语义不对，且返回的 URI 也不是
+ * 我们要打开的目录。
  */
 private fun openDownloadsFolder(context: Context) {
-    val treeUri = DownloadDir.treeUri
-    try {
-        val intent = treeUri?.let { uri ->
-            Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-        } ?: Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(MediaStore.Downloads.EXTERNAL_CONTENT_URI, "*/*")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    // ---- 策略 1：真实文件路径 + file:// ----
+    //
+    // 自选目录时如果能拿到真实路径，直接用路径打开 ——
+    // 这是 MT 管理器唯一稳定认的方式。
+    val realPath = DownloadDir.realPath
+    if (!realPath.isNullOrBlank()) {
+        val opened = try {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(
+                        Uri.fromFile(File(realPath)),
+                        "resource/folder",
+                    )
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+            true
+        } catch (_: Exception) {
+            // FileUriExposedException（Android 7+）或没有能处理的应用
+            false
         }
-        context.startActivity(intent)
-        return
-    } catch (e: Exception) {
-        // 落到下面的文件夹选择器兜底
+        if (opened) return
     }
+
+    // ---- 策略 2：应用私有下载目录（真实路径，永远可读）----
+    //
+    // getExternalFilesDir(null)/downloads 是应用专属目录，
+    // 不需要任何权限，路径一定存在且可访问。
+    val appDownloads = File(context.getExternalFilesDir(null), "downloads")
+    if (appDownloads.isDirectory) {
+        val opened = try {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(Uri.fromFile(appDownloads), "resource/folder")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+            true
+        } catch (_: Exception) {
+            false
+        }
+        if (opened) return
+    }
+
+    // ---- 策略 3：SAF tree URI（部分 ROM 吃）----
+    val treeUri = DownloadDir.treeUri
+    if (treeUri != null) {
+        val opened = try {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(treeUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+            )
+            true
+        } catch (_: Exception) {
+            false
+        }
+        if (opened) return
+    }
+
+    // ---- 策略 4：系统"下载"合集 ----
+    try {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(MediaStore.Downloads.EXTERNAL_CONTENT_URI, "*/*")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+        return
+    } catch (_: Exception) {
+        // 继续
+    }
+
+    // ---- 策略 5：让用户自己选目录（至少能定位）----
     try {
         context.startActivity(
             Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
@@ -543,8 +696,13 @@ private fun openDownloadsFolder(context: Context) {
                 )
             }
         )
-    } catch (e: Exception) {
-        Toast.makeText(context, "无法打开下载目录,请用系统文件管理器查看", Toast.LENGTH_SHORT).show()
+    } catch (_: Exception) {
+        // 全挂了 —— 把路径告诉用户，让他手动去
+        Toast.makeText(
+            context,
+            "找不到能打开文件夹的应用。文件在：${appDownloads.absolutePath}",
+            Toast.LENGTH_LONG,
+        ).show()
     }
 }
 

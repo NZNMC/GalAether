@@ -37,6 +37,19 @@ data class DownloadTask(
     val downloadedBytes: Long = 0,
     val state: DownloadState = DownloadState.QUEUED,
     val error: String? = null,
+
+    /**
+     * 发起这次下载的游戏 gid / 游戏名。
+     *
+     * 详情页发起下载时把自己的身份带上，完成写记录时透传进
+     * [DownloadRecord] —— 这样下载页才能：
+     * - 点击跳回那个游戏
+     * - 让游戏库知道「这个游戏下载过」（显示「开始」按钮）
+     *
+     * 从别处发起的下载（比如直接贴直链）这两个是 null。
+     */
+    val gid: Long? = null,
+    val gameName: String? = null,
     /**
      * 下载这个直链必须带的请求头。
      *
@@ -67,8 +80,34 @@ data class DownloadRecord(
     val state: String = "DONE",   // DONE / ERROR
     val archived: Boolean = false, // 已归档(复制到下载目录/已解压),源文件可能已删除
     val error: String? = null,
+
+    // ============================================================
+    // 来源游戏（用户报的 bug：「下载好的 gal 在游戏库不显示 / 点不进详情页」）
+    // ============================================================
+    //
+    // ## 为什么之前做不到
+    // 这个 record 只记了 `fileName`（比如 `xxx.7z`）和 `url`。
+    // 但从「文件名」**反推不出是哪个游戏** —— 文件名是资源包的名字，
+    // 不是游戏名，而且用户下载的时候明明是在某个游戏的详情页里点的。
+    //
+    // 信息在下载那一刻是**已知的**（详情页知道自己的 gid），
+    // 只是没存下来。于是下载页无法：
+    // - 点击跳回那个游戏
+    // - 把这条下载跟游戏库里的条目关联起来（→ 游戏库看不到「开始」按钮）
+    //
+    // ## 现在存下来
+    // 默认 null 表示「来源未知」（旧版本的记录、或从别处发起的下载）。
+    // 读取时用 `?: ` 兜底，不需要数据迁移。
+    /** 发起下载的游戏 gid（月幕 GA 编号）。null = 未知来源 */
+    val gid: Long? = null,
+
+    /** 发起下载时的游戏名（用于在下载卡片上显示「来自 xxx」） */
+    val gameName: String? = null,
 ) {
     val id: String get() = url.hashCode().toString()
+
+    /** 能不能点进详情页 */
+    val hasGame: Boolean get() = gid != null && gid > 0
 }
 
 /**
@@ -170,11 +209,21 @@ object DownloadManager {
         fileOf(DownloadTask(record.id, record.fileName, record.typeLabel, record.url))
 
     /** 开始下载一个资源文件(同 URL 已在任务列表中则忽略) */
-    fun start(file: ShinnkuFile) {
+    fun start(file: ShinnkuFile, gid: Long? = null, gameName: String? = null) {
         val url = file.downloadUrl()
         val id = url.hashCode().toString()
         if (_tasks.value[id]?.state == DownloadState.DOWNLOADING) return
-        set(id, DownloadTask(id, file.fileName, file.type.label, url))
+        set(
+            id,
+            DownloadTask(
+                id = id,
+                fileName = file.fileName,
+                typeLabel = file.type.label,
+                url = url,
+                gid = gid,
+                gameName = gameName,
+            )
+        )
         // 启动前台服务,显示下载通知
         val context = GalAetherApp.appContext
         ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
@@ -208,11 +257,25 @@ object DownloadManager {
         fileName: String,
         typeLabel: String = "网盘",
         headers: Map<String, String> = emptyMap(),
+        /** 发起下载的游戏 gid（详情页传进来，用于下载页跳回详情 + 游戏库关联） */
+        gid: Long? = null,
+        gameName: String? = null,
     ) {
         if (url.isBlank()) return
         val id = url.hashCode().toString()
         if (_tasks.value[id]?.state == DownloadState.DOWNLOADING) return
-        set(id, DownloadTask(id, fileName, typeLabel, url, headers = headers))
+        set(
+            id,
+            DownloadTask(
+                id = id,
+                fileName = fileName,
+                typeLabel = typeLabel,
+                url = url,
+                headers = headers,
+                gid = gid,
+                gameName = gameName,
+            )
+        )
         val context = GalAetherApp.appContext
         ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
         scope.launch { run(id) }
@@ -347,6 +410,7 @@ object DownloadManager {
                     url = task.url, fileName = task.fileName, typeLabel = task.typeLabel,
                     fileSize = 0, time = System.currentTimeMillis(),
                     state = "ERROR", error = error,
+                    gid = task.gid, gameName = task.gameName,
                 )
             )
         } finally {
@@ -362,6 +426,7 @@ object DownloadManager {
             DownloadRecord(
                 url = task.url, fileName = task.fileName, typeLabel = task.typeLabel,
                 fileSize = downloaded, time = System.currentTimeMillis(), state = "DONE",
+                gid = task.gid, gameName = task.gameName,
             )
         )
         SmartArchive.handleCompleted(id, done)

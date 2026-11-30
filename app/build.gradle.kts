@@ -30,8 +30,8 @@ android {
         minSdk = 26
         targetSdk = 34
         // 1.2.0：接入 Tyranor 引擎（GPL-2.0），可以直接在游戏库里启动本地 galgame
-        versionCode = 32
-        versionName = "1.2.0"
+        versionCode = 33
+        versionName = "1.2.1"
     }
 
     buildTypes {
@@ -218,5 +218,58 @@ dependencies {
     //
     // 所以必须自己声明，版本与 engine 一致（1.10），避免同库双版本。
     implementation("org.tukaani:xz:1.10")
+
+    // ============================================================
+    // 多格式解压（用户要求：「加各种后缀的智能解压例如 rar 7z」）
+    // ============================================================
+    //
+    // galgame 资源包的实际后缀远不止 .zip：
+    //   .rar / .7z / .tar / .gz / .bz2 / .xz / .lzh / .001 分卷…
+    // 之前只认 .zip，其余全部走「复制到下载目录，用户自己解压」，
+    // 等于把最麻烦的一步丢回给用户。
+    //
+    // ## 选型
+    // - **commons-compress**：7z / tar / gz / bz2 / xz / lzma 全能，
+    //   纯 Java 无 native，Apache-2.0
+    // - **junrar**：RAR4 解压（RAR5 不支持，见下方说明），纯 Java
+    //
+    // 两个库加起来约 1.5MB，相比已集成的引擎 .so（191MB）可忽略。
+    //
+    // ## 为什么不用 sevenzipjbinding
+    // 它靠 bundled .so 提供 RAR5/7z 全支持，但每个 ABI 要单独的
+    // native 库（arm64 + armeabi-v7a + x86 + x86_64 各一份，约 8MB），
+    // 而且需要确认它的 .so 能与我们引擎的 16 个 .so 和平共处。
+    // 代价不成比例 —— 用户遇到的绝大多数是 RAR4 和 7z。
+    //
+    // ## RAR5 怎么办
+    // RAR5 是 RAR 2013 之后的新格式，junrar 不支持。
+    // 遇到 RAR5 时 `ArchiveExtractor` 会识别出文件头是 RAR5，
+    // 给出明确提示（「这个 RAR 是 5.x 新格式，请用 MT 管理器解压」），
+    // 而不是像现在这样给一个看不懂的异常。
+    implementation("org.apache.commons:commons-compress:1.26.2")
+    implementation("com.github.junrar:junrar:7.5.5")
+
+    // ---- slf4j-nop：给 commons-compress 一个空日志实现 ----
+    //
+    // commons-compress 用 slf4j 打日志，但它只声明 `slf4j-api`
+    // （接口），不绑定任何实现。R8 在 release 构建时会因此报：
+    // ```
+    // ERROR: R8: Missing class org.slf4j.impl.StaticLoggerBinder
+    //   (referenced from: void org.slf4j.LoggerFactory.bind())
+    // ```
+    // 这是 R8 的严格检查 —— 它发现代码里可能调用一个不存在的类。
+    //
+    // 两种修法：
+    // 1. 加 `-dontwarn org.slf4j.impl.StaticLoggerBinder`（治标）
+    // 2. 加一个真实的 no-op 实现（治本）
+    //
+    // 选 2：slf4j-nop 提供完整的 StaticLoggerBinder 实现，
+    // 所有日志调用走空实现（不打印，但也不会 NPE）。
+    // 代价 4KB，比留一个"万一走到就崩"的隐患好。
+    //
+    // 为什么不用 slf4j-android：它会把 commons-compress 的日志
+    // 全部打到 logcat，解压大包时刷屏，而且对用户毫无价值。
+    implementation("org.slf4j:slf4j-nop:2.0.13")
+
     implementation(project(":engine"))
 }

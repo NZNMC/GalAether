@@ -570,6 +570,10 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                                 fileName = name,
                                 typeLabel = "网盘",
                                 headers = headers,
+                                // 把"从哪个游戏下载的"一起带进去 ——
+                                // 下载页要靠这个跳回详情，游戏库要靠这个关联条目
+                                gid = gid,
+                                gameName = seed().name,
                             )
                         }.onFailure { netdiskError = "下载启动失败：${it.message}" }
                     },
@@ -687,19 +691,26 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                 }
                 val target = usable.firstOrNull() ?: links.first()
 
-                // ---- 第 1.5 步：这个网盘我们能不能自动解析？----
+                // ---- 第 1.5 步：这个网盘能不能自动解析出直链 ----
                 //
-                // 2026-11 实地调查：鲲galgame 现在大量用 share.nekogal.top
-                // 和 guangyapan.com，这两家都是纯 SPA、无公开 API，
-                // 本项目的解析器拿不到直链。
+                // ## 用户报的 bug：「光鸭盘下载还是报错，显示其他网盘不能自动下载」
                 //
-                // 与其让用户卡在一个必然失败的 resolve 上，不如直接告诉他
-                // "这个网盘要手动下载"，并保留「链接」按钮让他去浏览器里下。
-                // 这条判断能省掉一次 15 秒超时 + 一个看不懂的报错。
+                // 根因：GUANGYA 被写在 `-> false` 这一支里 ——
+                // 于是光鸭盘**永远**被判成「不能自动下载」，直接走错误分支，
+                // 连试都不试。而实际上 GuangyaResolver 早就实现了
+                // share_code → access_token → 文件列表 → 下载直链 的完整链路。
+                //
+                // 这是当初接入光鸭时漏删的一行。现在改正：判定交给
+                // NetdiskResolver.canResolve(target) —— 它按 URL 宿主域名
+                // 判断有没有对应 resolver，而不是在这里硬编码一份名单
+                // （两份名单必然会不同步，这个 bug 就是证明）。
+                //
+                // ## 仍然不能自动下载的
+                // - NEKOGAL：只提供分享页，没有公开的直链 API
+                // - OTHER：未知网盘
                 val pan = com.galstruo.app.data.netdisk.NetdiskResolver.Pan.of(target)
                 val autoResolvable = when (pan) {
                     com.galstruo.app.data.netdisk.NetdiskResolver.Pan.NEKOGAL,
-                    com.galstruo.app.data.netdisk.NetdiskResolver.Pan.GUANGYA,
                     com.galstruo.app.data.netdisk.NetdiskResolver.Pan.OTHER,
                     -> false
                     else -> com.galstruo.app.data.netdisk.NetdiskResolver.canResolve(target)
@@ -737,6 +748,10 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                                 fileName = name,
                                 typeLabel = "网盘",
                                 headers = headers,
+                                // 把"从哪个游戏下载的"一起带进去 ——
+                                // 下载页要靠这个跳回详情，游戏库要靠这个关联条目
+                                gid = gid,
+                                gameName = seed().name,
                             )
                         }.onFailure { netdiskError = "下载启动失败：${it.message}" }
                     },
@@ -821,9 +836,9 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
             ) != android.content.pm.PackageManager.PERMISSION_GRANTED
         if (needsNotif) {
             // 权限申请由界面的 launcher 处理;这里直接下载,只是没有通知
-            runCatching { DownloadManager.start(file) }
+            runCatching { DownloadManager.start(file, gid = gid, gameName = seed().name) }
         } else {
-            DownloadManager.start(file)
+            DownloadManager.start(file, gid = gid, gameName = seed().name)
         }
     }
 

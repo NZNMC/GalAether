@@ -2,6 +2,7 @@ package com.galstruo.app.ui.screens
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import com.galstruo.app.engine.EngineDispatcher
 import java.io.File
 
@@ -14,38 +15,21 @@ import java.io.File
  * 但用户明确要求：
  * > 本地游戏启动直接放在游戏库
  *
- * 于是独立页面不需要了 —— 游戏库的每一项直接带「开始」按钮，
+ * 于是独立页面不需要了 —— 游戏库每一项直接带「开始」按钮，
  * 详情页的「我的记录」里有关联本地文件的入口。
- * 四处散落一个「本地游戏」独立页面反而让用户多找一次。
  *
  * ## 保留了什么
  *
- * 页面虽然删了，但里面有两块逻辑被别处复用，所以留在本文件：
- *
- * 1. [describeLaunchOutcome] —— 把 `LaunchOutcome` 翻译成中文。
- *    游戏库、详情页都要用，而且**文案必须一致**：
+ * 1. [describeLaunchOutcome] —— `LaunchOutcome` → 中文。
+ *    游戏库、详情页都要用，**文案必须一致** ——
  *    同一个错误在两个页面说两套话会让用户以为是两个问题。
  *
  * 2. [resolveTreeUri] —— SAF 的 tree URI → 真实目录。
  *    `MyRecordSection` 里「关联本地文件」要用。
- *
- * ## 为什么 SAF 解析可能失败
- *
- * `DocumentFile` 拿到的是 `content://` URI，几种形态：
- * - `primary:Games/xxx`  → `/storage/emulated/0/Games/xxx`   ✅
- * - `XXXX-XXXX:Games/xx` → `/storage/XXXX-XXXX/Games/xx`     ✅（SD 卡）
- * - 第三方文件管理器自造的 Uri                              ❌ 拿不到真实路径
- *
- * 引擎是原生代码，只认真实文件路径 —— 第三种情况只能提示用户
- * 换个目录，或者用系统自带的「文件」应用选。
- * （彻底解决需要做 SAF 镜像：把文件复制到私有目录再让引擎读，
- *  但那是几十 GB 的复制，代价太大，当前不做。）
  */
 
 /**
  * 把启动结果翻译成给用户看的一句话。
- *
- * 游戏库和详情页共用 —— 文案一致比措辞好听更重要。
  */
 fun describeLaunchOutcome(outcome: EngineDispatcher.LaunchOutcome): String = when (outcome) {
     EngineDispatcher.LaunchOutcome.Started -> "已启动引擎"
@@ -67,61 +51,262 @@ fun describeLaunchOutcome(outcome: EngineDispatcher.LaunchOutcome): String = whe
     is EngineDispatcher.LaunchOutcome.Failed -> "启动失败：${outcome.message}"
 }
 
+// ============================================================
+// SAF 路径解析
+// ============================================================
+
 /**
  * 把 SAF 的 tree URI 解析成真实目录。
  *
- * 返回 null 表示拿不到真实路径（见文件头的说明）。
+ * ## 用户报的 bug：「随便选一个目录，报错拿不到这个目录的真实路径」
  *
- * @param context 用来查 ContentResolver
- * @param uri `ActivityResultContracts.OpenDocumentTree()` 返回的 URI
+ * 上一版只处理了 `com.android.externalstorage.documents` 这一个
+ * DocumentsProvider，而且 docId 的解析很短视：
+ * ```kotlin
+ * val docId = path.substringAfterLast("/tree/", "").substringAfterLast("/document/", "")
+ * ```
+ * 一旦遇到别的 provider（MT 管理器自己就是一个 DocumentsProvider），
+ * docId 格式完全不同，直接返回 null。
+ *
+ * ## 现在的解析策略（五条，依次尝试）
+ *
+ * ### 1. 标准 externalstorage provider
+ * 绝大多数系统的「文件」应用走这条：
+ * ```
+ * content://com.android.externalstorage.documents/tree/primary%3AGames
+ *   → docId = "primary:Games"
+ *   → /storage/emulated/0/Games
+ *
+ * content://com.android.externalstorage.documents/tree/1A2B-3C4D%3AGames
+ *   → docId = "1A2B-3C4D:Games"
+ *   → /storage/1A2B-3C4D/Games
+ * ```
+ *
+ * ### 2. Downloads provider
+ * ```
+ * content://com.android.providers.downloads.documents/tree/downloads
+ *   → /storage/emulated/0/Download
+ * ```
+ *
+ * ### 3. 任意 provider 的 `_data` 列
+ * 部分第三方 provider（含部分 ROM 自带）会在 Cursor 里给出真实路径。
+ * 注意要同时查 tree URI 和它对应的 document URI。
+ *
+ * ### 4. `DocumentsContract` 的 displayName 反查
+ * 拿不到 `_data` 时，用 displayName 在各常用根目录下找同名目录。
+ * 这是最后的手段 —— 可能找错（同名目录），所以**只在唯一命中时采用**。
+ *
+ * ### 5. 全部失败 → 返回 null，调用方提示用户换目录
+ *
+ * ## 为什么不能百分之百成功
+ *
+ * SAF 的设计意图就是**不让**应用知道真实路径 —— 应用只该用
+ * `DocumentFile` 操作文件。真实路径是"走后门"，能不能拿到
+ * 完全取决于 provider 的实现。
+ *
+ * 彻底解决需要做 **SAF 镜像**：把选中目录的文件复制到应用私有目录，
+ * 引擎读私有目录。但 galgame 动辄几 GB，复制代价太大，当前不做。
  */
 fun resolveTreeUri(context: Context, uri: Uri): File? {
-    return try {
-        // ---- 尝试 1：从 URI 路径里抠 docId ----
-        //
-        // 形态：content://com.android.externalstorage.documents/tree/primary%3AGames%2Fxxx
-        val path = uri.path
-        if (path != null) {
-            val docId = path.substringAfterLast("/tree/", "")
-                .substringAfterLast("/document/", "")
-            if (docId.isNotBlank()) {
-                val decoded = Uri.decode(docId)
+    // ---- 策略 1：标准 externalstorage provider ----
+    externalStoragePath(uri)?.let { if (it.isDirectory) return it }
 
-                // 内部存储：primary:Games/xxx
-                if (decoded.startsWith("primary:")) {
-                    val f = File("/storage/emulated/0", decoded.removePrefix("primary:"))
-                    if (f.isDirectory) return f
-                }
+    // ---- 策略 2：Downloads provider ----
+    downloadsPath(uri)?.let { if (it.isDirectory) return it }
 
-                // 外置存储/SD 卡：XXXX-XXXX:Games/xxx
-                val colon = decoded.indexOf(':')
-                if (colon > 0) {
-                    val f = File(
-                        "/storage/${decoded.substring(0, colon)}",
-                        decoded.substring(colon + 1),
+    // ---- 策略 3：查 _data 列 ----
+    dataColumnPath(context, uri)?.let { if (it.isDirectory) return it }
+
+    // ---- 策略 4：用 displayName 在各根目录下找 ----
+    displayNamePath(context, uri)?.let { if (it.isDirectory) return it }
+
+    return null
+}
+
+/**
+ * 策略 1：`com.android.externalstorage.documents`。
+ *
+ * docId 格式固定为 `<卷标识>:<相对路径>`：
+ * - `primary:Games/xxx` → `/storage/emulated/0/Games/xxx`
+ * - `1A2B-3C4D:Games`   → `/storage/1A2B-3C4D/Games`（SD 卡）
+ */
+private fun externalStoragePath(uri: Uri): File? {
+    val authority = uri.authority ?: return null
+    if (!authority.contains("externalstorage")) return null
+
+    val docId = extractDocId(uri) ?: return null
+    val decoded = Uri.decode(docId)
+    val colon = decoded.indexOf(':')
+    if (colon <= 0) return null
+
+    val volume = decoded.substring(0, colon)
+    val relative = decoded.substring(colon + 1).trimStart('/')
+
+    val base = if (volume.equals("primary", ignoreCase = true)) {
+        "/storage/emulated/0"
+    } else {
+        "/storage/$volume"
+    }
+    return if (relative.isBlank()) File(base) else File(base, relative)
+}
+
+/**
+ * 策略 2：`com.android.providers.downloads.documents`。
+ *
+ * 系统的「下载」合集。docId 常是 `downloads` 或 `raw:/storage/...`。
+ */
+private fun downloadsPath(uri: Uri): File? {
+    val authority = uri.authority ?: return null
+    if (!authority.contains("downloads")) return null
+
+    val docId = extractDocId(uri) ?: return null
+    val decoded = Uri.decode(docId)
+
+    // raw:/storage/emulated/0/Download 这种直接是路径
+    if (decoded.startsWith("raw:")) {
+        return File(decoded.removePrefix("raw:"))
+    }
+    // downloads → 公共下载目录
+    if (decoded.equals("downloads", ignoreCase = true) || decoded.isBlank()) {
+        return File("/storage/emulated/0/Download")
+    }
+    // 有些实现给的是纯数字 ID，此时只能用 _data 或 displayName
+    return null
+}
+
+/**
+ * 策略 3：读 Cursor 的 `_data` 列。
+ *
+ * 同时尝试 tree URI 本身和由它派生的 document URI ——
+ * 有些 provider 只对其一支持 `_data`。
+ */
+private fun dataColumnPath(context: Context, uri: Uri): File? {
+    val candidates = buildList {
+        add(uri)
+        // tree URI 派生的 document URI
+        runCatching {
+            val docId = extractDocId(uri)
+            if (!docId.isNullOrBlank()) {
+                add(
+                    DocumentsContract.buildDocumentUri(
+                        uri.authority ?: return@runCatching,
+                        docId,
                     )
-                    if (f.isDirectory) return f
-                }
+                )
             }
         }
+    }
 
-        // ---- 尝试 2：查 _data 列 ----
-        //
-        // 部分文件管理器（含部分国产 ROM 的）会在 Cursor 里提供真实路径。
-        context.contentResolver.query(uri, arrayOf("_data"), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val idx = cursor.getColumnIndex("_data")
-                if (idx >= 0) {
-                    cursor.getString(idx)?.let {
-                        val f = File(it)
-                        if (f.isDirectory) return f
+    for (candidate in candidates) {
+        try {
+            context.contentResolver.query(
+                candidate,
+                arrayOf(android.provider.MediaStore.MediaColumns.DATA),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(android.provider.MediaStore.MediaColumns.DATA)
+                    if (idx >= 0) {
+                        val p = cursor.getString(idx)
+                        if (!p.isNullOrBlank()) {
+                            val f = File(p)
+                            if (f.isDirectory) return f
+                        }
                     }
                 }
             }
+        } catch (_: Exception) {
+            // 这个候选不行，试下一个
         }
+    }
+    return null
+}
 
-        null
+/**
+ * 策略 4：用 displayName 在各常用根目录下找同名目录。
+ *
+ * ## 为什么放在最后
+ * 这是**猜**。如果用户有多个同名目录（比如两个 `Games`），
+ * 可能选错。所以只在「恰好一个命中」时才采用。
+ */
+private fun displayNamePath(context: Context, uri: Uri): File? {
+    val name = try {
+        val docId = extractDocId(uri)
+        if (docId != null) {
+            DocumentsContract.buildDocumentUri(uri.authority ?: return null, docId).let { docUri ->
+                context.contentResolver.query(
+                    docUri,
+                    arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                    null,
+                    null,
+                    null,
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(
+                            DocumentsContract.Document.COLUMN_DISPLAY_NAME
+                        )
+                        if (idx >= 0) cursor.getString(idx) else null
+                    } else {
+                        null
+                    }
+                }
+            }
+        } else {
+            null
+        }
     } catch (_: Exception) {
         null
-    }
+    } ?: return null
+
+    if (name.isBlank()) return null
+
+    // 在这些根目录下找同名目录
+    val roots = listOf(
+        "/storage/emulated/0",
+        "/storage/emulated/0/Download",
+        "/storage/emulated/0/Documents",
+        "/sdcard",
+        "/storage",
+    )
+    // 也扫一遍所有外置卷
+    val volumes = runCatching {
+        File("/storage").listFiles()
+            ?.filter { it.isDirectory && it.name != "emulated" && it.name != "self" }
+            ?.map { it.absolutePath }
+            ?: emptyList()
+    }.getOrDefault(emptyList())
+
+    val candidates = (roots + volumes)
+        .map { File(it, name) }
+        .filter { it.isDirectory }
+        .distinctBy { it.absolutePath }
+
+    // 只接受唯一命中
+    return candidates.singleOrNull()
+}
+
+/**
+ * 从 tree/document URI 里抠出 docId。
+ *
+ * 三种形态都要处理：
+ * ```
+ * .../tree/primary%3AGames           → primary:Games
+ * .../tree/primary%3AGames/document/primary%3AGames%2Fsub  → primary:Games/sub
+ * .../document/primary%3AGames       → primary:Games
+ * ```
+ */
+private fun extractDocId(uri: Uri): String? {
+    val path = uri.path ?: return null
+
+    // 优先取 /document/ 之后的（更精确，带完整子路径）
+    val fromDocument = path.substringAfterLast("/document/", "")
+    if (fromDocument.isNotBlank()) return fromDocument
+
+    // 退回 /tree/ 之后的
+    val fromTree = path.substringAfterLast("/tree/", "")
+    if (fromTree.isNotBlank()) return fromTree
+
+    return null
 }
