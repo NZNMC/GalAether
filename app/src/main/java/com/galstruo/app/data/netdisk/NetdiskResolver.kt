@@ -166,6 +166,9 @@ object NetdiskResolver {
         if (TianyiResolver.isTianyi(url)) return true
         if (BaiduResolver.isBaidu(url)) return true
         if (XunleiResolver.isXunlei(url)) return true
+        // 光鸭云盘：能识别，但**必须登录**才能解析（token 不是 Cookie）。
+        // 这里返回 true 表示"这个盘我们认识"，具体能不能下载由 resolve 决定。
+        if (GuangyaResolver.isGuangya(url)) return true
         val pan = Pan.of(url)
         return pan != Pan.OTHER
     }
@@ -223,6 +226,20 @@ object NetdiskResolver {
 
                 XunleiResolver.isXunlei(shareUrl) ->
                     XunleiResolver.resolve(shareUrl, password)
+
+                // ---- 光鸭云盘（鲲galgame 资源大量挂在这）----
+                //
+                // token 不是 Cookie，所以要从我们自己的保险库单独取。
+                // 没登录时 GuangyaResolver 会抛 NeedLoginException，
+                // UI 收到后引导用户去登录，而不是显示一个看不懂的 HTTP 错误。
+                GuangyaResolver.isGuangya(shareUrl) ->
+                    runCatching {
+                        GuangyaResolver.resolve(
+                            shareUrl = shareUrl,
+                            password = password,
+                            token = GuangyaTokenVault.load(),
+                        )
+                    }
 
                 else -> null
             }
@@ -415,6 +432,24 @@ object NetdiskResolver {
      * 所以 [ResolvedLink] 不只是"一个 URL"，它是"URL + 下载所需的全部上下文"。
      * 下载器必须把这些头带上，一个都不能省。
      */
+    /**
+     * 「这个网盘需要登录才能解析」的专用异常。
+     *
+     * ## 为什么要一个专门的类型
+     * 解析失败的字符串千奇百怪（HTTP 500 / token 无效 / 密码错误 / 页面改版），
+     * 但 UI 只想分两种反应：
+     * - **能行动的**（去登录 / 补提取码）→ 显示一个引导按钮
+     * - **不能行动的**（网盘坏了 / 资源没了）→ 显示一行说明
+     *
+     * 用异常类型区分，比在字符串里搜关键词可靠得多。
+     *
+     * `findNeedLogin(e)` 会认这个类型，自动弹出登录引导框。
+     */
+    class NeedLoginException(
+        /** 对应 NetdiskLogin.Pan 的 panKey，用来决定跳到哪个登录页 */
+        val panKey: String,
+        message: String,
+    ) : IOException(message)
     data class ResolvedLink(
         /** 可以直接下载的直链 */
         val directUrl: String,

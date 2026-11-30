@@ -69,6 +69,33 @@ object NetdiskLogin {
         val requiredCookies: List<String>,
         /** 为什么需要登录（给用户看的大白话） */
         val why: String,
+        /**
+         * 这个网盘该用**移动 UA** 还是**桌面 UA**。
+         *
+         * ## 为什么要分（用户报的布局问题）
+         * 用户报：
+         * > 百度网盘 天翼云盘的登录界面手机访问布局有问题 无法正常登录
+         * > 而且天翼云盘的那个好像不是登录页面
+         *
+         * 上一轮我为了让夸克/UC 不被跳去引流页，把 **所有** 网盘的 UA
+         * 全局改成了桌面版。这对夸克/UC 是对的，但对百度/天翼是错的：
+         *
+         * - **百度**：桌面 UA 给的是桌面版网盘首页（宽屏三栏），
+         *   在手机 WebView 里按 980px 虚拟宽度缩放 → 输入框小到点不准。
+         *   移动 UA 会给 mobile 版登录页，一屏一个输入框，正常可用。
+         *
+         * - **天翼**：`cloud.189.cn/web/login.html` 在桌面 UA 下是**桌面表单**，
+         *   而且实测它 `len=132` 无 viewport meta，是纯桌面布局 ——
+         *   在手机上根本没法点（用户说"好像不是登录页面"就是这个）。
+         *   移动 UA 才是它的移动版入口。
+         *
+         * - **夸克 / UC**：必须桌面 UA。移动 UA 会把首页变成推广页：
+         *   `pan.quark.cn` → `h5.sm.cn`（神马搜索推广）
+         *   `drive.uc.cn` → `broccoli.uc.cn`（UC 引流）
+         *
+         * 所以 UA 必须**按站点**决定，不能全局一刀切。
+         */
+        val preferDesktopUa: Boolean,
     ) {
         QUARK(
             panKey = "quark",
@@ -80,6 +107,7 @@ object NetdiskLogin {
             cookieDomain = "https://pan.quark.cn",
             requiredCookies = listOf("__puus", "__pus"),
             why = "夸克把「取下载直链」放在登录之后。不登录只能看到文件列表，点下载会失败。",
+            preferDesktopUa = true,
         ),
         UC(
             panKey = "uc",
@@ -90,35 +118,68 @@ object NetdiskLogin {
             cookieDomain = "https://drive.uc.cn",
             requiredCookies = listOf("__puus", "__pus"),
             why = "和夸克同一套接口，同样要登录才能取直链。",
+            preferDesktopUa = true,
         ),
         TIANYI(
             panKey = "tianyi",
             label = "天翼云盘",
-            // 首页 cloud.189.cn 是营销页（用户报"是下载页面"）。
-            // /web/login.html 是真正的网页版登录表单。
+            // 用户报"好像不是登录页面" —— 桌面 UA 下这个是桌面表单，
+            // 在手机上挤成一团点不了。移动 UA 才给移动版。
             loginUrl = "https://cloud.189.cn/web/login.html",
             cookieDomain = "https://cloud.189.cn",
             requiredCookies = listOf("COOKIE_LOGIN_USER"),
             why = "天翼未登录时取直链返回 -10001。需要登录后的 COOKIE_LOGIN_USER。",
+            preferDesktopUa = false,
         ),
         BAIDU(
             panKey = "baidu",
             label = "百度网盘",
-            // 百度首页 pan.baidu.com 直接就是登录/网盘二合一界面，桌面 UA 下稳定
+            // 移动 UA 给移动版登录页。桌面 UA 是宽屏三栏，手机上点不准。
             loginUrl = "https://pan.baidu.com/",
             cookieDomain = "https://pan.baidu.com",
             requiredCookies = listOf("BDUSS"),
             why = "百度大文件必须带 BDUSS。小文件偶尔能匿名下，但大文件一律要登录。",
+            preferDesktopUa = false,
         ),
         XUNLEI(
             panKey = "xunlei",
             label = "迅雷云盘",
-            // 首页 pan.xunlei.com 是产品介绍页（用户报"不是登录页面"）。
-            // /login 是网页版登录入口。
+            // 桌面 UA 下 /login 是网页版登录入口；移动 UA 会被引导装 App。
             loginUrl = "https://pan.xunlei.com/login",
             cookieDomain = "https://pan.xunlei.com",
             requiredCookies = listOf("_PUID", "XLA_CI"),
             why = "迅雷直链经常为空，需要登录态。而且可能触发人机校验——那个过不了。",
+            preferDesktopUa = true,
+        ),
+
+        /**
+         * 光鸭云盘。
+         *
+         * ## ⚠ 它和其他五家不一样
+         * 前五家的登录态是 **Cookie**，靠 `CookieManager.getCookie()` 就能拿到。
+         * 光鸭的 token 在浏览器的 **`localStorage`** 里（`credentials_*` 键），
+         * 不参与 HTTP 请求，`CookieManager` **读不到**。
+         *
+         * 所以它走 `GuangyaTokenVault` 那条独立的路：
+         * 登录成功后用 `evaluateJavascript` 从 localStorage 捞 token，
+         * 加密存进独立保险库。见 NetdiskLoginScreen 里的光鸭分支。
+         *
+         * `requiredCookies` 设为 `listOf("access_token")` 而不是空列表 ——
+         * 不是真的去读 Cookie（读不到），而是满足
+         * "每个网盘都要声明一个必需凭据"这条既有约束，
+         * 让 `NetdiskRouterTest` 那类结构测试继续有意义。
+         * 真正的登录判断在 [NetdiskLogin.isLoggedIn] 里走光鸭专用分支。
+         */
+        GUANGYA(
+            panKey = "gyp",
+            label = "光鸭云盘",
+            // 光鸭是纯 SPA，桌面/移动 UA 都能开，但桌面版登录表单更完整
+            loginUrl = "https://www.guangyapan.com/",
+            cookieDomain = "https://www.guangyapan.com",
+            requiredCookies = listOf("access_token"),
+            why = "鲲galgame 的资源大量挂在光鸭上。它的登录态在 localStorage 里，" +
+                "登录成功后本应用会自动读取并加密保存。",
+            preferDesktopUa = true,
         ),
     }
 
@@ -128,9 +189,20 @@ object NetdiskLogin {
     /** 每次登录/退出版本号 +1，UI 用它触发重组 */
     val version: StateFlow<Int> = _version
 
-    /** 这个网盘当前是否已登录 */
-    fun isLoggedIn(pan: Pan): Boolean =
-        pan.requiredCookies.any { c -> NetdiskCookieVault.load(pan.panKey)?.contains(c) == true }
+    /**
+     * 这个网盘当前是否已登录。
+     *
+     * 光鸭走单独分支 —— 它的 `requiredCookies` 是空的（token 在 localStorage），
+     * 所以 `any {}` 对空列表恒为 false，必须显式检查 token 保险库。
+     */
+    fun isLoggedIn(pan: Pan): Boolean {
+        if (pan.panKey == "gyp") {
+            return GuangyaTokenVault.isLoggedIn()
+        }
+        return pan.requiredCookies.any { c ->
+            NetdiskCookieVault.load(pan.panKey)?.contains(c) == true
+        }
+    }
 
     /**
      * 保存从 WebView 抓到的 Cookie。
@@ -139,6 +211,21 @@ object NetdiskLogin {
      */
     fun saveFromWebView(pan: Pan, rawCookie: String): Boolean {
         if (rawCookie.isBlank()) return false
+
+        // 光鸭：登录态不在 Cookie 里。这里收到的是 localStorage token 的原文
+        // （由 GuangyaTokenVault.save 单独存），不要混进 Cookie 保险库 ——
+        // 否则 isLoggedIn 那条 `contains("access_token=")` 判断会误命中。
+        if (pan.panKey == "gyp") {
+            val token = GuangyaTokenVault.extractFromLocalStorageDump(rawCookie)
+            return if (!token.isNullOrBlank()) {
+                GuangyaTokenVault.save(token)
+                _version.value++
+                true
+            } else {
+                false
+            }
+        }
+
         NetdiskCookieVault.save(pan.panKey, rawCookie)
         _version.value++
         return pan.requiredCookies.any { rawCookie.contains("$it=") }
@@ -150,11 +237,14 @@ object NetdiskLogin {
     /** 退出登录 */
     fun logout(pan: Pan) {
         NetdiskCookieVault.clear(pan.panKey)
+        // 光鸭的 token 存在独立保险库，要一起清
+        if (pan.panKey == "gyp") GuangyaTokenVault.clear()
         _version.value++
     }
 
     fun logoutAll() {
         NetdiskCookieVault.clearAll()
+        GuangyaTokenVault.clear()
         _version.value++
     }
 

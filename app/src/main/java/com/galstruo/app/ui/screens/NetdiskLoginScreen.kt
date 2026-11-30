@@ -109,6 +109,56 @@ fun NetdiskLoginScreen(
      * 但还不完整"。所以每次页面加载完都试一次，直到必需 Cookie 出现。
      */
     fun tryCapture(wv: WebView) {
+        // ============================================================
+        // ★ 光鸭走另一条路：token 在 localStorage，不在 Cookie 里
+        // ============================================================
+        //
+        // 其他网盘（夸克/百度/天翼/迅雷/UC）的登录态是 Cookie，
+        // CookieManager.getCookie() 就能读到。
+        //
+        // 光鸭不是。它把 access_token 存在浏览器的 localStorage：
+        //   localStorage["credentials_<userId>"] = '{"access_token":"..."}'
+        // localStorage **不参与 HTTP 请求**，CookieManager 读不到。
+        //
+        // 所以这里注入一段 JS 去捞。注入的脚本只读、不写、不发网络请求，
+        // 拿到的 token 交给 GuangyaTokenVault 加密保存。
+        if (pan.panKey == "gyp") {
+            val js = """
+                (function(){
+                  try {
+                    for (var i = 0; i < localStorage.length; i++) {
+                      var k = localStorage.key(i);
+                      if (k && k.indexOf('credentials_') === 0) {
+                        var raw = localStorage.getItem(k);
+                        if (!raw) continue;
+                        var o = JSON.parse(raw);
+                        if (o && o.access_token) return o.access_token;
+                        if (o && o.accessToken) return o.accessToken;
+                      }
+                    }
+                    // 有些版本把 token 放在别的键里，兜一圈
+                    var alt = localStorage.getItem('access_token')
+                           || localStorage.getItem('token');
+                    if (alt) return alt;
+                  } catch (e) { return ''; }
+                  return '';
+                })();
+            """.trimIndent()
+
+            wv.evaluateJavascript(js) { result ->
+                val token = com.galstruo.app.data.netdisk.GuangyaTokenVault
+                    .extractFromLocalStorageDump(result)
+                if (!token.isNullOrBlank()) {
+                    com.galstruo.app.data.netdisk.GuangyaTokenVault.save(token)
+                    if (!loggedIn) {
+                        loggedIn = true
+                        hint = "已读取光鸭登录信息，可以返回了"
+                    }
+                }
+            }
+            return
+        }
+
         val raw = runCatching {
             CookieManager.getInstance().getCookie(pan.cookieDomain)
         }.getOrNull().orEmpty()
@@ -214,39 +264,60 @@ fun NetdiskLoginScreen(
                             settings.domStorageEnabled = true
                             settings.databaseEnabled = true
                             // ============================================================
-                            // ★ UA 必须用**桌面版**（用户报的是登录页变下载页）
+                            // ★ UA 按站点选择 + viewport 补全
                             // ============================================================
                             //
                             // 用户报：
-                            // > 夸克网盘登录点进去是下载页面不是登录页面
-                            // > uc网盘的打不开
-                            // > 天翼云盘的也不是登录页面是下载页面
-                            // > 迅雷云盘也不是登录页面
+                            // > 百度网盘 天翼云盘的登录界面手机访问布局有问题 无法正常登录
+                            // > 而且天翼云盘的那个好像不是登录页面
                             //
-                            // 根因是 **UA**。旧代码用的是 Android 移动 UA：
-                            // ```
-                            // Mozilla/5.0 (Linux; Android 14) ... Mobile Safari/537.36
-                            // ```
+                            // 上一轮我把 **所有** 网盘的 UA 统一改成桌面版，
+                            // 解决了夸克/UC 被跳引流页的问题，但坑了百度/天翼：
                             //
-                            // 各家网盘对"移动端浏览器"的策略是把首页变成**推广页**，
-                            // 逼你装 App。实测（curl -L，移动 UA）：
-                            //   https://pan.quark.cn/   → 跳 https://h5.sm.cn/blm/mobile-entry-97/…
-                            //                              （神马搜索推广页 = "下载页面"）
-                            //   https://drive.uc.cn/    → 跳 https://broccoli.uc.cn/apps/…/routes/…
-                            //                              （UC 的引流页，"打不开"就是它）
+                            // **问题 1：桌面布局在手机上点不准**
+                            // 桌面 UA 下百度给的是宽屏三栏网盘页、天翼给的是桌面表单，
+                            // 它们靠 `<meta name="viewport">` 声明宽度，
+                            // 而天翼那个 `len=132` 的页面**没有 viewport meta**。
                             //
-                            // 换成桌面 UA 后同一批 URL 全部稳定返回 200、不再跳转：
-                            //   pan.quark.cn/                  → pan.quark.cn/         200
-                            //   drive.uc.cn/login              → drive.uc.cn/           200
-                            //   cloud.189.cn/web/login.html    → 原样                   200
-                            //   pan.xunlei.com/login           → 原样                   200
+                            // WebView 的 `useWideViewPort = false`（默认）会让
+                            // 无 viewport 的页面按 **980px 虚拟宽度**渲染再缩小 ——
+                            // 在手机上就是一个"整张桌面页面塞进小屏"，输入框小到点不住。
                             //
-                            // 桌面 UA 还有个好处：这些网盘的桌面版登录页表单更完整，
-                            // Cookie 更容易抓全（移动版常把登录塞进 App 内嵌页）。
-                            settings.userAgentString =
+                            // **问题 2：天翼"好像不是登录页面"**
+                            // `cloud.189.cn/web/login.html` 在桌面 UA 下是桌面表单，
+                            // 移动 UA 才给移动版登录界面。
+                            //
+                            // ## 现在的做法
+                            // 1. UA 按 [NetdiskLogin.Pan.preferDesktopUa] 逐站点决定
+                            // 2. 补全 viewport 相关设置，让两种 UA 都能正常显示
+                            settings.userAgentString = if (pan.preferDesktopUa) {
+                                // 夸克 / UC / 迅雷：必须桌面 UA，否则被跳去引流页
                                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
                                     "AppleWebKit/537.36 (KHTML, like Gecko) " +
                                     "Chrome/134.0.0.0 Safari/537.36"
+                            } else {
+                                // 百度 / 天翼：移动 UA 才拿到移动版登录页
+                                "Mozilla/5.0 (Linux; Android 14; Pixel 8) " +
+                                    "AppleWebKit/537.36 (KHTML, like Gecko) " +
+                                    "Chrome/134.0.0.0 Mobile Safari/537.36"
+                            }
+
+                            // ---- viewport / 缩放 ----
+                            //
+                            // `useWideViewPort = true` + `loadWithOverviewMode = true`：
+                            // 有 viewport meta 的页面按声明的宽度渲染（手机上正常）；
+                            // 没有 viewport meta 的页面（如天翼桌面表单）才会退化成
+                            // "先按 980px 排，再整体缩到屏幕宽" —— 至少内容完整可见，
+                            // 而不是溢出屏幕。
+                            settings.useWideViewPort = true
+                            settings.loadWithOverviewMode = true
+                            // 允许双指缩放：万一某个页面还是挤，用户能自己放大点
+                            settings.setSupportZoom(true)
+                            settings.builtInZoomControls = true
+                            // 但不要显示那个丑陋的 +/- 缩放按钮浮层
+                            settings.displayZoomControls = false
+                            // 文本自动换行比例：100 = 不额外放大（避免布局被撑破）
+                            settings.textZoom = 100
 
                             // 允许多窗口（有些登录会弹新窗口）
                             settings.setSupportMultipleWindows(false)

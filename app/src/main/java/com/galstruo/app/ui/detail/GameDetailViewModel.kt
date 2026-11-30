@@ -585,6 +585,21 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
         var guard = 0
         while (cur != null && guard < 8) {
             if (cur is com.galstruo.app.data.netdisk.NeedLogin) return cur
+
+            // ============================================================
+            // 光鸭：它抛的是 NetdiskResolver.NeedLoginException（带 panKey），
+            // 不是老的 NeedLogin 数据类。这里做一次适配，
+            // 这样 UI 的登录引导框对光鸭同样生效。
+            // ============================================================
+            if (cur is com.galstruo.app.data.netdisk.NetdiskResolver.NeedLoginException) {
+                val pan = com.galstruo.app.data.netdisk.NetdiskLogin.Pan.entries
+                    .firstOrNull { it.panKey == cur.panKey }
+                if (pan != null) {
+                    // NeedLogin 期望的是一个 pan + 原因，按它的构造签名填
+                    return com.galstruo.app.data.netdisk.NeedLogin(pan)
+                }
+            }
+
             cur = cur.cause
             guard++
         }

@@ -136,12 +136,15 @@ class NetdiskRouterTest {
     @Test
     fun `panKey 唯一且稳定`() {
         // panKey 是 Cookie 的存储键。重复会让两个网盘互相覆盖登录态；
-        // 改了会让所有已登录用户掉线 —— 所以这条必须锁死
+        // 改了会让所有已登录用户掉线 —— 所以这条必须锁死。
+        //
+        // ⚠ 新增网盘时要**追加**到期望列表末尾，绝不能改动已有条目的顺序或拼写。
+        // 一旦改了已有的 panKey，所有用户存的登录态都会失效（要重新登录）。
         val keys = NetdiskLogin.Pan.entries.map { it.panKey }
         assertEquals("panKey 不能重复", keys.size, keys.distinct().size)
         assertEquals(
             "panKey 是对外契约，改动等于让用户重新登录",
-            listOf("quark", "uc", "tianyi", "baidu", "xunlei"),
+            listOf("quark", "uc", "tianyi", "baidu", "xunlei", "gyp"),
             keys,
         )
     }
