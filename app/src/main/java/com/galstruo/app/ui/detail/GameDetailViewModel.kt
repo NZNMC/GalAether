@@ -273,6 +273,40 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
         )
     }
 
+    // ============================================================
+    // 本地游戏目录
+    // ============================================================
+
+    /**
+     * 把这个游戏关联到一个本地目录。
+     *
+     * ## 什么时候用
+     * 用户下载了游戏、解压到手机里，然后想在游戏库里直接点「开始」。
+     * 详情页的「我的记录」里给一个「关联本地文件」按钮，
+     * 选完目录后调这里。
+     *
+     * ## 为什么要扫一遍引擎
+     * 关联时扫一次并把结果存进 `localEngine`，游戏库列表就不用
+     * 每次重组都去读 `.xp3` / `scene.pck` 那些特征文件了。
+     *
+     * @param dir 用户选的游戏根目录
+     */
+    fun attachLocalGame(dir: java.io.File) {
+        val scan = com.galstruo.app.engine.GameScanner.scan(dir)
+        LibraryStore.setLocalGame(
+            gid = gid,
+            path = dir.absolutePath,
+            engineName = scan.engine.name,
+            seed = seed(),
+        )
+        entry = LibraryStore.find(gid)
+    }
+
+    /** 解除关联（游戏文件删了，或选错了目录） */
+    fun detachLocalGame() {
+        LibraryStore.clearLocalGame(gid)
+        entry = LibraryStore.find(gid)
+    }
     fun setStatus(status: Int) {
         LibraryStore.setStatus(gid, status, seed())
         entry = LibraryStore.find(gid)

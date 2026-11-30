@@ -233,9 +233,139 @@ fun MyRecordSection(
             }
         }
         Spacer(Modifier.height(Sp.section))
+
+        // ============================================================
+        // 本地游戏（Tyranor 引擎）
+        // ============================================================
+        //
+        // 用户把游戏下载并解压到手机后，在这里关联目录。
+        // 关联后游戏库里那一项就会出现「开始」按钮。
+        //
+        // 为什么放在「我的记录」最底部而不是页面顶部：
+        // 关联是一次性配置动作，用户装完就不管了；
+        // 而状态/评分/计时是日常要动的。常用在上，一次性在下。
+        LocalGameBlock(
+            gid = gid,
+            entry = entry,
+            vm = vm,
+        )
     }
 }
 
+/**
+ * 本地游戏关联块。
+ *
+ * 三种状态：
+ * 1. 未关联 → 显示「关联本地文件」
+ * 2. 已关联但目录没了 → 显示警告 + 重新关联
+ * 3. 已关联且可启动 → 显示路径 + 引擎名 + 「开始游戏」+「解除」
+ */
+@Composable
+private fun LocalGameBlock(
+    gid: Long,
+    entry: LibraryEntry?,
+    vm: GameDetailViewModel,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var pendingUri by remember { mutableStateOf<android.net.Uri?>(null) }
+
+    // SAF 目录选择器
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        pendingUri = uri
+        // 复用 LocalGamesScreen 里的路径解析逻辑
+        val resolved = com.galstruo.app.ui.screens.resolveTreeUri(context, uri)
+        if (resolved != null) {
+            vm.attachLocalGame(resolved)
+            android.widget.Toast.makeText(
+                context,
+                "已关联：${resolved.name}",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        } else {
+            android.widget.Toast.makeText(
+                context,
+                "拿不到这个目录的真实路径，请换个文件夹或用系统「文件」应用选择",
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    val canLaunch = entry?.canLaunch == true
+    val hasPath = !entry?.localPath.isNullOrBlank()
+
+    Column(Modifier.fillMaxWidth().padding(horizontal = Sp.gutter)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "本地游戏",
+                    style = AppText.meta,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    when {
+                        canLaunch -> {
+                            val engineName = entry?.localEngine
+                                ?.let { runCatching { com.galstruo.app.engine.EngineType.valueOf(it) }.getOrNull() }
+                                ?.displayName
+                            buildString {
+                                append(entry?.localPath?.substringAfterLast('/') ?: "")
+                                if (!engineName.isNullOrBlank()) append(" · $engineName")
+                            }
+                        }
+                        hasPath -> "目录已失效，可能游戏文件被删了"
+                        else -> "关联后可以在游戏库里直接启动"
+                    },
+                    style = AppText.metaTiny,
+                    color = if (hasPath && !canLaunch) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(Sp.base))
+
+            if (canLaunch) {
+                TextButton(onClick = {
+                    val path = entry?.localPath ?: return@TextButton
+                    val outcome = com.galstruo.app.engine.EngineDispatcher.scanAndLaunch(
+                        context = context,
+                        gameDir = java.io.File(path),
+                        rootUri = android.net.Uri.fromFile(java.io.File(path)).toString(),
+                    )
+                    if (outcome !is com.galstruo.app.engine.EngineDispatcher.LaunchOutcome.Started) {
+                        android.widget.Toast.makeText(
+                            context,
+                            com.galstruo.app.ui.screens.describeLaunchOutcome(outcome),
+                            android.widget.Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }) {
+                    Text("开始游戏", style = AppText.chip)
+                }
+            }
+
+            TextButton(onClick = { picker.launch(null) }) {
+                Text(if (hasPath) "重新选择" else "关联本地文件", style = AppText.chip)
+            }
+
+            if (hasPath) {
+                TextButton(onClick = { vm.detachLocalGame() }) {
+                    Text("解除", style = AppText.chip)
+                }
+            }
+        }
+    }
+}
 /** 状态 chip:选中时带图标 + primary 色;未选透明底 + outlineVariant 描边 */
 @Composable
 private fun StatusChip(

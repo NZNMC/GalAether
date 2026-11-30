@@ -356,10 +356,54 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                     }
                     composable("downloads") { DownloadsScreen() }
                     composable("library") {
+                        // 启动本地游戏要用 Context 拉起引擎 Activity。
+                        // 在 composable 作用域里取，不能提到外面（那里还没有 Composition）。
+                        val context = androidx.compose.ui.platform.LocalContext.current
                         LibraryScreen(
                             onOpenGame = { gid, org -> navController.navigate(gameRoute(gid, org)) },
                             onOpenStats = { navController.navigate("stats") },
                             uiSettings = uiSettings,
+                            // ============================================================
+                            // 从游戏库直接启动本地游戏
+                            // ============================================================
+                            //
+                            // 这里只做「调度 + 反馈」：
+                            //   EngineDispatcher.scanAndLaunch 判断引擎、组装 Intent、拉起 Activity
+                            //   LaunchOutcome 翻译成一句人话给用户看
+                            //
+                            // 为什么要用 Toast 而不是 Snackbar：
+                            // 启动成功时引擎 Activity 会盖到前台（singleInstance +
+                            // taskAffinity），Snackbar 跟着主界面一起被盖住了，
+                            // 用户根本看不到。Toast 是系统级浮层，跨 Activity 可见。
+                            onLaunchGame = { entry ->
+                                val path = entry.localPath
+                                if (path.isNullOrBlank()) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "这个游戏还没有本地文件",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                } else {
+                                    val outcome = com.galstruo.app.engine.EngineDispatcher
+                                        .scanAndLaunch(
+                                            context = context,
+                                            gameDir = java.io.File(path),
+                                            rootUri = android.net.Uri.fromFile(java.io.File(path))
+                                                .toString(),
+                                        )
+                                    // 成功时不打扰（引擎界面即将覆盖上来）；
+                                    // 失败时把原因说清楚
+                                    if (outcome !is com.galstruo.app.engine.EngineDispatcher
+                                            .LaunchOutcome.Started
+                                    ) {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            com.galstruo.app.ui.screens.describeLaunchOutcome(outcome),
+                                            android.widget.Toast.LENGTH_LONG,
+                                        ).show()
+                                    }
+                                }
+                            },
                         )
                     }
                     composable("history") {

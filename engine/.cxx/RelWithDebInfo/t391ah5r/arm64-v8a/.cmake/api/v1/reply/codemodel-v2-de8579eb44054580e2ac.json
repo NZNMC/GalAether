@@ -1,0 +1,141 @@
+{
+	"configurations" : 
+	[
+		{
+			"directories" : 
+			[
+				{
+					"build" : ".",
+					"jsonFile" : "directory-.-RelWithDebInfo-d0094a50bb2071803777.json",
+					"minimumCMakeVersion" : 
+					{
+						"string" : "3.10.0"
+					},
+					"projectIndex" : 0,
+					"source" : ".",
+					"targetIndexes" : 
+					[
+						0,
+						1,
+						2,
+						3,
+						4,
+						5,
+						6,
+						7,
+						8,
+						9
+					]
+				}
+			],
+			"name" : "RelWithDebInfo",
+			"projects" : 
+			[
+				{
+					"directoryIndexes" : 
+					[
+						0
+					],
+					"name" : "tyranor_native",
+					"targetIndexes" : 
+					[
+						0,
+						1,
+						2,
+						3,
+						4,
+						5,
+						6,
+						7,
+						8,
+						9
+					]
+				}
+			],
+			"targets" : 
+			[
+				{
+					"directoryIndex" : 0,
+					"id" : "artemis_audio_bridge::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-artemis_audio_bridge-RelWithDebInfo-264323ad6852581ef9f2.json",
+					"name" : "artemis_audio_bridge",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "artemis_loader::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-artemis_loader-RelWithDebInfo-0afdc5f2d3d35c6b34d0.json",
+					"name" : "artemis_loader",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "cmvs_loader::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-cmvs_loader-RelWithDebInfo-5f0a1d3f2f68c68cdc79.json",
+					"name" : "cmvs_loader",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "ethornell_bridge::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-ethornell_bridge-RelWithDebInfo-f79fce17a6de7464220f.json",
+					"name" : "ethornell_bridge",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "games_bridge::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-games_bridge-RelWithDebInfo-444d397d01ddb7af0e28.json",
+					"name" : "games_bridge",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "graphics_timer::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-graphics_timer-RelWithDebInfo-39b6eea285a312b12f59.json",
+					"name" : "graphics_timer",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "krkr_bridge_v2::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-krkr_bridge_v2-RelWithDebInfo-409ca94f67a576c3840b.json",
+					"name" : "krkr_bridge_v2",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "krkrsdl3_graphics_bridge::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-krkrsdl3_graphics_bridge-RelWithDebInfo-0f5e9a57cf0a526e1ff4.json",
+					"name" : "krkrsdl3_graphics_bridge",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "rfvp_bridge::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-rfvp_bridge-RelWithDebInfo-ff1746d567cb9c504f9f.json",
+					"name" : "rfvp_bridge",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "siglus_bridge::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-siglus_bridge-RelWithDebInfo-7b0bbca748d666fa42f2.json",
+					"name" : "siglus_bridge",
+					"projectIndex" : 0
+				}
+			]
+		}
+	],
+	"kind" : "codemodel",
+	"paths" : 
+	{
+		"build" : "D:/galstruo/engine/.cxx/RelWithDebInfo/t391ah5r/arm64-v8a",
+		"source" : "D:/galstruo/engine/src/main/cpp"
+	},
+	"version" : 
+	{
+		"major" : 2,
+		"minor" : 3
+	}
+}

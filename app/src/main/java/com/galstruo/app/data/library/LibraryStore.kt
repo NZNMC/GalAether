@@ -73,11 +73,67 @@ data class LibraryEntry(
     // ---- 时间 ----
     val addedAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
+
+    // ---- 本地游戏（Tyranor 引擎接入）----
+    /**
+     * 这个游戏在手机上的实际目录路径。
+     *
+     * ## 为什么需要它
+     * 游戏库页面要显示「开始游戏」按钮，但**只有真正下载并解压过的游戏
+     * 才能启动** —— 光有这个游戏的元数据（名字/封面/评分）不够，
+     * 引擎需要真实的游戏文件。
+     *
+     * 用户点「开始游戏」时，[com.galstruo.app.engine.EngineDispatcher]
+     * 需要这个路径去扫描引擎类型并拉起对应的 Activity。
+     *
+     * ## 什么时候被填
+     * 两条路：
+     * 1. 用户在详情页手动关联本地目录
+     * 2. 下载完成后自动从 `getExternalFilesDir/downloads/` 匹配
+     *
+     * ## null 的语义
+     * `null` = **还没下载**，游戏库里不显示「开始游戏」按钮。
+     * 空字符串 `""` 是无效值，等同 null。
+     */
+    val localPath: String? = null,
+
+    /**
+     * 本地目录对应的引擎类型名（[com.galstruo.app.engine.EngineType] 的 name）。
+     *
+     * 缓存扫描结果 —— 每次进游戏库都重新扫一遍目录太慢
+     * （要读 .xp3 / scene.pck 等特征文件）。
+     *
+     * `null` = 还没扫过，显示按钮时再扫。
+     */
+    val localEngine: String? = null,
 ) {
     val isTracked: Boolean get() = status != PlayStatus.NONE
 
     val hasRating: Boolean get() = rating > 0
     val hasPlaytime: Boolean get() = playtimeMinutes > 0
+
+    /**
+     * 这个游戏是否可以「开始游戏」。
+     *
+     * 判据是**本地目录真的存在且是目录**，不只是路径非空 ——
+     * 用户可能把游戏删了但库记录还在。
+     *
+     * 注意这里做了 IO（`File.exists()` / `isDirectory`）。
+     * 游戏库列表最多几十项，每次重组都查一遍是可接受的
+     * （Android 的 stat 走 page cache，几十次是微秒级）。
+     * 如果将来库里有几百个游戏再考虑缓存。
+     */
+    val canLaunch: Boolean
+        get() {
+            val p = localPath
+            if (p.isNullOrBlank()) return false
+            return try {
+                val f = java.io.File(p)
+                f.isDirectory && f.exists()
+            } catch (_: Exception) {
+                false
+            }
+        }
 
     /** 时长展示:12.5h / 45m / 空串表示未记录 */
     val playtimeLabel: String
@@ -150,8 +206,33 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
      * 月度/年度统计里那条记录直接消失。
      */
     fun setStatus(gid: Long, status: Int, seed: LibraryEntry) {
+        val existing = find(gid)
+
+        // ============================================================
+        // 「未开始」不该把游戏塞进游戏库（用户报的 bug）
+        // ============================================================
+        //
+        // ## 之前的错误
+        // 这行是 `val old = find(gid) ?: seed.copy(gid = gid, addedAt = now)` ——
+        // 条目不存在时**无条件新建**。于是详情页「我的记录」里点一下
+        // 「未开始」这个 chip，游戏就被加进游戏库了。
+        //
+        // 用户的直觉是对的：「未开始」= 我还没动这个游戏，
+        // 凭什么都还没开始就出现在我的库里？
+        //
+        // ## 现在的行为
+        // - 条目**已存在** + 点「未开始」→ 把状态改回 NONE（保留在库里，
+        //   因为用户已经主动加过它，只是想把进度清零）
+        // - 条目**不存在** + 点「未开始」→ 什么都不做。游戏不进库。
+        //
+        // 这样「未开始」就从「创建一个空记录」变成了「取消我的进度」，
+        // 语义和 UI 的视觉暗示一致（未选中的 chip 点一下不该产生副作用）。
+        if (existing == null && status == PlayStatus.NONE) {
+            return
+        }
+
         val now = System.currentTimeMillis()
-        val old = find(gid) ?: seed.copy(gid = gid, addedAt = now)
+        val old = existing ?: seed.copy(gid = gid, addedAt = now)
         val finished = when {
             status == PlayStatus.DONE && old.finishedAt == 0L -> now   // 首次通关
             else -> old.finishedAt                                     // 保留历史
@@ -196,9 +277,62 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
         )
     }
 
-    /** 手动补时长(计时器不可靠:锁屏、被杀、忘点停,所以必须允许手改) */
-    fun addPlaytime(gid: Long, minutes: Int, seed: LibraryEntry) {
+    // ============================================================
+    // 本地游戏目录关联
+    // ============================================================
+
+    /**
+     * 给一个库条目关联本地游戏目录。
+     *
+     * ## 什么时候调用
+     * - 用户在详情页手动选择游戏目录
+     * - 下载完成后自动匹配到已有目录
+     *
+     * ## 为什么同时存 engine
+     * 引擎判定要读特征文件（`.xp3` / `scene.pck` / `system.arc`…），
+     * 每次进游戏库都扫一遍太浪费。这里把扫描结果缓存下来，
+     * 游戏库列表直接读 `entry.localEngine` 显示引擎名。
+     *
+     * 目录内容变了（用户换了个游戏）时调用方要重新扫描并再次写入。
+     *
+     * @param path 游戏根目录的绝对路径
+     * @param engineName 扫描出的引擎名（[com.galstruo.app.engine.EngineType.name]）。
+     *        传 null 表示还没扫。
+     */
+    fun setLocalGame(
+        gid: Long,
+        path: String,
+        engineName: String?,
+        seed: LibraryEntry,
+    ) {
         val now = System.currentTimeMillis()
+        val old = find(gid) ?: seed.copy(gid = gid, addedAt = now)
+        commit(
+            listOf(
+                old.copy(
+                    localPath = path,
+                    localEngine = engineName,
+                    updatedAt = now,
+                )
+            ) + _entries.value.filterNot { it.gid == gid }
+        )
+    }
+
+    /**
+     * 解除本地目录关联（游戏被删了 / 用户想换个版本）。
+     *
+     * 只清 localPath 和 localEngine，**不动进度和评分** ——
+     * 用户只是删了游戏文件，玩过的记录不该一起消失。
+     */
+    fun clearLocalGame(gid: Long) {
+        val old = find(gid) ?: return
+        commit(
+            listOf(old.copy(localPath = null, localEngine = null)) +
+                _entries.value.filterNot { it.gid == gid }
+        )
+    }
+    /** 手动补时长(计时器不可靠:锁屏、被杀、忘点停,所以必须允许手改) */
+    fun addPlaytime(gid: Long, minutes: Int, seed: LibraryEntry) {        val now = System.currentTimeMillis()
         val old = find(gid) ?: seed.copy(gid = gid, addedAt = now)
         commit(
             listOf(

@@ -1,0 +1,25 @@
+# ninja log v5
+184	707	8177412867610063	CMakeFiles/artemis_audio_bridge.dir/artemis_audio_bridge.cpp.o	422ec18d132722eb
+271	721	8177412869300186	CMakeFiles/artemis_loader.dir/artemis_host_class.cpp.o	b057d0e878bce980
+710	1164	8177412875699302	D:/galstruo/engine/build/intermediates/cxx/Debug/232y3u45/obj/arm64-v8a/libartemis_audio_bridge.so	ad992665ce5b3cd7
+146	2026	8177412884465439	CMakeFiles/artemis_loader.dir/artemis_loader.cpp.o	7159c035cbfa4435
+633	2063	8177412884842276	CMakeFiles/graphics_timer.dir/graphics_timer.cpp.o	29576531e1869b2
+432	2323	8177412887408156	CMakeFiles/games_bridge.dir/games_bridge.cpp.o	97775c5d9cedae35
+565	2410	8177412888080275	CMakeFiles/cmvs_loader.dir/cmvs_loader.cpp.o	be234924ec6b6857
+2063	2470	8177412888771410	D:/galstruo/engine/build/intermediates/cxx/Debug/232y3u45/obj/arm64-v8a/libgraphics_timer.so	3f9abd0b1a9fa38f
+321	2530	8177412889492375	CMakeFiles/siglus_bridge.dir/siglus_bridge.cpp.o	48e286212f669b10
+380	2562	8177412889783859	CMakeFiles/rfvp_bridge.dir/rfvp_bridge.cpp.o	759d13a8d711b61a
+2323	2709	8177412891151077	D:/galstruo/engine/build/intermediates/cxx/Debug/232y3u45/obj/arm64-v8a/libgames_bridge.so	40d1c9f83d4152e
+69	2761	8177412891803765	CMakeFiles/krkr_bridge_v2.dir/krkr_audio_bridge.cpp.o	2e62cb565ac59eb0
+2411	2762	8177412891663108	D:/galstruo/engine/build/intermediates/cxx/Debug/232y3u45/obj/arm64-v8a/libcmvs_loader.so	3f4dd337c54273f7
+2531	2876	8177412892850299	D:/galstruo/engine/build/intermediates/cxx/Debug/232y3u45/obj/arm64-v8a/libsiglus_bridge.so	93dfdea3b6729c42
+2563	2887	8177412892965666	D:/galstruo/engine/build/intermediates/cxx/Debug/232y3u45/obj/arm64-v8a/librfvp_bridge.so	c95ec3e775dd9c1d
+37	2918	8177412893383004	CMakeFiles/krkr_bridge_v2.dir/krkr_bridge.cpp.o	5bba3094ee6e93d3
+1	3163	8177412895849809	CMakeFiles/krkr_bridge_v2.dir/krkr_raw_frame_bridge.cpp.o	18f51648edaa6bdb
+498	3204	8177412896270917	CMakeFiles/ethornell_bridge.dir/ethornell_bridge.cpp.o	db41e8fb04863874
+3164	3379	8177412897965323	D:/galstruo/engine/build/intermediates/cxx/Debug/232y3u45/obj/arm64-v8a/libkrkr_bridge_v2.so	d3b2ea41535e840b
+3205	3412	8177412898314179	D:/galstruo/engine/build/intermediates/cxx/Debug/232y3u45/obj/arm64-v8a/libethornell_bridge.so	bf62cb074dcb92d1
+109	3642	8177412900593838	CMakeFiles/krkrsdl3_graphics_bridge.dir/krkrsdl3_graphics.cpp.o	d8c0ecad545b7759
+3643	3826	8177412902429184	D:/galstruo/engine/build/intermediates/cxx/Debug/232y3u45/obj/arm64-v8a/libkrkrsdl3_graphics_bridge.so	2fbc0816a1382dc3
+229	5735	8177412921253152	CMakeFiles/artemis_loader.dir/artemis_official_graphics.cpp.o	6bf33e818a5fa1cb
+5735	5927	8177412923431518	D:/galstruo/engine/build/intermediates/cxx/Debug/232y3u45/obj/arm64-v8a/libartemis_loader.so	b559000343a31642

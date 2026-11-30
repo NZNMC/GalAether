@@ -22,3 +22,26 @@ dependencyResolutionManagement {
 
 rootProject.name = "GalAether"
 include(":app")
+
+// ============================================================
+// Tyranor 引擎模块
+// ============================================================
+//
+// ## 这是什么
+// 从 SIRENA-Core/Tyranor-Next 移植过来的 galgame 引擎层，
+// 支持 KiriKiri / ONS / Artemis / Siglus / Ethornell / FVP /
+// System35 / System4 / CMVS / RealLive / AVG32 / UK2 等 20+ 引擎。
+//
+// ## 许可（重要）
+// Tyranor-Next 是 **GPL-2.0**。把它的代码编译进本 APK 之后，
+// 整个应用成为 GPL-2.0 衍生作品，必须以 GPL-2.0 分发。
+// 原 MIT 许可从引入 engine 的这一刻起不再适用。
+// 详见 LICENSE 与 NOTICE。
+//
+// ## 为什么是独立模块而不是塞进 app
+// 1. engine 有独立的 NDK/CMake 构建（10 个 C++ bridge）
+// 2. engine 用 compileSdk 36，app 用 37.1，分开可以各用各的
+// 3. engine 的 .so 有 191MB，独立模块便于按需裁剪
+// 4. 上游更新时只替换 engine/ 目录，不碰 app 代码
+include(":engine")
+

@@ -1,0 +1,25 @@
+# ninja log v5
+162	654	8177481907322673	CMakeFiles/artemis_audio_bridge.dir/artemis_audio_bridge.cpp.o	4c3d90fd7fded95e
+288	666	8177481909009426	CMakeFiles/artemis_loader.dir/artemis_host_class.cpp.o	4b65a2f37aadb512
+657	1005	8177481914085382	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/libartemis_audio_bridge.so	b64cb72d685537b0
+600	1663	8177481920762130	CMakeFiles/graphics_timer.dir/graphics_timer.cpp.o	10166fa57348d63d
+201	1882	8177481922887299	CMakeFiles/artemis_loader.dir/artemis_loader.cpp.o	15f13579922c5def
+539	1885	8177481922897304	CMakeFiles/cmvs_loader.dir/cmvs_loader.cpp.o	9aa01ec169f497f5
+436	2005	8177481924124243	CMakeFiles/games_bridge.dir/games_bridge.cpp.o	3d3ddeb20d661917
+1667	2016	8177481923925094	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/libgraphics_timer.so	85c2d2b18fc08b9b
+1885	2184	8177481925794279	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/libcmvs_loader.so	d7e65dc7e15a1ced
+346	2239	8177481926518680	CMakeFiles/rfvp_bridge.dir/rfvp_bridge.cpp.o	3673f9eef7321d6c
+2006	2289	8177481926858664	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/libgames_bridge.so	1490730dcc7ab485
+388	2388	8177481927951698	CMakeFiles/siglus_bridge.dir/siglus_bridge.cpp.o	6d9ed0fbfe31cd94
+83	2477	8177481928833200	CMakeFiles/krkr_bridge_v2.dir/krkr_audio_bridge.cpp.o	ea43683cfe1e2f27
+2239	2513	8177481929084199	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/librfvp_bridge.so	1c0e837cf649dc65
+2389	2625	8177481930271735	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/libsiglus_bridge.so	9cfba78962bbf305
+487	2882	8177481932901710	CMakeFiles/ethornell_bridge.dir/ethornell_bridge.cpp.o	80f9f7a7100bb856
+1	2895	8177481933061713	CMakeFiles/krkr_bridge_v2.dir/krkr_raw_frame_bridge.cpp.o	6122d6c972a0d76b
+48	2912	8177481933231762	CMakeFiles/krkr_bridge_v2.dir/krkr_bridge.cpp.o	d60e1845947451db
+2883	3091	8177481934964084	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/libethornell_bridge.so	753fa874be497810
+2913	3103	8177481935068438	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/libkrkr_bridge_v2.so	55bbca9f717cd020
+125	3457	8177481938682518	CMakeFiles/krkrsdl3_graphics_bridge.dir/krkrsdl3_graphics.cpp.o	1d62626c16743ba
+3458	3617	8177481940259273	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/libkrkrsdl3_graphics_bridge.so	2793e167ee47a5a8
+241	5586	8177481959811169	CMakeFiles/artemis_loader.dir/artemis_official_graphics.cpp.o	d108cefc4e063af3
+5586	5733	8177481961434023	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/libartemis_loader.so	bb3715386492685b

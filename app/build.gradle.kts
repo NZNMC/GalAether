@@ -29,8 +29,9 @@ android {
         applicationId = "com.galstruo.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 31
-        versionName = "1.1.0"
+        // 1.2.0：接入 Tyranor 引擎（GPL-2.0），可以直接在游戏库里启动本地 galgame
+        versionCode = 32
+        versionName = "1.2.0"
     }
 
     buildTypes {
@@ -56,6 +57,87 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    // ============================================================
+    // Tyranor 引擎接入（GPL-2.0）
+    // ============================================================
+    //
+    // ## 为什么要排除这些 .so
+    // :engine 模块把 191MB 的 .so 放在 `src/main/jniLibs/arm64-v8a/`，
+    // 默认会被打进 APK 的 `lib/arm64-v8a/`。
+    //
+    // 但其中 12 个 .so 属于 **runtime pack** —— 它们已经由
+    // assets/engine-runtime/*.zip.xz 和 assets/nativeplugins/*.zip.xz
+    // 携带，运行时由 NativeRuntimePack 解压到 filesDir 再 dlopen。
+    //
+    // 如果不 exclude，同一份 .so 会在 APK 里出现两次：
+    //   1. lib/arm64-v8a/libsiglus.so         （jniLibs 直出）
+    //   2. assets/engine-runtime/siglus.zip.xz（压缩包内）
+    // 结果：APK 无谓地大 60MB+，而且两份可能不同步。
+    //
+    // ## 保留在 lib/ 里的 .so（不能排除）
+    // libONSPatch / libSDL2_mixer_xs35 / libSDL3 /
+    // libandroidx.graphics.path / libarchive_xp3_core
+    // —— 它们不在任何 pack 里，运行时直接从 APK lib 目录加载。
+    packaging {
+        jniLibs {
+            // 引擎的 .so 不能压缩：useLegacyPackaging=false（默认，AGP 8+）
+            // 会让它们以未压缩形式存进 APK 并且安装时直接 mmap，
+            // 这是 191MB 原生库能被接受的前提。
+            //
+            // 注意：engine 模块自己写了 useLegacyPackaging true。
+            // 两个模块的 packaging 是**各管各的**，最终 APK 合并时
+            // 以 app 的配置为准。这里显式写 false = 不压缩。
+            useLegacyPackaging = false
+
+            // ---- 排除已由 runtime pack 携带的 12 个 .so ----
+            excludes += listOf(
+                // engine-runtime 组的 8 个 pack
+                "**/libsiglus.so",
+                "**/librfvp.so",
+                "**/libethornell.so",
+                "**/libkrkrsdl3.so",
+                "**/libxsystem35.so",
+                "**/libxsystem4.so",
+                "**/libSDL2x.so",
+                "**/libcmvs_android.so",
+                "**/libsystemnnn.so",
+                // ijk pack（3 件）
+                "**/libijkffmpeg.so",
+                "**/libijksdl.so",
+                "**/libijkplayer.so",
+                // nativeplugins 组的 artemis
+                "**/libartemis.so",
+                "**/libartemis-compatible.so",
+                "**/libartemis-v6.so",
+                "**/libartemis-clean.so",
+                // nativeplugins 组的 ons（8 件，含 SDL2 系列）
+                "**/libONS.so",
+                "**/libonsyuri.so",
+                "**/liblua.so",
+                "**/libjpeg.so",
+                "**/libbz2.so",
+                "**/libSDL2.so",
+                "**/libSDL2_image.so",
+                "**/libSDL2_mixer.so",
+                "**/libSDL2_ttf.so",
+                // nativeplugins 组的 kirikiroid2（4 件）
+                "**/libgame.so",
+                "**/libgame134.so",
+                "**/libffmpeg.so",
+            )
+        }
+    }
+
+    // .xz 不能被二次 deflate。
+    //
+    // assets 里的 *.zip.xz 已经是 LZMA2 压缩过的，AAPT 再 deflate 一遍
+    // 只会浪费时间（压不动）并且让首次启动多一次解压。
+    // 更重要：不 noCompress 的话 assets 无法被直接按字节读取，
+    // NativeRuntimePack 用的正是流式读取。
+    androidResources {
+        noCompress += "xz"
     }
 }
 
@@ -114,4 +196,27 @@ dependencies {
     // 不是 Compose 自己的 `Shape`。少了这个依赖会编不过。
     implementation("io.github.kyant0:backdrop:2.0.1")
     implementation("io.github.kyant0:shapes:1.2.1")
+
+    // ============================================================
+    // Tyranor 引擎（GPL-2.0）
+    // ============================================================
+    //
+    // 从 SIRENA-Core/Tyranor-Next 移植的 galgame 引擎层。
+    // 支持 KiriKiri / ONS / Artemis / Siglus / Ethornell / FVP /
+    // System35 / System4 / CMVS / RealLive / AVG32 / UK2 等 20+ 引擎。
+    //
+    // ## 许可影响（必须知道）
+    // Tyranor-Next 是 GPL-2.0。把它的代码编译进本 APK 之后，
+    // 整个应用成为 GPL-2.0 衍生作品，必须以 GPL-2.0 分发。
+    // 原 MIT 许可从这一刻起不再适用 —— 详见 LICENSE / NOTICE。
+    //
+    // ## 为什么必须显式声明 xz（实测踩过）
+    // engine 把 xz 声明为 `implementation`，Gradle 语义下**不传递**给 app。
+    // 最初这里只写了注释没声明，结果 app 层的 EnginePluginBootstrap
+    // 需要 XZInputStream 解压 assets/nativeplugins/*.zip.xz 时直接
+    // 报 `Unresolved reference: tukaani` —— 编译期就失败。
+    //
+    // 所以必须自己声明，版本与 engine 一致（1.10），避免同库双版本。
+    implementation("org.tukaani:xz:1.10")
+    implementation(project(":engine"))
 }

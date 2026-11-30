@@ -1,0 +1,72 @@
+[
+{
+  "directory": "D:/galstruo/engine/.cxx/RelWithDebInfo/t391ah5r/arm64-v8a",
+  "command": "D:\\Android\\sdk\\ndk\\28.0.13004108\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang++.exe --target=aarch64-none-linux-android26 --sysroot=D:/Android/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/windows-x86_64/sysroot -Dkrkr_bridge_v2_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++17 -O2 -g -DNDEBUG -fPIC -o CMakeFiles\\krkr_bridge_v2.dir\\krkr_bridge.cpp.o -c D:\\galstruo\\engine\\src\\main\\cpp\\krkr_bridge.cpp",
+  "file": "D:\\galstruo\\engine\\src\\main\\cpp\\krkr_bridge.cpp"
+},
+{
+  "directory": "D:/galstruo/engine/.cxx/RelWithDebInfo/t391ah5r/arm64-v8a",
+  "command": "D:\\Android\\sdk\\ndk\\28.0.13004108\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang++.exe --target=aarch64-none-linux-android26 --sysroot=D:/Android/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/windows-x86_64/sysroot -Dkrkr_bridge_v2_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++17 -O2 -g -DNDEBUG -fPIC -o CMakeFiles\\krkr_bridge_v2.dir\\krkr_raw_frame_bridge.cpp.o -c D:\\galstruo\\engine\\src\\main\\cpp\\krkr_raw_frame_bridge.cpp",
+  "file": "D:\\galstruo\\engine\\src\\main\\cpp\\krkr_raw_frame_bridge.cpp"
+},
+{
+  "directory": "D:/galstruo/engine/.cxx/RelWithDebInfo/t391ah5r/arm64-v8a",
+  "command": "D:\\Android\\sdk\\ndk\\28.0.13004108\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang++.exe --target=aarch64-none-linux-android26 --sysroot=D:/Android/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/windows-x86_64/sysroot -Dkrkr_bridge_v2_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++17 -O2 -g -DNDEBUG -fPIC -o CMakeFiles\\krkr_bridge_v2.dir\\krkr_audio_bridge.cpp.o -c D:\\galstruo\\engine\\src\\main\\cpp\\krkr_audio_bridge.cpp",
+  "file": "D:\\galstruo\\engine\\src\\main\\cpp\\krkr_audio_bridge.cpp"
+},
+{
+  "directory": "D:/galstruo/engine/.cxx/RelWithDebInfo/t391ah5r/arm64-v8a",
+  "command": "D:\\Android\\sdk\\ndk\\28.0.13004108\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang++.exe --target=aarch64-none-linux-android26 --sysroot=D:/Android/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/windows-x86_64/sysroot -Dkrkrsdl3_graphics_bridge_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++17 -O2 -g -DNDEBUG -fPIC -o CMakeFiles\\krkrsdl3_graphics_bridge.dir\\krkrsdl3_graphics.cpp.o -c D:\\galstruo\\engine\\src\\main\\cpp\\krkrsdl3_graphics.cpp",
+  "file": "D:\\galstruo\\engine\\src\\main\\cpp\\krkrsdl3_graphics.cpp"
+},
+{
+  "directory": "D:/galstruo/engine/.cxx/RelWithDebInfo/t391ah5r/arm64-v8a",
+  "command": "D:\\Android\\sdk\\ndk\\28.0.13004108\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang++.exe --target=aarch64-none-linux-android26 --sysroot=D:/Android/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/windows-x86_64/sysroot -Dartemis_audio_bridge_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++17 -O2 -g -DNDEBUG -fPIC -o CMakeFiles\\artemis_audio_bridge.dir\\artemis_audio_bridge.cpp.o -c D:\\galstruo\\engine\\src\\main\\cpp\\artemis_audio_bridge.cpp",
+  "file": "D:\\galstruo\\engine\\src\\main\\cpp\\artemis_audio_bridge.cpp"
+},
+{
+  "directory": "D:/galstruo/engine/.cxx/RelWithDebInfo/t391ah5r/arm64-v8a",
+  "command": "D:\\Android\\sdk\\ndk\\28.0.13004108\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang++.exe --target=aarch64-none-linux-android26 --sysroot=D:/Android/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/windows-x86_64/sysroot -Dartemis_loader_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++17 -O2 -g -DNDEBUG -fPIC -o CMakeFiles\\artemis_loader.dir\\artemis_loader.cpp.o -c D:\\galstruo\\engine\\src\\main\\cpp\\artemis_loader.cpp",
+  "file": "D:\\galstruo\\engine\\src\\main\\cpp\\artemis_loader.cpp"
+},
+{
+  "directory": "D:/galstruo/engine/.cxx/RelWithDebInfo/t391ah5r/arm64-v8a",
+  "command": "D:\\Android\\sdk\\ndk\\28.0.13004108\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang++.exe --target=aarch64-none-linux-android26 --sysroot=D:/Android/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/windows-x86_64/sysroot -Dartemis_loader_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++17 -O2 -g -DNDEBUG -fPIC -o CMakeFiles\\artemis_loader.dir\\artemis_host_class.cpp.o -c D:\\galstruo\\engine\\src\\main\\cpp\\artemis_host_class.cpp",
+  "file": "D:\\galstruo\\engine\\src\\main\\cpp\\artemis_host_class.cpp"
+},
+{
+  "directory": "D:/galstruo/engine/.cxx/RelWithDebInfo/t391ah5r/arm64-v8a",
+  "command": "D:\\Android\\sdk\\ndk\\28.0.13004108\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang++.exe --target=aarch64-none-linux-android26 --sysroot=D:/Android/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/windows-x86_64/sysroot -Dartemis_loader_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++17 -O2 -g -DNDEBUG -fPIC -o CMakeFiles\\artemis_loader.dir\\artemis_official_graphics.cpp.o -c D:\\galstruo\\engine\\src\\main\\cpp\\artemis_official_graphics.cpp",
+  "file": "D:\\galstruo\\engine\\src\\main\\cpp\\artemis_official_graphics.cpp"
+},
+{
+  "directory": "D:/galstruo/engine/.cxx/RelWithDebInfo/t391ah5r/arm64-v8a",
+  "command": "D:\\Android\\sdk\\ndk\\28.0.13004108\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang++.exe --target=aarch64-none-linux-android26 --sysroot=D:/Android/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/windows-x86_64/sysroot -Dsiglus_bridge_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++17 -O2 -g -DNDEBUG -fPIC -o CMakeFiles\\siglus_bridge.dir\\siglus_bridge.cpp.o -c D:\\galstruo\\engine\\src\\main\\cpp\\siglus_bridge.cpp",
+  "file": "D:\\galstruo\\engine\\src\\main\\cpp\\siglus_bridge.cpp"
+},
+{
+  "directory": "D:/galstruo/engine/.cxx/RelWithDebInfo/t391ah5r/arm64-v8a",
+  "command": "D:\\Android\\sdk\\ndk\\28.0.13004108\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang++.exe --target=aarch64-none-linux-android26 --sysroot=D:/Android/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/windows-x86_64/sysroot -Drfvp_bridge_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++17 -O2 -g -DNDEBUG -fPIC -o CMakeFiles\\rfvp_bridge.dir\\rfvp_bridge.cpp.o -c D:\\galstruo\\engine\\src\\main\\cpp\\rfvp_bridge.cpp",
+  "file": "D:\\galstruo\\engine\\src\\main\\cpp\\rfvp_bridge.cpp"
+},
+{
+  "directory": "D:/galstruo/engine/.cxx/RelWithDebInfo/t391ah5r/arm64-v8a",
+  "command": "D:\\Android\\sdk\\ndk\\28.0.13004108\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang++.exe --target=aarch64-none-linux-android26 --sysroot=D:/Android/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/windows-x86_64/sysroot -Dgames_bridge_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++17 -O2 -g -DNDEBUG -fPIC -o CMakeFiles\\games_bridge.dir\\games_bridge.cpp.o -c D:\\galstruo\\engine\\src\\main\\cpp\\games_bridge.cpp",
+  "file": "D:\\galstruo\\engine\\src\\main\\cpp\\games_bridge.cpp"
+},
+{
+  "directory": "D:/galstruo/engine/.cxx/RelWithDebInfo/t391ah5r/arm64-v8a",
+  "command": "D:\\Android\\sdk\\ndk\\28.0.13004108\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang++.exe --target=aarch64-none-linux-android26 --sysroot=D:/Android/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/windows-x86_64/sysroot -Dethornell_bridge_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++17 -O2 -g -DNDEBUG -fPIC -o CMakeFiles\\ethornell_bridge.dir\\ethornell_bridge.cpp.o -c D:\\galstruo\\engine\\src\\main\\cpp\\ethornell_bridge.cpp",
+  "file": "D:\\galstruo\\engine\\src\\main\\cpp\\ethornell_bridge.cpp"
+},
+{
+  "directory": "D:/galstruo/engine/.cxx/RelWithDebInfo/t391ah5r/arm64-v8a",
+  "command": "D:\\Android\\sdk\\ndk\\28.0.13004108\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang++.exe --target=aarch64-none-linux-android26 --sysroot=D:/Android/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/windows-x86_64/sysroot -Dcmvs_loader_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++17 -O2 -g -DNDEBUG -fPIC -o CMakeFiles\\cmvs_loader.dir\\cmvs_loader.cpp.o -c D:\\galstruo\\engine\\src\\main\\cpp\\cmvs_loader.cpp",
+  "file": "D:\\galstruo\\engine\\src\\main\\cpp\\cmvs_loader.cpp"
+},
+{
+  "directory": "D:/galstruo/engine/.cxx/RelWithDebInfo/t391ah5r/arm64-v8a",
+  "command": "D:\\Android\\sdk\\ndk\\28.0.13004108\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang++.exe --target=aarch64-none-linux-android26 --sysroot=D:/Android/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/windows-x86_64/sysroot -Dgraphics_timer_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++17 -O2 -g -DNDEBUG -fPIC -o CMakeFiles\\graphics_timer.dir\\graphics_timer.cpp.o -c D:\\galstruo\\engine\\src\\main\\cpp\\graphics_timer.cpp",
+  "file": "D:\\galstruo\\engine\\src\\main\\cpp\\graphics_timer.cpp"
+}
+]

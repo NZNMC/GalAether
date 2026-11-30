@@ -1,0 +1,52 @@
+# ============================================================
+# 依赖版本目录（Gradle Version Catalog）
+# ============================================================
+#
+# ## 为什么现在才有
+# app 模块一直用硬编码的 `implementation("group:artifact:version")`。
+# 但移植进来的 engine/build.gradle 用的是 `libs.appcompat` 这种
+# **类型安全访问器**（上游 Tyranor 用 catalog），所以必须建这个文件，
+# 否则 engine 脚本在配置阶段就报 "Unresolved reference: libs"。
+#
+# 这里只放 engine 需要的那部分，不动 app 的现有写法 ——
+# 避免一次性重构 70 行依赖带来的风险。
+#
+# ## 版本选择原则
+# 优先对齐 app 已有的版本，减少冲突：
+#   appcompat    1.7.0   （app 里没显式声明，用 engine 上游的）
+#   documentfile 1.0.1   （与 app 一致）
+#   kotlin-stdlib        跟随 Kotlin 插件版本（由 Gradle 自动选，但显式声明更稳）
+#   xz           1.10    （engine 首启解压 LZMA2 需要）
+#
+# 上游 Tyranor 的完整 catalog 还有 room / miuix / navigation3 / work /
+# biometric 等 —— 那些是它 **app 层**用的，engine 不依赖，不搬。
+
+[versions]
+# 与根 build.gradle.kts 的 AGP 版本保持一致
+androidGradlePlugin = "9.3.3"
+# 与根 build.gradle.kts 的 Kotlin 版本保持一致
+kotlin = "2.4.21"
+appcompat = "1.7.0"
+androidxDocumentFile = "1.0.1"
+xz = "1.10"
+junit = "4.13.2"
+
+[libraries]
+appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
+androidx-documentfile = { module = "androidx.documentfile:documentfile", version.ref = "androidxDocumentFile" }
+kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlin" }
+xz = { module = "org.tukaani:xz", version.ref = "xz" }
+junit = { module = "junit:junit", version.ref = "junit" }
+
+# 纯 JVM 单测依赖（engine 的 testImplementation 需要）
+# - json: 覆盖 android.jar 里 org.json 的 stub，否则 RpgMakerFsBridge
+#   的 JSON 交付路径在单测里会 NPE
+# - kxml2: 引擎偏好 XML 解析需要真实的 XmlPullParser 实现
+json = { module = "org.json:json", version = "20240303" }
+kxml2 = { module = "net.sf.kxml:kxml2", version = "2.3.0" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "androidGradlePlugin" }
+android-library = { id = "com.android.library", version.ref = "androidGradlePlugin" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

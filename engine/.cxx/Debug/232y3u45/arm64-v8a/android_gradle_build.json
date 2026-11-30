@@ -1,0 +1,101 @@
+{
+  "buildFiles": [
+    "D:\\galstruo\\engine\\src\\main\\cpp\\CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "D:\\Android\\sdk\\cmake\\3.22.1\\bin\\ninja.exe",
+      "-C",
+      "D:\\galstruo\\engine\\.cxx\\Debug\\232y3u45\\arm64-v8a",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "D:\\Android\\sdk\\cmake\\3.22.1\\bin\\ninja.exe",
+    "-C",
+    "D:\\galstruo\\engine\\.cxx\\Debug\\232y3u45\\arm64-v8a",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "artemis_audio_bridge::@6890427a1f51a3e7e1df": {
+      "toolchain": "toolchain",
+      "abi": "arm64-v8a",
+      "artifactName": "artemis_audio_bridge",
+      "output": "D:\\galstruo\\engine\\build\\intermediates\\cxx\\Debug\\232y3u45\\obj\\arm64-v8a\\libartemis_audio_bridge.so",
+      "runtimeFiles": []
+    },
+    "artemis_loader::@6890427a1f51a3e7e1df": {
+      "toolchain": "toolchain",
+      "abi": "arm64-v8a",
+      "artifactName": "artemis_loader",
+      "output": "D:\\galstruo\\engine\\build\\intermediates\\cxx\\Debug\\232y3u45\\obj\\arm64-v8a\\libartemis_loader.so",
+      "runtimeFiles": []
+    },
+    "cmvs_loader::@6890427a1f51a3e7e1df": {
+      "toolchain": "toolchain",
+      "abi": "arm64-v8a",
+      "artifactName": "cmvs_loader",
+      "output": "D:\\galstruo\\engine\\build\\intermediates\\cxx\\Debug\\232y3u45\\obj\\arm64-v8a\\libcmvs_loader.so",
+      "runtimeFiles": []
+    },
+    "ethornell_bridge::@6890427a1f51a3e7e1df": {
+      "toolchain": "toolchain",
+      "abi": "arm64-v8a",
+      "artifactName": "ethornell_bridge",
+      "output": "D:\\galstruo\\engine\\build\\intermediates\\cxx\\Debug\\232y3u45\\obj\\arm64-v8a\\libethornell_bridge.so",
+      "runtimeFiles": []
+    },
+    "games_bridge::@6890427a1f51a3e7e1df": {
+      "toolchain": "toolchain",
+      "abi": "arm64-v8a",
+      "artifactName": "games_bridge",
+      "output": "D:\\galstruo\\engine\\build\\intermediates\\cxx\\Debug\\232y3u45\\obj\\arm64-v8a\\libgames_bridge.so",
+      "runtimeFiles": []
+    },
+    "graphics_timer::@6890427a1f51a3e7e1df": {
+      "toolchain": "toolchain",
+      "abi": "arm64-v8a",
+      "artifactName": "graphics_timer",
+      "output": "D:\\galstruo\\engine\\build\\intermediates\\cxx\\Debug\\232y3u45\\obj\\arm64-v8a\\libgraphics_timer.so",
+      "runtimeFiles": []
+    },
+    "krkr_bridge_v2::@6890427a1f51a3e7e1df": {
+      "toolchain": "toolchain",
+      "abi": "arm64-v8a",
+      "artifactName": "krkr_bridge_v2",
+      "output": "D:\\galstruo\\engine\\build\\intermediates\\cxx\\Debug\\232y3u45\\obj\\arm64-v8a\\libkrkr_bridge_v2.so",
+      "runtimeFiles": []
+    },
+    "krkrsdl3_graphics_bridge::@6890427a1f51a3e7e1df": {
+      "toolchain": "toolchain",
+      "abi": "arm64-v8a",
+      "artifactName": "krkrsdl3_graphics_bridge",
+      "output": "D:\\galstruo\\engine\\build\\intermediates\\cxx\\Debug\\232y3u45\\obj\\arm64-v8a\\libkrkrsdl3_graphics_bridge.so",
+      "runtimeFiles": []
+    },
+    "rfvp_bridge::@6890427a1f51a3e7e1df": {
+      "toolchain": "toolchain",
+      "abi": "arm64-v8a",
+      "artifactName": "rfvp_bridge",
+      "output": "D:\\galstruo\\engine\\build\\intermediates\\cxx\\Debug\\232y3u45\\obj\\arm64-v8a\\librfvp_bridge.so",
+      "runtimeFiles": []
+    },
+    "siglus_bridge::@6890427a1f51a3e7e1df": {
+      "toolchain": "toolchain",
+      "abi": "arm64-v8a",
+      "artifactName": "siglus_bridge",
+      "output": "D:\\galstruo\\engine\\build\\intermediates\\cxx\\Debug\\232y3u45\\obj\\arm64-v8a\\libsiglus_bridge.so",
+      "runtimeFiles": []
+    }
+  },
+  "toolchains": {
+    "toolchain": {
+      "cCompilerExecutable": "D:\\Android\\sdk\\ndk\\28.0.13004108\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang.exe",
+      "cppCompilerExecutable": "D:\\Android\\sdk\\ndk\\28.0.13004108\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang++.exe"
+    }
+  },
+  "cFileExtensions": [],
+  "cppFileExtensions": [
+    "cpp"
+  ]
+}

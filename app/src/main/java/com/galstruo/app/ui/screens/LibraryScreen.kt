@@ -103,6 +103,15 @@ fun LibraryScreen(
     onOpenGame: (Long, String?) -> Unit,
     onOpenStats: () -> Unit,
     uiSettings: UiSettings,
+    /**
+     * 启动本地游戏。
+     *
+     * 由 `GalStoreApp` 提供 —— 它负责调 `EngineDispatcher.scanAndLaunch`
+     * 并把失败原因用 Snackbar 告诉用户。
+     *
+     * 传 null 时游戏库不显示「开始游戏」按钮（详情页的库视图用得上）。
+     */
+    onLaunchGame: ((LibraryEntry) -> Unit)? = null,
 ) {
     val entries by LibraryStore.entries.collectAsStateWithLifecycle()
 

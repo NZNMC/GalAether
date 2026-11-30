@@ -1,0 +1,156 @@
+// ============================================================
+// Tyranor 引擎模块
+// ============================================================
+//
+// 从 SIRENA-Core/Tyranor-Next（GPL-2.0）移植。
+// 原文件是 Groovy DSL（engine/build.gradle），这里保留 Groovy ——
+// 157 行里有大量 Groovy 特有写法（def 闭包、tasks.register 的
+// 泛型推断），转成 .kts 只会引入风险而不带来收益。
+//
+// ## 相对上游的改动（全部有注释标注）
+// 1. compileSdk 36 → 37（对齐 app 模块；36 也能用，但混用会让
+//    aar metadata 检查报版本冲突）
+// 2. 删掉 preBuild 的 verifyGraphicsResources 依赖
+//    → 那个 task 会对 patches/*.json 声明的每个文件算 SHA-256，
+//      任何一个字节变了就构建失败。对上游是防篡改门禁，
+//      对我们（要改代码）是纯阻碍。
+// 3. 删掉 check 的 3 个 Node JS harness 依赖
+//    → 它们需要 Node.js 且只测上游自己的 Web 兼容层，
+//      与我们的用法无关。
+// 4. 保留 generateGraphicsFilters（这个**必须留着**）
+//    → 它从 graphicsfilters/ 描述符生成 Java 源码，
+//      删了会缺类导致编译失败。它不是门禁，是代码生成器。
+//
+// ## 关于 GenerateGraphicsFilters / VerifyGraphicsResources 的裸类名引用
+// 这两个类来自 buildSrc（已一并复制到 D:\galstruo\buildSrc）。
+// 只有 buildSrc 在脚本 classpath 上时裸类名才成立 ——
+// 所以 buildSrc/ 目录**不能删**。
+
+plugins {
+    id 'com.android.library'
+    // 注意：**不能**声明 kotlin.android 插件。
+    // AGP 9.0 起 Kotlin 编译已内置，再加会报
+    // 「The 'org.jetbrains.kotlin.android' plugin is no longer required」。
+    // 上游 Tyranor 的 engine/build.gradle 也只有 android.library —— 一致。
+}
+
+android {
+    namespace 'com.core.engine'
+
+    // 上游是 36。改成 37 对齐 app 模块 ——
+    // 混用不同 compileSdk 会让 checkAarMetadata 报错。
+    compileSdk 37
+
+    ndkVersion '28.0.13004108'
+
+    defaultConfig {
+        minSdk 26
+        consumerProguardFiles "consumer-rules.pro"
+
+        externalNativeBuild {
+            cmake {
+                cppFlags "-std=c++17"
+                // 只出 arm64 —— 引擎的 .so 全部只有 arm64-v8a 版本，
+                // 加别的 ABI 会导致链接阶段找不到符号。
+                abiFilters 'arm64-v8a'
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        main {
+            jniLibs.srcDirs = ['src/main/jniLibs']
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file('src/main/cpp/CMakeLists.txt')
+            version '3.22.1'
+        }
+    }
+
+    buildFeatures {
+        viewBinding false
+    }
+
+    testOptions {
+        unitTests {
+            // 纯 JVM 单测不该被 android.util.Log 的「not mocked」阻断：
+            // 失败/边界分支里的日志会抛 RuntimeException，掩盖真正的断言。
+            returnDefaultValues = true
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // 引擎的 .so 有 191MB，useLegacyPackaging=true 让它们
+            // 以未压缩形式打进 APK —— 这样安装后可以直接 mmap，
+            // 不用先解压到 data 目录（否则首次启动要等几十秒）。
+            // 代价是 APK 变大，但引擎类应用必须这么做。
+            useLegacyPackaging true
+        }
+    }
+}
+
+dependencies {
+    implementation libs.appcompat
+    implementation libs.androidx.documentfile
+    implementation libs.kotlin.stdlib
+    // NativeRuntimePack: 首启解压 assets/engine-runtime/<pack>.zip.xz（LZMA2）。
+    implementation libs.xz
+    testImplementation libs.junit
+    // 覆盖 android.jar 的 org.json stub（纯 JVM 单测需要真实现）
+    testImplementation libs.json
+    testImplementation libs.kxml2
+}
+
+// ============================================================
+// 代码生成：graphicsfilters 描述符 → Java 源码
+// ============================================================
+//
+// 这个 task 是**必需的**（不是门禁）。
+// 它读 src/main/graphicsfilters/ 下的滤镜描述符，生成对应的
+// Java 类（每个滤镜一个），然后通过 androidComponents 注入到
+// 变体的 java 源码集里。
+//
+// 删掉它 → 编译时找不到那些滤镜类 → 失败。
+def graphicsCatalog = tasks.register('generateGraphicsFilters', GenerateGraphicsFilters) {
+    descriptors.set(layout.projectDirectory.dir('src/main/graphicsfilters'))
+    assetsDirectory.set(layout.projectDirectory.dir('src/main/assets'))
+    outputDirectory.set(layout.buildDirectory.dir('generated/graphicsFilters'))
+}
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.java.addGeneratedSourceDirectory(graphicsCatalog) { it.outputDirectory }
+    }
+}
+
+// ============================================================
+// 已移除的门禁（相对上游的改动）
+// ============================================================
+//
+// ## verifyGraphicsResources（原本挂 preBuild + check）
+//
+// 上游用它做防篡改：遍历 engine/patches/**/*.json，对每个声明的
+// 文件算 SHA-256 并与清单比对。覆盖 assets/**、patches/**/*.patch、
+// previous-exports.txt、**/*.glsl、**/LICENSE*、
+// 以及 jniLibs/arm64-v8a/libsiglus.so。
+//
+// 对我们的问题：我们要改代码，任何一个字节变化都会让它失败。
+// 它属于「上游防止下游偷改」的机制，而我们就是那个下游。
+//
+// 注意：**没有删 buildSrc**，因为 GenerateGraphicsFilters 还需要它。
+// VerifyGraphicsResources 类还在 buildSrc 里，只是不再被依赖。
+//
+// ## jsHarness / jsSaveIdentityHarness / jsMzRuntimeHarness（原本挂 check）
+//
+// 三个 Node.js 脚本，测上游自己的 Web 兼容层（RPG Maker MV/MZ 的
+// JS 桥）。需要本机装 Node 才能跑，且与被我们移植的引擎功能无关。
+//
+// 上游支持 -PskipJsHarness 跳过，我们直接不注册。

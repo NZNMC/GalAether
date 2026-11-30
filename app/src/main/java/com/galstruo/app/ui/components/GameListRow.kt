@@ -57,6 +57,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import com.galstruo.app.ui.kit.springClickable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.PlayArrow
 
 /**
  * 游戏列表的**唯一入口**。所有列表页(首页/分类/搜索/库/历史)都调它,
@@ -87,6 +89,21 @@ fun GameListRow(
     showLibraryMeta: Boolean = true,
     showWarning: Boolean = false,
     downloadProgress: Float? = null,
+    /**
+     * 点「开始游戏」的回调。
+     *
+     * 非 null 且 [entry] 的 `canLaunch` 为 true 时才显示按钮 ——
+     * 也就是说：**只有本地真的有这个游戏文件**才给启动入口。
+     *
+     * ## 为什么放在行内
+     * 用户在游戏库最常做的事就是「继续玩」。藏进二级菜单
+     * 等于每次多点两下 —— 高频操作不该有额外步骤。
+     *
+     * ## 为什么是右侧小按钮而不是整行点击
+     * 整行点击已经用来「打开详情」了。用户需要两个入口：
+     * 看信息（点行）和直接开始（点按钮）。
+     */
+    onLaunch: (() -> Unit)? = null,
 ) {
     val useJp = LocalShowJapaneseNames.current
     val title = if (useJp && !item.name.isNullOrBlank()) item.name.orEmpty() else item.displayName
@@ -154,6 +171,21 @@ fun GameListRow(
                 showLibraryMeta = showLibraryMeta,
             )
         }
+        // ============================================================
+        // 「开始游戏」按钮（只在本地真的有游戏文件时出现）
+        // ============================================================
+        //
+        // 判据是 entry.canLaunch —— 它会真的去 stat 那个目录。
+        // 用户删了游戏文件但库记录还在时，按钮自动消失，
+        // 不会出现「点了没反应」。
+        //
+        // 放在状态图标**左边**：右侧 24dp 的 StatusIcon 是最贴近
+        // 边缘的视觉锚点，不该被按钮挤掉。
+        if (onLaunch != null && entry?.canLaunch == true) {
+            Spacer(Modifier.width(Sp.base))
+            LaunchChip(onClick = onLaunch)
+        }
+
         // 右侧状态位 24dp;无状态就留空(空是最强的安静)
         Spacer(Modifier.width(Sp.base))
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
@@ -171,10 +203,52 @@ fun GameListRow(
     }
 }
 
+/**
+ * 「开始游戏」小胶囊。
+ *
+ * ## 视觉设计
+ * 用 primary 色的**描边 + 半透明填充**而不是实心主色 ——
+ * 实心按钮在一列游戏里会变成一堆抢眼的色块，
+ * 而这是个高频但不紧急的动作（不像「下载」那样需要强调）。
+ *
+ * 尺寸刻意做小（高 28dp / 字号 11sp）：它必须比标题轻，
+ * 否则整行会被按钮主导。图标用 PlayArrow 而非文字「开始」——
+ * 中文三个字在 28dp 高度里会挤。
+ */
+@Composable
+private fun LaunchChip(onClick: () -> Unit) {
+    Row(
+        Modifier
+            .height(28.dp)
+            .clip(Radius.circle)
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                shape = Radius.circle,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Icon(
+            Icons.Rounded.PlayArrow,
+            contentDescription = null,
+            modifier = Modifier.size(14.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            "开始",
+            style = AppText.metaTiny,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+        )
+    }
+}
 /** 列表行之间的 1dp 分隔线:内缩 62dp,与标题左对齐 */
 @Composable
-fun RowDivider(modifier: Modifier = Modifier) {
-    Box(
+fun RowDivider(modifier: Modifier = Modifier) {    Box(
         modifier
             .fillMaxWidth()
             .padding(start = Sp.gutter + Sp.base + Sp.rowCoverWidth + Sp.item, end = Sp.gutter)
@@ -322,6 +396,11 @@ fun GameGridCell(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     entry: LibraryEntry? = null,
+    /**
+     * 点封面上「开始」浮标的回调。语义与 [GameListRow.onLaunch] 一致：
+     * 只有 `entry.canLaunch` 为 true 才显示。
+     */
+    onLaunch: (() -> Unit)? = null,
 ) {
     val useJp = LocalShowJapaneseNames.current
     val title = if (useJp && !item.name.isNullOrBlank()) item.name.orEmpty() else item.displayName
@@ -361,8 +440,44 @@ fun GameGridCell(
                 )
             }
 
-            // ---- 状态标签（左上角）----
-            // 之前是个 7dp 小圆点 —— 用户看不出颜色代表什么。
+            // ============================================================
+            // 「开始游戏」浮标（右上角）
+            // ============================================================
+            //
+            // 网格视图里每张封面右下角已经被状态标签占了，
+            // 右上角是空的 —— 放这里不会和封面本身的主体（人物脸）
+            // 冲突（galgame 封面的人脸几乎都在中下部）。
+            //
+            // 用半透明黑底 + 白图标而不是主色调：封面颜色千变万化，
+            // 只有中性色在任何封面上都清晰。
+            if (onLaunch != null && entry?.canLaunch == true) {
+                Row(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(Radius.circle)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .clickable(onClick = onLaunch)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.PlayArrow,
+                        contentDescription = "开始游戏",
+                        modifier = Modifier.size(13.dp),
+                        tint = Color.White,
+                    )
+                    Text(
+                        "开始",
+                        style = AppText.metaTiny,
+                        color = Color.White,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            // ---- 状态标签（左上角）----            // 之前是个 7dp 小圆点 —— 用户看不出颜色代表什么。
             // 改成带文字的标签，一眼就知道"正在玩"还是"已通关"
             val st = entry?.status ?: PlayStatus.NONE
             if (st != PlayStatus.NONE) {
