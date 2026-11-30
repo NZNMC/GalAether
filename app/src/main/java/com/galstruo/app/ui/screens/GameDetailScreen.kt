@@ -56,6 +56,9 @@ import com.galstruo.app.ui.detail.SummarySection
 import com.galstruo.app.ui.components.CollapsibleRow
 import com.galstruo.app.ui.components.MoreSectionHeader
 import com.galstruo.app.ui.detail.SameCompanySection
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.Alignment
 
 /**
  * 游戏详情页。
@@ -145,7 +148,26 @@ fun GameDetailScreen(
 
             detail != null -> LazyColumn(
                 state = listState,
-                // 瑙﹀簳瑙﹂《鍥炲脊 鈥斺€?鐢ㄦ埛瑕佹眰涓婁笅婊戝姩瑕佹湁鍥炲脊锛屼笉瑕佺敓纭?                modifier = Modifier.overscrollBounce(),
+                // 触底回弹 —— 用户要求上下滑动要有回弹，不要生硬
+                modifier = Modifier.overscrollBounce().then(
+                    // ============================================================
+                    // 平板：内容限宽居中
+                    // ============================================================
+                    //
+                    // 大屏上让正文一行铺满 1200dp 是典型的"没做适配" ——
+                    // 人眼扫一行超过 ~90 个字符就会丢行，读简介会很难受。
+                    //
+                    // 720dp 这个值的来由：M3 规范里正文的舒适阅读宽度上限
+                    // 约等于 600–720dp（约 60–75 个汉字）。取上限 720，
+                    // 既不浪费屏宽，也不至于缩成手机那样窄。
+                    //
+                    // 注意是 `wrapContentWidth` + `align(CenterHorizontally)`：
+                    // 只在**确实超过 720dp** 时收窄，手机上（390dp）不受影响。
+                    Modifier
+                        .wrapContentWidth()
+                        .widthIn(max = 720.dp)
+                        .align(Alignment.TopCenter)
+                ),
                 contentPadding = PaddingValues(
                     // ============================================================
                     // 这里为什么是 0 而不是 overlayTopBarHeight()

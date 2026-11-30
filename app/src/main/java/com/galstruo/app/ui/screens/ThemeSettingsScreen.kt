@@ -436,6 +436,58 @@ fun ThemeSettingsScreen(
             }
             GroupGap()
             GroupedSection(title = "外观") {
+                // ============================================================
+                // 平板模式（用户要求：在设置里用按钮开）
+                // ============================================================
+                //
+                // 为什么给一个手动开关，而不是自动按屏幕宽判断：
+                // 1. 折叠屏/分屏会在 600dp 阈值附近**反复切换**布局，
+                //    用户正操作时界面跳变比不适配还难受
+                // 2. 10 寸平板竖屏 ≈ 800dp、横屏 ≈ 1280dp，都该用平板布局；
+                //    而 7 寸小平板竖屏只有 ≈ 600dp，恰好卡在阈值上，
+                //    自动判断会随旋转改动界面
+                // 3. 有人在平板上也更喜欢底部导航，给它留个选择
+                //
+                // 默认关闭 = 升级后外观完全不变。
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("平板模式", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "底部导航改为左侧导航栏,内容区更宽。折叠屏分屏时也建议手动开",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = uiSettings.tabletMode,
+                        onCheckedChange = { scope.launch { settings.setTabletMode(it) } },
+                    )
+                }
+                // 双栏是平板模式的子选项，只有开了平板模式才有意义
+                if (uiSettings.tabletMode) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("列表与详情并排", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "宽屏时左侧列表、右侧详情,点作品不用跳页。屏幕窄于 840dp 时自动退回单栏",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = uiSettings.tabletTwoPane,
+                            onCheckedChange = { scope.launch { settings.setTabletTwoPane(it) } },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,

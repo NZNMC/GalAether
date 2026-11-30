@@ -88,6 +88,48 @@ data class UiSettings(
     /** 首页「继续游玩」卡片 */
     val showHomeResume: Boolean = true,
 
+    // ---- 平板 / 大屏适配 ----
+
+    /**
+     * 平板模式开关。
+     *
+     * ## 为什么是手动开关，而不是自动跟屏幕宽
+     * 用户明确要求：「平板模式在设置里用按钮开」。
+     *
+     * 这个选择比自动检测更好，理由有三：
+     *
+     * 1. **折叠屏/分屏会误判**
+     *    自动按宽度判断的话，用户在手机上分屏（或折叠屏半展开）时
+     *    宽度会跨过 600dp 阈值，界面突然从底部导航变成侧边栏 ——
+     *    正在操作时布局跳变，比不适配还难受。
+     *
+     * 2. **平板横竖屏差异大**
+     *    10 寸平板竖屏宽度 ≈ 800dp、横屏 ≈ 1280dp，两者都该用平板布局；
+     *    但 7 寸小平板竖屏只有 ≈ 600dp，恰好卡在阈值上，
+     *    自动判断会在旋转时反复切换。
+     *
+     * 3. **大屏手机上有人就想用平板布局**
+     *    反过来也有人想在平板上用手机布局（习惯底部导航）。
+     *    给一个开关，两种人都满意。
+     *
+     * 默认 `false` = 保持现状（手机布局），任何人升级后外观不变。
+     *
+     * 打开后：
+     * - 底部胶囊导航 → 左侧 NavigationRail
+     * - 游戏库网格列数自适应（跟随可用宽）
+     * - 详情页内容限宽居中（避免一行字拉满 1280dp 读不下去）
+     */
+    val tabletMode: Boolean = false,
+
+    /**
+     * 平板模式下是否启用「列表 + 详情」双栏。
+     *
+     * 只在 [tabletMode] 打开时生效，且需要屏幕足够宽（≥ 840dp）。
+     * 默认 `false` —— 双栏是更大的改动，先让用户用单栏平板布局，
+     * 觉得浪费空间了再打开这个。
+     */
+    val tabletTwoPane: Boolean = false,
+
     // ---- 云同步(GitHub 设备码授权 + WebDAV) ----
     val githubToken: String = "",        // GitHub OAuth 令牌(只存本机,不上云)
     val githubUser: String = "",         // GitHub 用户名(登录后显示)
@@ -152,6 +194,8 @@ class SettingsStore(private val context: Context) {
             hideLowHealth = p[KEY_HIDE_LOW_HEALTH] ?: true,
             showRunnerHint = p[KEY_RUNNER_HINT] ?: true,
             showHomeResume = p[KEY_HOME_RESUME] ?: true,
+            tabletMode = p[KEY_TABLET_MODE] ?: false,
+            tabletTwoPane = p[KEY_TABLET_TWO_PANE] ?: false,
             githubToken = p[KEY_GH_TOKEN] ?: "",
             githubUser = p[KEY_GH_USER] ?: "",
             githubAvatar = p[KEY_GH_AVATAR] ?: "",
@@ -287,6 +331,16 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[KEY_RUNNER_HINT] = on }
     }
 
+    /** 平板模式开关（用户要求放在设置里手动打开） */
+    suspend fun setTabletMode(on: Boolean) {
+        context.dataStore.edit { it[KEY_TABLET_MODE] = on }
+    }
+
+    /** 平板双栏（列表+详情并排），仅 tabletMode 打开时生效 */
+    suspend fun setTabletTwoPane(on: Boolean) {
+        context.dataStore.edit { it[KEY_TABLET_TWO_PANE] = on }
+    }
+
     suspend fun setShowHomeResume(on: Boolean) {
         context.dataStore.edit { it[KEY_HOME_RESUME] = on }
     }
@@ -375,6 +429,8 @@ class SettingsStore(private val context: Context) {
             it[KEY_HIDE_LOW_HEALTH] = s.hideLowHealth
             it[KEY_RUNNER_HINT] = s.showRunnerHint
             it[KEY_HOME_RESUME] = s.showHomeResume
+            it[KEY_TABLET_MODE] = s.tabletMode
+            it[KEY_TABLET_TWO_PANE] = s.tabletTwoPane
             it[KEY_GH_TOKEN] = s.githubToken
             it[KEY_GH_USER] = s.githubUser
             it[KEY_GH_AVATAR] = s.githubAvatar
@@ -423,6 +479,10 @@ class SettingsStore(private val context: Context) {
         val KEY_HIDE_LOW_HEALTH = booleanPreferencesKey("hide_low_health")
         val KEY_RUNNER_HINT = booleanPreferencesKey("runner_hint")
         val KEY_HOME_RESUME = booleanPreferencesKey("home_resume")
+
+    // ---- 平板 / 大屏 ----
+    val KEY_TABLET_MODE = booleanPreferencesKey("tablet_mode_v1")
+    val KEY_TABLET_TWO_PANE = booleanPreferencesKey("tablet_two_pane_v1")
         val KEY_GH_TOKEN = stringPreferencesKey("github_token")
         val KEY_GH_USER = stringPreferencesKey("github_user")
         val KEY_GH_AVATAR = stringPreferencesKey("github_avatar")

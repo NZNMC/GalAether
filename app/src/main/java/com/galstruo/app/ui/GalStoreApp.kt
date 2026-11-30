@@ -188,12 +188,36 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                 // - 它自己只有胶囊有背景，胶囊左右两侧完全透明
                 // - 内容会从胶囊底下滚过去，靠 BottomFadeScrim 柔和淡出
             ) { innerPadding ->
+                // ============================================================
+                // 平板模式下给左侧导航栏让位
+                // ============================================================
+                //
+                // 侧栏是 overlay 叠在上层的（和底部胶囊同一思路：不参与
+                // Scaffold 布局计算，避免"加个栏就把内容推一下"的跳变）。
+                //
+                // 但 overlay 的代价是**会盖住内容**。底部胶囊靠
+                // BottomFadeScrim 让内容从底下淡出，左侧没有等价机制，
+                // 所以这里直接给内容加左内边距 —— 侧栏多宽就让多少。
+                //
+                // 宽度必须和 TabletNavRail 内部算的一致：
+                //   窄栏 88dp（600–840dp）
+                //   宽栏 200dp（≥ 840dp）
+                val tabletRailWidth = if (uiSettings.tabletMode) {
+                    if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 840) {
+                        200.dp
+                    } else {
+                        88.dp
+                    }
+                } else {
+                    0.dp
+                }
                 NavHost(
                     navController = navController,
                     startDestination = "home",
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding),
+                        .padding(innerPadding)
+                        .padding(start = tabletRailWidth),
                     // 页面转场：位移 + 缩放 + 淡入，用物理弹簧做过冲。
                     //
                     // 上一版只做了 fadeIn/fadeOut，理由是"三样同时变像廉价 PPT"。
@@ -566,59 +590,97 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                 }
             }
 
-            // ============ 悬浮胶囊底栏 ============
-            // 放在 NavHost **之后**、Box 的最上层：
-            // - 不参与 Scaffold 布局 → 不会推挤内容 → 没有"底部白条"
-            // - 只有胶囊自己有背景 → 两侧透明 → 内容从底下透出来
-            // - 只在 5 个一级页面显示
+            // ============ 导航：平板侧栏 / 手机底部胶囊 ============
+            //
+            // ## 用户要求
+            // > 平板模式在设置里用按钮开
+            //
+            // 所以这里读 `uiSettings.tabletMode`，而不是自动按屏宽判断。
+            // 为什么不自动：折叠屏/分屏会在 600dp 阈值附近反复切换布局，
+            // 用户正在操作时界面跳变比不适配还难受。详见 UiSettings.tabletMode 的注释。
+            //
+            // ## 两种形态
+            // 手机：悬浮胶囊底栏（不变）
+            // 平板：左侧 NavigationRail，**不占父布局宽度** —— 用 overlay 方式
+            //       贴在左边，内容通过 contentPadding 让位。这样和底部栏一样
+            //       不参与 Scaffold 布局，不会产生"内容被推挤"的跳变感。
             if (currentRoute in bottomRoutes) {
-                androidx.compose.foundation.layout.Box(
-                    Modifier
-                        .fillMaxSize()
-                        .wrapContentHeight(androidx.compose.ui.Alignment.Bottom)
-                ) {
-                    com.galstruo.app.ui.kit.FloatingNavBar(
-                        items = navItems,
-                        currentRoute = currentRoute.orEmpty(),
-                        onNavigate = onNav@ { route ->
-                            // ====================================================
-                            // 底栏跳转：不能 popUpTo(startDestination)
-                            // ====================================================
-                            //
-                            // ## 之前的 bug
-                            // 「我的 → 游戏库 → 再点我的」点不动。
-                            //
-                            // 根因：`popUpTo(startDestination) { saveState = true }`
-                            // 把 home 之上的所有条目弹掉。
-                            // 点「游戏库」时：栈 = [home, library]
-                            // 再点「我的」时：popUpTo(home) 弹掉 library，
-                            //   同时 restoreState=true 试图恢复 profile 的旧状态 ——
-                            //   而 profile 从没被 saveState 保存过（它不是被 pop 的，
-                            //   是被 navigate 覆盖的），恢复失败后 NavController
-                            //   认为当前就在目标上，launchSingleTop 把跳转吞掉。
-                            // 结果：点击事件发出去了，界面没动。
-                            //
-                            // ## 正确做法
-                            // 底栏是**平级导航**，不是层级导航。
-                            // 已经在目标就直接返回；否则 pop 到 home 但保留 home 本身，
-                            // 再进入目标。显式写 inclusive = false 表明意图。
-                            if (currentRoute == route) {
-                                // 已经在目标页，不重复跳转
-                                return@onNav
-                            }
-                            navController.navigate(route) {
-                                popUpTo("home") {
-                                    // 保留各 tab 的滚动位置与页面状态 ——
-                                    // 切回来时不应该回到顶部
-                                    saveState = true
-                                    // home 本身留在栈里当根，不一起弹掉
-                                    inclusive = false
+                if (uiSettings.tabletMode) {
+                    // ---- 平板：左侧导航栏 ----
+                    //
+                    // 用 Box 包住整个 NavHost 区域，侧栏靠左对齐叠在上层。
+                    // 展开与否按实际可用宽度决定（≥ 840dp 用宽栏带文字）。
+                    val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+                    androidx.compose.foundation.layout.Box(
+                        Modifier.fillMaxSize(),
+                    ) {
+                        com.galstruo.app.ui.kit.TabletNavRail(
+                            items = navItems,
+                            currentRoute = currentRoute.orEmpty(),
+                            expanded = screenWidthDp >= 840,
+                            onNavigate = onNav2@{ route ->
+                                if (currentRoute == route) return@onNav2
+                                navController.navigate(route) {
+                                    popUpTo("home") {
+                                        saveState = true
+                                        inclusive = false
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
+                } else {
+                    // ---- 手机：悬浮胶囊底栏 ----
+                    androidx.compose.foundation.layout.Box(
+                        Modifier
+                            .fillMaxSize()
+                            .wrapContentHeight(androidx.compose.ui.Alignment.Bottom)
+                    ) {
+                        com.galstruo.app.ui.kit.FloatingNavBar(
+                            items = navItems,
+                            currentRoute = currentRoute.orEmpty(),
+                            onNavigate = onNav@ { route ->
+                                // ====================================================
+                                // 底栏跳转：不能 popUpTo(startDestination)
+                                // ====================================================
+                                //
+                                // ## 之前的 bug
+                                // 「我的 → 游戏库 → 再点我的」点不动。
+                                //
+                                // 根因：`popUpTo(startDestination) { saveState = true }`
+                                // 把 home 之上的所有条目弹掉。
+                                // 点「游戏库」时：栈 = [home, library]
+                                // 再点「我的」时：popUpTo(home) 弹掉 library，
+                                //   同时 restoreState=true 试图恢复 profile 的旧状态 ——
+                                //   而 profile 从没被 saveState 保存过（它不是被 pop 的，
+                                //   是被 navigate 覆盖的），恢复失败后 NavController
+                                //   认为当前就在目标上，launchSingleTop 把跳转吞掉。
+                                // 结果：点击事件发出去了，界面没动。
+                                //
+                                // ## 正确做法
+                                // 底栏是**平级导航**，不是层级导航。
+                                // 已经在目标就直接返回；否则 pop 到 home 但保留 home 本身，
+                                // 再进入目标。显式写 inclusive = false 表明意图。
+                                if (currentRoute == route) {
+                                    // 已经在目标页，不重复跳转
+                                    return@onNav
+                                }
+                                navController.navigate(route) {
+                                    popUpTo("home") {
+                                        // 保留各 tab 的滚动位置与页面状态 ——
+                                        // 切回来时不应该回到顶部
+                                        saveState = true
+                                        // home 本身留在栈里当根，不一起弹掉
+                                        inclusive = false
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }

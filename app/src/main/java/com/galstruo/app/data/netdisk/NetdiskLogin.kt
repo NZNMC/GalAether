@@ -173,12 +173,41 @@ object NetdiskLogin {
         GUANGYA(
             panKey = "gyp",
             label = "光鸭云盘",
-            // 光鸭是纯 SPA，桌面/移动 UA 都能开，但桌面版登录表单更完整
-            loginUrl = "https://www.guangyapan.com/",
+            // ============================================================
+            // ★ 光鸭的登录页是 **hash 路由**，不是普通路径
+            // ============================================================
+            //
+            // 用户报：
+            // > guangyapan 设置页的登录页面是下载页面不是登录页面
+            //
+            // 我上一轮给的是 `https://www.guangyapan.com/`（首页）。
+            // 光鸭首页是**产品介绍 + App 推广页**，所以用户看到"下载页面"。
+            //
+            // 找真正登录页的过程：
+            // ① 直接从光鸭前端 bundle（/static/js/index.*.js）里挖路由表，
+            //    发现登录是 `/oauth` 下的嵌套路由：
+            //      { index: true, element: <Navigate to="authorize" replace /> }
+            //      { path: "login", element: <LoginForm /> }
+            //    也就是逻辑路径 `/oauth/login`。
+            //
+            // ② 判断它是 hash 路由还是 history 路由 —— 这是关键。
+            //    bundle 里有两处铁证：
+            //      window.open(`${location.origin}/#/home`, "_blank")
+            //      globalThis.location.hash.startsWith("#/oauth")
+            //    光子自己的代码都在读 `location.hash`，说明是 **hash 路由**。
+            //
+            // ③ 所以真实地址 = 域名 + `#/oauth/login`。
+            //    如果只写 `/oauth/login`（没有 `#`），服务端会把整条路径
+            //    当成静态资源去找 → 返回首页 SPA 壳 → 用户又看到下载页。
+            //
+            // 这条 URL 用 curl 验证不了（所有路径都回同一份 1359 字节 SPA 壳），
+            // 只能靠读 bundle 里的路由定义确定。
+            loginUrl = "https://www.guangyapan.com/#/oauth/login",
             cookieDomain = "https://www.guangyapan.com",
             requiredCookies = listOf("access_token"),
             why = "鲲galgame 的资源大量挂在光鸭上。它的登录态在 localStorage 里，" +
                 "登录成功后本应用会自动读取并加密保存。",
+            // 移动 UA 下光鸭的 App 推广横幅更凶，桌面 UA 能少一层干扰
             preferDesktopUa = true,
         ),
     }

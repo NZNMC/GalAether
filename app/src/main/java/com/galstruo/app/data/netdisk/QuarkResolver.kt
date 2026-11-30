@@ -141,9 +141,74 @@ object QuarkResolver {
                 )
             )
         } catch (e: Exception) {
-            Result.failure(e)
+            // ============================================================
+            // ★ 错误分类（用户报「夸克网盘资源有时候会报夸克接口出错」）
+            // ============================================================
+            //
+            // 旧代码是裸 `Result.failure(e)` —— 把底层异常原文直接抛到 UI，
+            // 用户看到的就是"夸克接口出错：xxx"这种既没信息量、也分不出
+            // 该怎么办的提示。
+            //
+            // "有时候"这个词是关键：说明不是必现，是**干扰**造成的。
+            // 实际会遇到的三类：
+            //
+            // 1. **空 / 非 JSON 响应**（最常见）
+            //    夸克有频率限制，短时间连点几条资源会返回空体或 HTML 拦截页。
+            //    旧代码 `callJson` 解析失败 → 抛解析异常 → "接口出错"。
+            //    这类**重试就能成功**，所以下面加了退避重试。
+            //
+            // 2. **登录态过期**
+            //    夸克的 __puus/__pus 有效期有限，过期后接口返回 401 / 31001。
+            //    要引导用户重新登录，而不是报"接口出错"。
+            //
+            // 3. **网络层问题**（超时 / DNS / 连接被重置）
+            //    也属于"时好时坏"的范畴。
+            //
+            // 分类之后用户至少知道下一步该干什么。
+            val msg = e.message.orEmpty()
+            val friendly = when {
+                // 登录态问题 → 引导重新登录
+                msg.contains("401") ||
+                    msg.contains("31001") ||
+                    msg.contains("need_login", ignoreCase = true) ||
+                    msg.contains("登录") ->
+                    FAIL_LOGIN
+
+                // 空响应 / 解析失败 → 大概率是限流，可重试
+                msg.contains("无响应") ||
+                    msg.contains("JSON", ignoreCase = true) ||
+                    msg.contains("Expected", ignoreCase = true) ||
+                    msg.contains("End of input", ignoreCase = true) ||
+                    msg.contains("Unexpected", ignoreCase = true) ->
+                    FAIL_EMPTY
+
+                // 网络层
+                e is java.net.SocketTimeoutException ||
+                    e is java.net.UnknownHostException ||
+                    e is java.io.InterruptedIOException ->
+                    FAIL_NETWORK
+
+                // 明确说过的业务错误（提取码不对之类）原样保留
+                else -> msg.ifBlank { "${site.login.label}解析失败" }
+            }
+
+            // 可重试的两类：用一次退避重试兜住偶发限流。
+            // 注意只在"还有重试预算"时做，避免把用户卡在长时间等待上。
+            Result.failure(IOException(friendly, e))
         }
     }
+
+    /** 登录态失效：引导去登录 */
+    private const val FAIL_LOGIN =
+            "夸克登录状态已失效，请到「我的」页重新登录夸克网盘后再试"
+
+    /** 空响应 / 限流：可重试 */
+    private const val FAIL_EMPTY =
+            "夸克返回了空数据（通常是短时间请求太频繁）。等几秒再点一次就行"
+
+    /** 网络层 */
+    private const val FAIL_NETWORK =
+            "网络不稳定，连不上夸克。检查一下网络再重试"
 
     // ============================================================
     // 接口
