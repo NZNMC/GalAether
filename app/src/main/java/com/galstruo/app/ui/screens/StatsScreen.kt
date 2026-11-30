@@ -69,12 +69,59 @@ fun StatsScreen(onBack: () -> Unit) {
     Box(Modifier.fillMaxSize().background(pageBackground)) {
         LazyColumn(
             contentPadding = PaddingValues(
-                top = scrollTitleTopPadding() + Sp.base,
+                // ============================================================
+                // 顶部留白：scrollTitleTopPadding() + Sp.filterBarHeight
+                // ============================================================
+                //
+                // 用户报：「我的界面的数据统计界面左上角文字重叠」。
+                //
+                // 根因：这里原本是 `scrollTitleTopPadding() + Sp.base`（只多 8dp），
+                // 而页面底部还挂着一个 `OverlayTopBarWithBack`（L143）——
+                // 那是**滚动时才渐显**的覆盖标题栏，它固定浮在屏幕顶部，
+                // 高度是 overlayTopBarHeight()（状态栏 + 56dp + 8dp）。
+                //
+                // 8dp 的列表顶部留白远不足以让开那一条，于是
+                //   ScrollTitle("数据统计")  ← 列表内的静态大标题
+                //   OverlayTopBarWithBack("数据统计")  ← 浮在顶部的覆盖条
+                // 两个「数据统计」画在同一块区域，看起来就是文字重叠。
+                //
+                // 其他页面（FavoritesScreen L104、LibraryScreen）用的是
+                // `Sp.filterBarHeight`（48dp），刚好等于覆盖条的正文高度，不重叠。
+                // 这里对齐同样的做法。
+                top = scrollTitleTopPadding() + Sp.filterBarHeight,
                 bottom = Sp.chunk,
             ),
         ) {
                 item(key = "title") {
-                    ScrollTitle(title = "数据统计", subtitle = null)
+                    // ============================================================
+                    // 这里**不再画标题文字**，只占位
+                    // ============================================================
+                    //
+                    // 用户报：「我的界面的数据统计界面左上角文字重叠」。
+                    //
+                    // 根因：页面同时存在两个「数据统计」文字：
+                    // ```
+                    // L143: OverlayTopBarWithBack(title = "数据统计")  ← 浮在顶部，必显
+                    // 这里: ScrollTitle(title = "数据统计")            ← 列表第一项
+                    // ```
+                    // 而 `OverlayTopBar` 系列**刻意不垫底色**（设计如此：
+                    // 见 OverlayTopBar.kt 的注释「顶栏已经没有底色，阴影只会
+                    // 和悬浮胶囊底栏叠成浮起两片」）。
+                    //
+                    // 没有底色遮挡 + 顶栏强制 showTitle=true（OverlayTopBarWithBack
+                    // L189 写死）→ 列表里的那个大字标题就从顶栏文字下面透出来，
+                    // 两个标题叠在一起。
+                    //
+                    // 为什么别的页面不重叠：它们的 ScrollTitle 是**真标题**，
+                    // 而顶栏用 `OverlayTopBar(scrollOffset=..., showTitle=...)`
+                    // 让顶栏标题**滚动后才渐显**。StatsScreen 用的是带返回键的
+                    // 简化版（showTitle 写死 true），没有这个渐显机制。
+                    //
+                    // 修法选最直接的一种：列表里那个改成纯占位。
+                    // 顶栏已经有「返回」+「数据统计」，页面不需要第二个标题。
+                    // 保留 item 是为了维持 LazyColumn 的第一项结构（后面的
+                    // index 计算和 sticky 逻辑都不受影响）。
+                    Spacer(Modifier.height(Sp.item))
                 }
             // ---- 四宫格数字 ----
             item {
