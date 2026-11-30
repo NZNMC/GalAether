@@ -193,7 +193,7 @@ private fun PlatformBlock(
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
+                .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 10.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
                 .springClickable(pressScale = 0.98f, onClick = onToggle)
                 .padding(horizontal = 10.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -272,7 +272,7 @@ private fun PlatformBlock(
                     Spacer(Modifier.height(Sp.tight))
                     Row(
                         Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 6.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
                             .springClickable(pressScale = 0.96f, onClick = onToggleAll)
                             .padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -384,7 +384,7 @@ private fun SmallIconBtn(
     Box(
         Modifier
             .size(32.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 8.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
             .springClickable(pressScale = 0.86f, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

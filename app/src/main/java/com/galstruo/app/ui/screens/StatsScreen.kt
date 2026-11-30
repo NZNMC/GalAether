@@ -67,28 +67,22 @@ fun StatsScreen(onBack: () -> Unit) {
     val stats = androidx.compose.runtime.remember(entries) { StatsEngine.compute(entries) }
 
     Box(Modifier.fillMaxSize().background(pageBackground)) {
+        // 用户要求：「数据统计页最上方留空八分之一」。
+        //
+        // 这里用**屏幕高度**的 1/8 而不是某个固定 dp —— 用户说的是比例，
+        // 固定 dp 在不同尺寸设备上比例会飘（手机上 1/8 ≈ 100dp，
+        // 平板上 1/8 ≈ 200dp，用固定值在平板上就变成"几乎没留空"）。
+        //
+        // 上限 160dp：折叠屏/平板横屏高度可能到 1300dp+，1/8 就是 165dp，
+        // 再高的留白会让内容显得被挤到底部。160dp 是个合理的天花板。
+        val screenHeightDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+        val topGap = (screenHeightDp / 8).coerceAtMost(160).dp
+
         LazyColumn(
             contentPadding = PaddingValues(
-                // ============================================================
-                // 顶部留白：scrollTitleTopPadding() + Sp.filterBarHeight
-                // ============================================================
-                //
-                // 用户报：「我的界面的数据统计界面左上角文字重叠」。
-                //
-                // 根因：这里原本是 `scrollTitleTopPadding() + Sp.base`（只多 8dp），
-                // 而页面底部还挂着一个 `OverlayTopBarWithBack`（L143）——
-                // 那是**滚动时才渐显**的覆盖标题栏，它固定浮在屏幕顶部，
-                // 高度是 overlayTopBarHeight()（状态栏 + 56dp + 8dp）。
-                //
-                // 8dp 的列表顶部留白远不足以让开那一条，于是
-                //   ScrollTitle("数据统计")  ← 列表内的静态大标题
-                //   OverlayTopBarWithBack("数据统计")  ← 浮在顶部的覆盖条
-                // 两个「数据统计」画在同一块区域，看起来就是文字重叠。
-                //
-                // 其他页面（FavoritesScreen L104、LibraryScreen）用的是
-                // `Sp.filterBarHeight`（48dp），刚好等于覆盖条的正文高度，不重叠。
-                // 这里对齐同样的做法。
-                top = scrollTitleTopPadding() + Sp.filterBarHeight,
+                // 八分之一屏高 + 让开顶部覆盖条（OverlayTopBarWithBack 浮在
+                // 状态栏下方，不垫底色，必须用 padding 让开）
+                top = topGap + scrollTitleTopPadding(),
                 bottom = Sp.chunk,
             ),
         ) {

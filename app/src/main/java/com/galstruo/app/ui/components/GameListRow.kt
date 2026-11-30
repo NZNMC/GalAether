@@ -328,14 +328,14 @@ fun GameGridCell(
 
     Column(
         modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 12.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
             .springClickable(pressScale = 0.965f, onClick = onClick)
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(3f / 4f)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 12.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
         ) {
             AsyncImage(
@@ -370,7 +370,7 @@ fun GameGridCell(
                     Modifier
                         .align(Alignment.TopStart)
                         .padding(7.dp)
-                        .clip(RoundedCornerShape(5.dp))
+                        .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 5.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
                         .background(
                             when (st) {
                                 PlayStatus.DONE -> Color(0xFF3A6449).copy(alpha = 0.92f)

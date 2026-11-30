@@ -227,7 +227,7 @@ private fun ModeSwitch(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = Sp.wide, vertical = Sp.item)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 14.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(3.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -250,7 +250,7 @@ private fun ModeSwitch(
                         scaleX = scale
                         scaleY = scale
                     }
-                    .clip(RoundedCornerShape(11.dp))
+                    .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 11.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
                     // 只有选中格有底色 —— 这就是"滑块"。
                     // 因为它本身就在 weight 布局里，永远和文字同格，
                     // 不存在对不齐的可能
@@ -414,7 +414,7 @@ private fun TimelineRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 10.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
             .springClickable(pressScale = 0.975f, onClick = onClick)
             .padding(vertical = Sp.snug),
         verticalAlignment = Alignment.CenterVertically,
@@ -426,7 +426,7 @@ private fun TimelineRow(
             modifier = Modifier
                 .width(32.dp)
                 .height(43.dp)
-                .clip(RoundedCornerShape(7.dp))
+                .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 7.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         )
         Spacer(Modifier.width(Sp.item))
@@ -580,7 +580,7 @@ private fun HouseRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 14.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
             .springClickable(pressScale = 0.97f, onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -689,7 +689,7 @@ private fun RandomContent(
             Modifier
                 .fillMaxWidth()
                 .height(190.dp)
-                .clip(RoundedCornerShape(21.dp))
+                .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 21.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
                 .springClickable(pressScale = 0.965f) { onOpen(current) }
         ) {
             AsyncImage(

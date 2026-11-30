@@ -67,7 +67,7 @@ fun NeedLoginCard(
         modifier
             .fillMaxWidth()
             .padding(horizontal = Sp.gutter, vertical = Sp.snug)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 16.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
             .background(MaterialTheme.colorScheme.secondaryContainer)
             .padding(Sp.base)
     ) {

@@ -466,27 +466,11 @@ fun ThemeSettingsScreen(
                         onCheckedChange = { scope.launch { settings.setGlassEnabled(it) } },
                     )
                 }
-                // "到处都用"是子选项，只有开了总开关才有意义
-                if (uiSettings.glassEnabled) {
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("开关也用玻璃", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "设置页的开关换成玻璃版。项目多时会更耗电,建议只在高端机上开",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = uiSettings.glassEverywhere,
-                            onCheckedChange = { scope.launch { settings.setGlassEverywhere(it) } },
-                        )
-                    }
-                }
+                // 用户要求：删掉「开关也用玻璃」这个子选项。
+                // 原因（推测是实际体验）：设置页几十个开关全部玻璃化，
+                // 每个开关都要单独 drawBackdrop（一次 RuntimeShader），
+                // 滚动时 GPU 压力明显，而且开关这种小控件上玻璃效果几乎看不出来。
+                // 玻璃只保留在导航栏 —— 那是主要视觉锚点，收益最大。
                 Spacer(Modifier.height(12.dp))
                 // ============================================================
                 // 平板模式（用户要求：在设置里用按钮开）

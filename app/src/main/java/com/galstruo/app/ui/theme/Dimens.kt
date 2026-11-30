@@ -74,26 +74,83 @@ object Sp {
     val metaHeight = 16.dp
 }
 
-/** 圆角 token:只有可点物有圆角,且不超过 20dp(胶囊底栏与 sheet 顶角除外) */
+/**
+ * 圆角 token：只有可点物有圆角，且不超过 20dp（胶囊底栏与 sheet 顶角除外）。
+ *
+ * ## 全部改为连续曲率（squircle）
+ *
+ * 用户要求：「所有卡片的圆角改成连续曲率」。
+ *
+ * ### 什么是连续曲率
+ * 普通 `RoundedCornerShape` 画的是**圆弧**（Circular）：直边在某一点突然
+ * 开始弯，曲率从 0 跳到 1/r —— 这个突变在视觉上就是"转角处有一道硬边的痕迹"。
+ * iOS 和现代设计系统用的是**连续曲率**（Continuous / squircle）：
+ * 曲率沿边平滑过渡，从直边到弯角没有突变点，看起来更"自然"。
+ *
+ * 数学上椭圆弧是 `x²+ a²y²= ...` 的分段，而连续曲率用超椭圆
+ * `|x/a|ⁿ + |y/b|ⁿ = 1`（n≈5）逼近，曲率函数连续可导。
+ *
+ * ### 为什么直接用 kyant shapes 的实现
+ * 项目里已经有 `io.github.kyant0:shapes:1.2.1`（接入液态玻璃时引入的）。
+ * 它就是干这个的，且经过实测：
+ * ```
+ * com.kyant.shapes.RoundedRectangle(radius, RoundedCornerStyle.Continuous)
+ * ```
+ * `RoundedRectangularShape extends androidx.compose.ui.graphics.Shape`，
+ * 所以能直接塞进任何要 `Shape` 的地方（clip / background / Card）。
+ *
+ * 自己实现超椭圆要处理 cornerRadii 退化（某角半径超半边长）、
+ * LayoutDirection、Density 换算 —— 没必要重造。
+ *
+ * ### 保留 Circular 的出口
+ * 有少数场景圆弧才正确：
+ * - 真圆（头像、环形进度）→ 用 [circle]
+ * - 胶囊（底栏）     → 用 [circle] 的 percent 50
+ * 这两种曲率无意义。其余全部走连续曲率。
+ */
 object Radius {
-    /** 徽章 6dp(= shapes.extraSmall) */
+    /** 徽章 6dp */
     val badge = 6.dp
 
     /** chip / 缩略图 / 列表行 8~10dp */
     val chip = 8.dp
     val thumb = 10.dp
 
-    /** 海报封面 / 卡片 14dp(= shapes.medium) */
+    /** 海报封面 / 卡片 14dp */
     val poster = 14.dp
 
-    /** sheet 顶角 20dp(= shapes.large) */
+    /** sheet 顶角 20dp */
     val sheet = 20.dp
 
-    val badgeShape = RoundedCornerShape(badge)
-    val chipShape = RoundedCornerShape(chip)
-    val thumbShape = RoundedCornerShape(thumb)
-    val posterShape = RoundedCornerShape(poster)
+    /**
+     * 连续曲率圆角。
+     *
+     * 这是全 App 卡片的默认圆角来源 —— 传 dp 进来即可。
+     *
+     * 注意：返回值类型是 `Shape`（Compose 的接口），不是
+     * `RoundedCornerShape`。如果某处代码显式要求 `RoundedCornerShape`
+     * （比如要做 `copy(topStart=...)` 这种单角修改），就不能用这个，
+     * 得留 RoundedCornerShape —— 那种情况下面几个 `*Shape` 常量仍然提供。
+     */
+    fun continuous(radius: androidx.compose.ui.unit.Dp): androidx.compose.ui.graphics.Shape =
+        com.kyant.shapes.RoundedRectangle(
+            cornerRadius = radius,
+            style = com.kyant.shapes.RoundedCornerStyle.Continuous,
+        )
 
-    /** 只有环形进度、状态圆点这类真圆才用它 */
-    val circle = RoundedCornerShape(percent = 50)
+    // ---- 预置形状（连续曲率）----
+
+    val badgeShape: androidx.compose.ui.graphics.Shape get() = continuous(badge)
+    val chipShape: androidx.compose.ui.graphics.Shape get() = continuous(chip)
+    val thumbShape: androidx.compose.ui.graphics.Shape get() = continuous(thumb)
+    val posterShape: androidx.compose.ui.graphics.Shape get() = continuous(poster)
+    val sheetShape: androidx.compose.ui.graphics.Shape get() = continuous(sheet)
+
+    /**
+     * 真圆 / 胶囊。
+     *
+     * 曲率概念对圆不适用（整条边曲率恒定），所以这里保持圆弧。
+     * 用于：环形进度、状态圆点、胶囊底栏。
+     */
+    val circle: RoundedCornerShape = RoundedCornerShape(percent = 50)
 }

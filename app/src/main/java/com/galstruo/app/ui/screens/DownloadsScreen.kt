@@ -263,7 +263,7 @@ private fun ActiveRow(task: DownloadTask, modifier: Modifier = Modifier) {
     // 项目规范（item-group 契约 v5+v6）明确：列表项不套外容器、不加白色填充、
     // 不加阴影、不加分隔线，纯靠留白分组。
     //
-    // 之前这里是 `Card(shape = RoundedCornerShape(24.dp))` —— 24dp 圆角的
+    // 之前这里是 `Card(shape = com.kyant.shapes.RoundedRectangle(cornerRadius = 24.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))` —— 24dp 圆角的
     // 卡片在列表里会形成一个个"孤岛"，而且卡片的白底和页面底色不一致时
     // 会产生用户之前抱怨的"色块分割感"。
     //
@@ -278,7 +278,7 @@ private fun ActiveRow(task: DownloadTask, modifier: Modifier = Modifier) {
             Box(
                 Modifier
                     .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 10.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
                     .background(MaterialTheme.colorScheme.secondaryContainer),
                 contentAlignment = Alignment.Center,
             ) {
@@ -336,7 +336,7 @@ private fun ActiveRow(task: DownloadTask, modifier: Modifier = Modifier) {
             Box(
                 Modifier
                     .size(32.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 8.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
                     .springClickable(pressScale = 0.86f) {
                         DownloadManager.cancel(task.id)
                     },
@@ -374,7 +374,7 @@ private fun ActiveRow(task: DownloadTask, modifier: Modifier = Modifier) {
 
 @Composable
 private fun ErrorRow(rec: DownloadRecord, onDelete: () -> Unit, modifier: Modifier = Modifier) {
-    Card(shape = RoundedCornerShape(24.dp), modifier = modifier.pressScale()) {
+    Card(shape = com.kyant.shapes.RoundedRectangle(cornerRadius = 24.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous), modifier = modifier.pressScale()) {
         Row(
             Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -416,7 +416,7 @@ private fun DoneRow(
     }
 
     Card(
-        shape = RoundedCornerShape(24.dp),
+        shape = com.kyant.shapes.RoundedRectangle(cornerRadius = 24.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
         ),

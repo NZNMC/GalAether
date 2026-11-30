@@ -100,7 +100,7 @@ fun GameHeroCard(
     var coverColor by remember(imageUrl) { mutableStateOf(themeFallback) }
 
     // 圆角只在这个 Box 上声明一次,内部所有内容都被它裁切
-    val shape = RoundedCornerShape(20.dp)
+    val shape = com.kyant.shapes.RoundedRectangle(cornerRadius = 20.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous)
 
     Box(
         modifier
@@ -165,7 +165,7 @@ fun GameHeroCard(
                             Modifier
                                 .background(
                                     Color.White.copy(alpha = 0.22f),
-                                    RoundedCornerShape(5.dp),
+                                    com.kyant.shapes.RoundedRectangle(cornerRadius = 5.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous),
                                 )
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {

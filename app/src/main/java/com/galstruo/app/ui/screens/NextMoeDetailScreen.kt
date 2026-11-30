@@ -197,7 +197,7 @@ fun NextMoeDetailScreen(
                                     .fillMaxWidth()
                                     .padding(horizontal = Sp.gutter)
                                     .height(172.dp)
-                                    .clip(RoundedCornerShape(18.dp))
+                                    .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 18.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
                                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                             ) {
                                 AsyncImage(
@@ -407,7 +407,7 @@ private fun FlowRowSimple(items: List<String>) {
                 row.forEach { tag ->
                     Box(
                         Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 6.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {

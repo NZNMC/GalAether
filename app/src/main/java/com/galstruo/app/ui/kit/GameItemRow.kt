@@ -63,7 +63,7 @@ fun GameItemRow(
 ) {
     val themeFallback = MaterialTheme.colorScheme.primary
     var coverColor by remember(coverUrl) { mutableStateOf(themeFallback) }
-    val thumbShape = RoundedCornerShape(9.dp)
+    val thumbShape = com.kyant.shapes.RoundedRectangle(cornerRadius = 9.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous)
 
     Row(
         modifier
@@ -196,7 +196,7 @@ fun MetaPill(
 ) {
     Box(
         modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 6.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
             .background(background)
             .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,

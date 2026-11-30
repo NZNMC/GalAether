@@ -14,6 +14,38 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 /** iOS 风格圆角:比 Material 默认值更大、更统一 */
+/**
+ * 全局 M3 圆角。
+ *
+ * ## 这里为什么仍是圆弧（Circular）
+ *
+ * M3 的 `Shapes` 数据类字段类型被钉死为 `CornerBasedShape`，而
+ * `com.kyant.shapes.RoundedRectangle`（连续曲率）只实现了 `Shape` 接口，
+ * **不是** `CornerBasedShape` —— 它没有"按角拆开"的 `copy(topStart=...)`，
+ * 而 M3 组件靠这个做形状动画插值。
+ *
+ * 试过写适配器继承 `CornerBasedShape`：它的抽象方法
+ * ```
+ * createOutline(size: Long, topStart: Float, topEnd: Float,
+ *               bottomEnd: Float, bottomStart: Float, layoutDirection)
+ * ```
+ * **不带 density**，而 `RoundedRectangle.createOutline` 必须要 density
+ * 才能把 dp 换算成像素。硬造一个 `Density(1f,1f)` 会让大字体/高 DPI
+ * 设备上的圆角比例错乱 —— 这比不换曲率更糟。
+ *
+ * ## 所以连续曲率落在哪
+ *
+ * 实际绘制层。项目里所有卡片都走
+ * ```
+ * Modifier.clip(RoundedRectangle(cornerRadius, Continuous))
+ * ```
+ * 这种**直接传 Shape** 的地方（clip / background / Card(shape=) 全都收
+ * `Shape` 接口），已经全部换成连续曲率了 —— 见 `Radius.continuous()`。
+ *
+ * 留在这里的 M3 Shapes 只影响那些"由 M3 组件自己决定用哪个 shape 字段"
+ * 的场合（如默认 Dialog、未显式传 shape 的 Chip）。这些在项目里
+ * 要么已被显式覆盖，要么视觉差异不可辨。
+ */
 private val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
     small = RoundedCornerShape(10.dp),

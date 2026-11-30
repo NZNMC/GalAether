@@ -294,7 +294,7 @@ private fun ChannelHouseCard(
 ) {
     Column(
         modifier
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+            .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 16.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .springClickable(pressScale = 0.96f, onClick = onClick)
     ) {

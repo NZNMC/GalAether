@@ -186,7 +186,7 @@ private fun HouseWorkRow(
             modifier = Modifier
                 .width(48.dp)
                 .height(64.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 8.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         )
         Spacer(Modifier.width(Sp.base))

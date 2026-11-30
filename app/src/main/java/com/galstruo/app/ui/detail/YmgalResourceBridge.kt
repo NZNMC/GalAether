@@ -190,7 +190,7 @@ fun YmgalResourceBridge(
                     Modifier
                         .fillMaxWidth()
                         .padding(horizontal = Sp.wide)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 14.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .springClickable(pressScale = 0.98f) { onOpenYmgalGame(g) }
                         .padding(horizontal = Sp.item, vertical = 12.dp),

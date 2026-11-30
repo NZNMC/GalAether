@@ -536,7 +536,7 @@ private fun HomeSectionTitle(
                 style = AppText.meta,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                    .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 6.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
                     .clickable(onClick = onAction)
                     .padding(horizontal = 6.dp, vertical = 3.dp),
             )
@@ -725,7 +725,7 @@ private fun HomeHouseChip(
     Column(
         Modifier
             .width(88.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 14.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
             .springClickable(pressScale = 0.95f, onClick = onClick)
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
