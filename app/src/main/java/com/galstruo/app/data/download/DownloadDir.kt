@@ -106,12 +106,49 @@ object DownloadDir {
                 AppLog.w("下载目录授权已失效，无法复制 ${src.name}")
                 return null
             }
+
+            // ============================================================
+            // 同名文件处理：先删旧的，不要生成「file (1).zip」
+            // ============================================================
+            //
+            // ## 为什么必须先删
+            // SAF 的 `createFile` 在目标目录已有同名文件时**不会覆盖**，
+            // 而是自动改名成 `file (1).zip` / `file (2).zip`。
+            //
+            // 用户反复下载同一个游戏就会累积一堆副本，
+            // 而且他不知道哪个是最新的 —— 更糟的是旧副本可能是
+            // 上一次下载失败留下的截断文件。
+            //
+            // ## 为什么敢直接删
+            // 这个目录是用户专门给本应用选的下载落点，
+            // 里面同名文件必然是上次下载的结果，覆盖是预期行为。
+            // 如果用户在里面放了别的同名文件……那本来也会被 createFile
+            // 改名，行为不会更好。
+            //
+            // ## 删不掉的怎么办
+            // 有些 provider 不允许删除（只读挂载等）。这时**继续复制**，
+            // 只是会生成带序号的文件 —— 比直接失败好，用户至少拿到了文件。
+            try {
+                val existing = tree.findFile(src.name)
+                if (existing != null && existing.isFile) {
+                    val deleted = existing.delete()
+                    if (!deleted) {
+                        AppLog.w(
+                            "目标目录已有同名文件但删不掉（${src.name}），" +
+                                "接下来会生成带序号的新文件"
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                AppLog.w("检查同名文件失败：${src.name}", e)
+            }
+
             created = tree.createFile("application/octet-stream", src.name)
             if (created == null) {
                 AppLog.w("在所选目录里创建文件失败：${src.name}")
                 return null
             }
-            context.contentResolver.openOutputStream(created.uri)?.use { os ->
+            context.contentResolver.openOutputStream(created.uri, "wt")?.use { os ->
                 FileInputStream(src).use { it.copyTo(os) }
             } ?: run {
                 AppLog.w("打不开目标文件的输出流：${created.name}")
@@ -136,4 +173,37 @@ object DownloadDir {
             null
         }
     }
+
+    /**
+     * 检查当前所选目录是否仍然可用。
+     *
+     * ## 为什么需要这个
+     * 用户可能在系统设置里撤销了应用的存储权限，
+     * 或者把那个文件夹删了/改名了。此时 `treeUri` 还在
+     * （它是持久化在设置里的字符串），但已经访问不了。
+     *
+     * 调用方（设置页、下载完成时）用这个判断是否要提示用户重选。
+     */
+    fun isUsable(context: Context): Boolean {
+        val uri = treeUri ?: return false
+        return try {
+            DocumentFile.fromTreeUri(context, uri)?.isDirectory == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * 这个目录能否被引擎直接读取（真实路径可解出）。
+     *
+     * ## 为什么单独一个判断
+     * 下载落地用 SAF 就够（复制进去就行），但如果用户希望
+     * **游戏解压后能直接在库里启动**，则必须能解出真实路径 ——
+     * 引擎是原生代码，只认 `/storage/...` 这种路径。
+     *
+     * 解不出来时（第三方文件管理器的 provider），
+     * 解压流程会自动回落到私有目录，功能不受影响，
+     * 但用户的文件不在他选的地方。这个判断用来提前告知。
+     */
+    val engineReadable: Boolean get() = realPath != null
 }

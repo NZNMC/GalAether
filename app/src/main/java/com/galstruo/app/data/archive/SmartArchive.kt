@@ -231,13 +231,28 @@ object SmartArchive {
                     else -> null
                 }
                 val launch = if (emuName != null) emulatorLaunchIntent(context, task) else null
+
+                // ============================================================
+                // 通知文案要说清文件在哪
+                // ============================================================
+                //
+                // 旧文案只说「到 xxx 文件夹」，用户不知道 xxx 在哪个盘。
+                // 而解压目标是三选一的（模拟器目录 / 私有目录），
+                // 用户无法从名字反推位置 —— 想手动找文件时会抓瞎。
+                //
+                // 所以给出完整绝对路径。对私有目录（/storage/emulated/0/
+                // Android/data/com.galstruo.app/files/downloads/xxx）来说
+                // 路径很长，但那是唯一准确的信息。
+                val where = effectiveDir.absolutePath
                 notify(
                     context, task,
                     buildString {
                         append("已解压 ${result.files} 个文件（")
                         append(formatBytes(result.bytes))
-                        append("）到 ${effectiveDir.name} 文件夹")
-                        if (launch != null) append("，点击打开 $emuName")
+                        append("）\n位置：")
+                        append(where)
+                        if (launch != null) append("\n点击打开 $emuName")
+                        else append("\n也可以在游戏库里点「开始游戏」直接启动")
                     },
                     launch,
                 )
@@ -411,13 +426,46 @@ object SmartArchive {
 
     /** 复制到系统下载目录。成功返回提示文字,失败抛异常。 */
     private fun handleCopy(context: Context, task: DownloadTask, src: File) {
-        // 用户选了自选下载目录时优先复制进去;文件夹不可用则回退到系统下载目录
-        if (DownloadDir.isSet() && DownloadDir.copyInto(context, src) != null) {
-            DownloadManager.markArchived(task.url)
-            src.delete()  // 已复制到自选目录,应用目录里的原件不再需要
-            notify(context, task, "已保存到「${DownloadDir.label}」文件夹")
-            return
+        // ============================================================
+        // 自选下载目录
+        // ============================================================
+        //
+        // ## 这里原本的隐患
+        // 旧代码：只要设了自选目录就无脑复制进去，然后删掉原件。
+        // 问题在于 **SAF 目录的 URI 是 content://，引擎读不到** ——
+        // 引擎是原生代码，只认真实文件路径。
+        //
+        // 于是出现两条诡异的路径：
+        // - 压缩包被复制到 SAF 目录后删了原件 → 用户在自选目录里
+        //   看到一个压缩包，但「智能解压」已经不可能触发（文件不在了）
+        // - 用户以为游戏"存好了"，但引擎永远找不到它
+        //
+        // ## 现在的策略
+        // **压缩包不复制到自选目录** —— 它要走解压流程，解压到
+        // 引擎能读的地方（模拟器目录或私有目录）才有意义。
+        // 复制到自选目录只对「最终产物」有意义（APK、非压缩包的资源）。
+        //
+        // 判据：能解压的格式（looksLikeArchive）跳过自选目录，
+        // 直接走下面的公共下载目录（用户能手动找到），
+        // 而解压流程自己会处理文件存放（见 handleArchive）。
+        val isArchive = looksLikeArchive(task.fileName)
+
+        if (!isArchive && DownloadDir.isSet()) {
+            val copied = DownloadDir.copyInto(context, src)
+            if (copied != null) {
+                DownloadManager.markArchived(task.url)
+                src.delete()
+                notify(context, task, "已保存到「${DownloadDir.label}」文件夹")
+                return
+            }
+            // 复制失败不能静默 —— 用户以为存好了，实际什么都没发生
+            notify(
+                context, task,
+                "无法写入「${DownloadDir.label}」文件夹（可能已删除或授权失效）。" +
+                    "已改为保存到系统下载目录。请到设置里重新选择下载目录。",
+            )
         }
+
         if (Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, src.name)

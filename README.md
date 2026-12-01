@@ -44,8 +44,59 @@ gradlew assembleDebug
 
 ## 许可
 
-[MIT License](LICENSE) · Copyright (c) 2026 NZNMC
+**GNU General Public License v2.0** · Copyright (c) 2026 NZNMC
+
+本应用整体采用 [GPL-2.0](LICENSE-GPL-2.0) 开源。
+
+### 为什么是 GPL-2.0 而不是 MIT
+
+本应用移植了 [Tyranor-Next](https://github.com/SIRENA-Core/Tyranor-Next)（tag `beta-1.75`）的引擎模块，
+该模块是 GPL-2.0。GPL 的传染性要求：凡是把 GPL 代码编译进同一程序的，
+整个程序都必须以 GPL 发布。因此本应用**不能**声明为 MIT。
+
+### 你可以做什么
+
+- 自由使用、学习、修改、再分发
+- 再分发时必须：同样采用 GPL-2.0、提供完整源码、保留版权声明
+
+### 第三方组件
+
+完整清单（192 个依赖构件 + 原生库 + 字体，逐个核对许可类型）见
+[docs/legal/THIRD_PARTY_LICENSES.md](docs/legal/THIRD_PARTY_LICENSES.md)。
+
+其中需要特别注意的：
+
+| 组件 | 许可 |
+|---|---|
+| Tyranor-Next（引擎模块） | **GPL-2.0**（传染性） |
+| xsystem4 / libsys4 | **GPL-2.0** |
+| libsndfile / FFmpeg | LGPL-2.1-or-later |
+| junrar | UnRar License（非 OSI，仅用于 RAR4 解压） |
+| HarmonyOS Sans SC 字体 | HarmonyOS Sans Fonts License |
+
+## 法律文档
+
+| 文档 | 内容 |
+|---|---|
+| [免责声明](docs/legal/DISCLAIMER.md) | 应用性质、数据来源、用户责任 |
+| [用户协议](docs/legal/TERMS.md) | 服务范围、禁止行为、知识产权 |
+| [隐私政策](docs/legal/PRIVACY.md) | 本地数据 / 外部请求 / 权限清单 |
+| [第三方开源许可](docs/legal/THIRD_PARTY_LICENSES.md) | 全部依赖与原生库 |
+| [开源说明](docs/legal/OPEN_SOURCE.md) | GPL-2.0 权利与义务 |
+
+这些文档同时打包进 APK（`assets/legal/`），可在应用内
+**设置 → 法律与许可** 阅读。
 
 ## 声明
 
-本项目为个人学习自用,不上架应用商店,不用于任何商业目的。应用本身不存储、不提供任何游戏资源文件,应用内展示的下载链接均为联网时实时检索自第三方公开站点的结果,相关资源版权归原作者/原版权方所有。请在下载后 24 小时内删除,支持正版,并通过官方渠道购买。使用本应用产生的任何后果由使用者自行承担。
+本项目为个人学习自用，不用于任何商业目的。
+
+**应用本身不存储、不提供、不分发任何游戏资源文件**，也不含任何游戏本体、
+破解补丁或汉化补丁。应用内展示的下载链接均为联网时实时检索自第三方公开站点的结果，
+相关资源版权归原作者/原版权方所有。
+
+请在下载后 24 小时内删除，支持正版，并通过官方渠道购买。
+使用本应用产生的任何后果由使用者自行承担。
+
+详见 [免责声明](docs/legal/DISCLAIMER.md)。
+

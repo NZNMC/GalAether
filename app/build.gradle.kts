@@ -25,13 +25,38 @@ android {
     compileSdk = 37
     compileSdkMinor = 1
 
+    // ============================================================
+    // NDK 版本（体积优化 B 项：让 AGP 能 strip 掉 .so 的调试符号）
+    // ============================================================
+    //
+    // ## 为什么 app 模块也要声明 ndkVersion
+    // `.so` 的 strip 是在 **app 模块** 的 `stripReleaseDebugSymbols`
+    // 任务里执行的（native libs 从 :engine 合并过来之后再统一 strip）。
+    // 但 strip 工具（`llvm-strip`）是按**执行该任务的模块**的 ndkVersion
+    // 去 NDK 目录里解析的。
+    //
+    // 之前 app 模块没有 ndkVersion，AGP 解析不到工具，于是每个 .so 都走：
+    // ```
+    // StripDebugSymbolsTask] Unable to strip library '...libONSPatch.so'
+    //   due to missing strip tool for ABI 'arm64-v8a'. Packaging it as is.
+    // ```
+    // 结果：release APK 里的 .so 全都是**带完整调试符号**的原始产物。
+    //
+    // 实测（llvm-strip --strip-unneeded）：
+    //   libONSPatch.so         6,216,064 → 1,311,064   (-78.9%)
+    //   libartemis_loader.so   5,316,144 →   548,624   (-89.7%)
+    //   12 个自建 bridge/loader 合计省 29.71 MB（未压缩字节）
+    //
+    // 版本与 :engine 保持一致（28.0.13004108），避免工具链不一致。
+    ndkVersion = "28.0.13004108"
+
     defaultConfig {
         applicationId = "com.galstruo.app"
         minSdk = 26
         targetSdk = 34
         // 1.2.0：接入 Tyranor 引擎（GPL-2.0），可以直接在游戏库里启动本地 galgame
-        versionCode = 35
-        versionName = "1.3.1"
+        versionCode = 36
+        versionName = "1.4.0"
     }
 
     buildTypes {
@@ -138,6 +163,31 @@ android {
     // NativeRuntimePack 用的正是流式读取。
     androidResources {
         noCompress += "xz"
+
+        // ============================================================
+        // 语言资源裁剪（体积优化 C 项）
+        // ============================================================
+        //
+        // ## 现状
+        // resources.arsc 里有 85 个 locale 配置，来自 Coil / OkHttp /
+        // commons-compress / junrar 等依赖自带的 `values-<lang>/strings.xml`。
+        // merged_res 里算下来这些语言资源共 1.02 MB（未压缩），
+        // 裁掉非 zh/en 的 103 个目录后 arsc 可少约 0.88 MB。
+        //
+        // ## 为什么保留 zh + en
+        // - zh：应用界面是简体中文，且 zh-rTW / zh-rHK 的繁体回退要在
+        // - en：极端情况下的兜底（部分依赖的字符串只有 en 是全的）
+        //
+        // ## 为什么只裁 arsc、不裁 assets
+        // localeFilters 只作用在 **res/values-<lang>** 上，
+        // 不碰 assets/locale/（engine 自己的 4 个语言文件，
+        // 由引擎按游戏语言自己选，与系统 locale 无关）。
+        //
+        // ## 风险
+        // 极低。本项目 UI 文案全部硬编码在 Kotlin 里（没有 strings.xml
+        // 的译文依赖）；系统语言切到 ja/de/fr 时，依赖库的那些
+        // 对话框会回退到 en/默认值，功能不受影响。
+        localeFilters += listOf("zh", "en")
     }
 }
 

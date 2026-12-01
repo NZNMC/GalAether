@@ -97,6 +97,7 @@ import com.galstruo.app.ui.kit.pagePopExit
 import com.galstruo.app.ui.screens.NetdiskLoginScreen
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.galstruo.app.ui.screens.LegalScreen
 
 private data class BottomItem(
     val route: String,
@@ -487,7 +488,22 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             onOpenNetdiskLogin = { panKey ->
                                 navController.navigate("netdiskLogin/$panKey")
                             },
+                            // 法律与许可：二级页面，内容从 assets/legal/ 读
+                            onOpenLegal = { navController.navigate("legal") },
                         )
+                    }
+                    // ============================================================
+                    // 法律与许可
+                    // ============================================================
+                    //
+                    // 独立路由而不是设置页里的 Dialog。原因：
+                    // 1. GPL-2.0 要求分发时提供完整许可文本 —— 摘要不够
+                    // 2. HarmonyOS Sans 字体许可要求「软件内显著声明」
+                    // 3. 隐私政策按各地法规应在应用内可查
+                    //
+                    // 内容在 assets/legal/*.md，随源码 docs/legal/ 同步。
+                    composable("legal") {
+                        LegalScreen(onBack = { navController.popBackStack() })
                     }
                     composable(
                         route = "channel/{key}?title={title}",

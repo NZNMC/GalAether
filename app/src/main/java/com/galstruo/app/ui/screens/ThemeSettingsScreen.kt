@@ -131,6 +131,8 @@ fun ThemeSettingsScreen(
      * `netdiskLogin/{pan}` 路由。
      */
     onOpenNetdiskLogin: (String) -> Unit = {},
+    /** 打开「法律与许可」二级页面。null 时不显示该入口（详情页复用本组件时用得上）。 */
+    onOpenLegal: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var hue by remember(uiSettings.seedHue) {
@@ -1341,6 +1343,44 @@ fun ThemeSettingsScreen(
                             maxLines = 2,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
+                        // ============================================================
+                        // 目录状态提示
+                        // ============================================================
+                        //
+                        // ## 为什么需要显示状态
+                        // 用户选完目录后，可能发生两件他不知道的事：
+                        // 1. 系统撤销了授权 / 文件夹被删了 → 下载静默失败
+                        // 2. 选的是第三方文件管理器（MT 等）的目录 →
+                        //    引擎解不出真实路径，游戏不会解压到这里
+                        //
+                        // 两种情况用户都不会收到任何提示，只会觉得
+                        // 「功能坏了」。所以把状态直接显示出来。
+                        if (dirLabel.isNotBlank()) {
+                            val usable = remember(dirLabel) {
+                                runCatching { DownloadDir.isUsable(context) }.getOrDefault(false)
+                            }
+                            val engineReadable = remember(dirLabel) {
+                                runCatching { DownloadDir.engineReadable }.getOrDefault(false)
+                            }
+                            Text(
+                                when {
+                                    !usable ->
+                                        "⚠ 这个文件夹已不可访问（被删除或授权失效），" +
+                                            "下载会改存到系统下载目录。请重新选择"
+                                    !engineReadable ->
+                                        "⚠ 这个文件夹拿不到真实路径，" +
+                                            "解压出的游戏会存到应用私有目录（仍可在游戏库启动）"
+                                    else -> "✓ 可用 · 下载和解压都会保存到这里"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (usable && engineReadable) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                },
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
                     }
                     androidx.compose.foundation.layout.FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1562,14 +1602,21 @@ fun ThemeSettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("开源许可", style = MaterialTheme.typography.bodyLarge)
+                        Text("法律与许可", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "MIT 协议及使用的开源库",
+                            "免责声明 · 用户协议 · 隐私政策 · 开源许可 · 字体授权",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
                         )
                     }
-                    TextButton(onClick = { showLicense = true }) { Text("查看") }
+                    TextButton(
+                        onClick = {
+                            // 有导航路由就去二级页面（完整文本）；
+                            // 没有就退回老的 Dialog（详情页复用时的兼容路径）
+                            if (onOpenLegal != null) onOpenLegal() else showLicense = true
+                        },
+                    ) { Text("查看") }
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(
@@ -1731,9 +1778,9 @@ fun ThemeSettingsScreen(
                         append("包名:${BuildConfig.APPLICATION_ID}\n")
                         append("开发者:NZNMC\n")
                         append("代码仓库:github.com/NZNMC/GalAether\n")
-                        append("开源协议:MIT License\n")
-                        append("系统要求:安卓 8.0 及以上(minSdk 26 / targetSdk 34)\n")
-                        append("构建环境:Kotlin 2.0.20 · Jetpack Compose\n")
+                        append("开源协议:GNU GPL-2.0(含 Tyranor-Next 引擎,不可改为其他协议)\n")
+                        append("系统要求:安卓 8.0 及以上 · arm64-v8a(minSdk 26 / targetSdk 37)\n")
+                        append("构建环境:Kotlin 2.4.21 · Jetpack Compose · AGP 9.3.3\n")
                         append("\n数据来源:\n")
                         append("· 月幕Galgame(ymgal.games)— 游戏资料\n")
                         append("· 真红小站(shinnku.com)— 下载资源\n")
@@ -1953,11 +2000,59 @@ private const val DISCLAIMER_TEXT =
         "应用内的模拟器(如 KRKR2、ONS)来自各自的官方开源项目,版权归各自作者所有。\n\n" +
         "限制级内容仅向已成年用户开放,请遵守所在地区的法律法规。"
 
+/**
+ * 应用内的许可摘要。
+ *
+ * ## 为什么这里只是摘要
+ * 完整的法律文本（免责声明 / 用户协议 / 隐私政策 / 第三方许可 / 开源说明）
+ * 在 `docs/legal/` 下，共 2300 余行。把它们硬编码成 Kotlin 常量既臃肿
+ * 又会和文档漂移 —— 这个常量之前就因为只写「MIT」而与实际情况矛盾。
+ *
+ * 所以这里只放**必须让用户一眼看到**的要点：
+ * - 整体协议是什么（GPL-2.0，且为什么不能改）
+ * - 数据从哪来
+ * - 本应用不提供游戏文件
+ * - 字体许可要求「显著声明」的那一条
+ *
+ * 完整文本应随 `docs/legal/` 一起分发（见 assets 同步方案）。
+ */
 private const val LICENSE_TEXT =
-    "本应用采用 MIT 协议开源,代码仓库:github.com/NZNMC/GalAether\n\n" +
-        "MIT License · Copyright (c) 2026 NZNMC\n\n" +
-        "任何人可免费获得本软件的副本,不受限制地使用、复制、修改、合并、发布、分发、再许可或出售,唯一要求是在所有副本中保留以上版权声明与许可声明。软件按\"原样\"提供,不附带任何明示或暗示的担保。\n\n" +
-        "使用的开源库:Jetpack Compose(Apache-2.0)、OkHttp(Apache-2.0)、Gson(Apache-2.0)、Coil(Apache-2.0)、AndroidX 系列(Apache-2.0)。"
+    "【开源协议】\n" +
+        "本应用整体采用 GNU General Public License v2.0（GPL-2.0）开源。\n" +
+        "代码仓库：github.com/NZNMC/GalAether\n\n" +
+        "为什么是 GPL-2.0 而不是 MIT：\n" +
+        "本应用移植了 Tyranor-Next 的引擎模块（GPL-2.0）。GPL 的传染性\n" +
+        "要求：凡是把 GPL 代码编译进同一程序的，整个程序都必须以 GPL 发布。\n" +
+        "因此本应用不能声明为 MIT。你可以自由使用、修改、再分发，\n" +
+        "但再分发时必须同样采用 GPL-2.0 并提供完整源码。\n\n" +
+        "【本应用不提供游戏】\n" +
+        "本应用是空壳工具，不含任何游戏本体、破解补丁或汉化补丁。\n" +
+        "游戏资料来自第三方公开接口，资源链接来自第三方公开分享。\n" +
+        "所有游戏、角色、商标归各自权利人所有。\n\n" +
+        "【第三方开源库】\n" +
+        "· AndroidX / Jetpack Compose — Apache-2.0\n" +
+        "· OkHttp / Okio — Apache-2.0\n" +
+        "· Gson — Apache-2.0\n" +
+        "· Coil — Apache-2.0\n" +
+        "· commons-compress — Apache-2.0\n" +
+        "· kyant0 backdrop / shapes — Apache-2.0\n" +
+        "· junrar — UnRar License（仅用于 RAR4 解压）\n" +
+        "· tukaani xz — 0BSD\n" +
+        "· slf4j — MIT\n" +
+        "· Tyranor-Next（引擎模块）— GPL-2.0\n" +
+        "· xsystem4 / libsys4 — GPL-2.0\n" +
+        "· libsndfile / FFmpeg — LGPL-2.1-or-later\n" +
+        "完整清单（192 个构件逐个核对）见文档目录 docs/legal/THIRD_PARTY_LICENSES.md\n\n" +
+        "【字体许可】\n" +
+        "本应用使用 HarmonyOS Sans SC 字体，依据\n" +
+        "《HarmonyOS Sans Fonts License Agreement》授权使用。\n" +
+        "该许可要求在此显著声明字体来源。字体版权归华为技术有限公司所有。\n\n" +
+        "【数据来源】\n" +
+        "· 月幕 Galgame（ymgal.games）— 游戏资料\n" +
+        "· 真红小站（shinnku.com）— 下载资源\n" +
+        "· 鲲 galgame（kungal.com）— 网盘资源\n" +
+        "· SearchGal — 多资源站聚合\n\n" +
+        "完整法律文本见应用内的『法律与许可』页面。"
 
 /** 更新日志里的 Markdown 转简单纯文本(标题→圆点、去加粗符号) */
 private fun plainNotes(md: String): String = md
