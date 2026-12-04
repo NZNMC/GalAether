@@ -14,6 +14,7 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import com.galstruo.app.core.readJson
+import com.galstruo.app.core.ThirdPartyThrottle
 
 /** 鲲galgame 的一个网盘资源(来自资源搜索页或官方接口) */
 data class KungalResource(
@@ -64,7 +65,24 @@ object KungalApi {
     private var lastHomepageTryAt = 0L
     private var lastHomepageUser: KungalUser? = null
 
+    /**
+     * 对 kungal.com 的请求节流（每秒最多 1 次）。
+     *
+     * ## 为什么在这里、而不是在各个业务方法里
+     * `fetch` / `fetchWithCookies` / `fetchWithCookiesOrNull` 是**全部**
+     * 出网路径的三个入口。把节流放在这三个入口里，能保证无论上层怎么
+     * 组织调用（批量搜、连点、分页循环），实际发出的请求都受同一个
+     * 节流器约束 —— 漏加一处就等于没加。
+     *
+     * ## 这个节流保护的是谁
+     * 保护 kungal.com，也保护这个项目。详见
+     * [com.galstruo.app.core.ThirdPartyThrottle] 的类注释：
+     * 请求频率是判断"客户端浏览"与"批量抓取"最直接的事实证据。
+     */
+    private val throttle = ThirdPartyThrottle.forResourceSite("kungal")
+
     private suspend fun fetch(url: String): String = withContext(Dispatchers.IO) {
+        throttle.acquire()
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", UA)
@@ -77,6 +95,7 @@ object KungalApi {
 
     /** 把会话 Cookie 附加到请求(官方 /api 接口需要) */
     private suspend fun fetchWithCookies(url: String, cookies: String): String = withContext(Dispatchers.IO) {
+        throttle.acquire()
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", UA)
@@ -90,6 +109,7 @@ object KungalApi {
 
     /** 带 Cookie 的 GET;非 2xx(如 401 未登录)返回 null,不抛异常 */
     private suspend fun fetchWithCookiesOrNull(url: String, cookies: String): String? = withContext(Dispatchers.IO) {
+        throttle.acquire()
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", UA)

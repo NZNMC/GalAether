@@ -96,6 +96,15 @@ fun UiSettings.forBackup(): UiSettings = UiSettings(
     // githubToken / githubUser / githubAvatar / githubClientId / gistId / githubSyncEnabled
     // webdavUrl / webdavUser / webdavPassword / webdavEnabled
     // proxyEnabled / proxyHost / proxyPort / downloadUri / onboardingDone / lastSyncAt
+    //
+    // ★ legalAcceptedAt / legalAcceptedVersion 也必须留在这里（本机事实）
+    //
+    // 理由：协议同意是**某台设备上某人点过**这件事，不是一项偏好设置。
+    // 如果它能随云同步或备份文件迁移，用户在 A 设备同意过，B 设备就会
+    // 静默跳过协议确认页 —— 那等于这套同意机制不存在。
+    // 上面这个构造调用是**显式白名单**：没列出的字段自动取 UiSettings 默认值
+    // （legalAcceptedAt = 0L），所以这里少写一行就是正确的行为。
+    // 不要"补全"成 legalAcceptedAt = legalAcceptedAt —— 那会让它进备份。
 )
 
 /** 打包与回写的公共逻辑(手动备份和云同步都用它) */
@@ -232,6 +241,17 @@ object SyncData {
             // ---- 本机状态 ----
             onboardingDone = local.onboardingDone,
             lastSyncAt = local.lastSyncAt,
+            // ---- 法律协议接受状态(本机事实,绝不能跟着备份走)----
+            //
+            // 必须显式回填本机值。原因见 UiSettings.legalAcceptedAt 的注释:
+            // 备份里没有这两个键 → Gson 填 0 → 如果这里不回填,`merged` 就是
+            // legalAcceptedAt = 0,再经 applyAll 写回 …… 虽然 applyAll 目前
+            // 不写这两个键(第二重防护),但**不能依赖另一层的实现细节**:
+            // 一旦将来有人给 applyAll 加上这两个键,这里漏了就会把用户的
+            // 同意记录抹掉 → 已同意的老用户被强制重新弹协议页。
+            // 那是产品事故,不是法律风险,但同样不该发生。
+            legalAcceptedAt = local.legalAcceptedAt,
+            legalAcceptedVersion = local.legalAcceptedVersion,
         )
         settings.applyAll(merged)
         return merged

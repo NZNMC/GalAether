@@ -70,6 +70,18 @@ class BackupWhitelistGuardTest {
         "tabletMode",
         "tabletTwoPane",
         "glassEnabled",
+        // ---- 法律协议接受状态(本机事实,绝不跨设备)----
+        //
+        // ## 为什么这两个字段必须排除
+        // 协议同意是"某台设备上某人点过"这件事,不是一项偏好。
+        // 如果它能随备份/云同步迁移:
+        //   A 设备同意过 → 用户换新手机 → 登录同一账号恢复备份
+        //   → 新设备 legalAcceptedAt 非 0 → **静默跳过协议确认页**
+        // → 这套强制同意机制就完全失效了,用户从没在新设备上确认过任何协议。
+        //
+        // 排除之外还要在 apply() 里回填本机值 —— 见 backfilledByApply。
+        "legalAcceptedAt",
+        "legalAcceptedVersion",
     )
 
     /** 枚举型字段 —— 造哨兵值时需要拿同类枚举的另一个常量 */
@@ -165,8 +177,13 @@ class BackupWhitelistGuardTest {
             intentionallyExcluded.size,
         )
         assertTrue("应该至少有一个字段进备份", shouldBackup > 0)
-        // 42 = 21 进备份 + 21 排除(当前快照;字段增减时这条会跟着变)
-        assertEquals("UiSettings 字段数变了 —— 请确认新字段的归属", 42, all)
+        // 44 = 21 进备份 + 23 排除(当前快照;字段增减时这条会跟着变)
+        //
+        // 变更历史:
+        // - 42 = 21 + 21  (审计前快照)
+        // - 44 = 21 + 23  (新增 legalAcceptedAt / legalAcceptedVersion,
+        //                  均刻意排除 —— 协议同意是本机事实)
+        assertEquals("UiSettings 字段数变了 —— 请确认新字段的归属", 44, all)
     }
 
     // ============================================================
@@ -276,6 +293,8 @@ class BackupWhitelistGuardTest {
         "tabletMode", "tabletTwoPane", "glassEnabled",
         // 本机状态
         "onboardingDone", "lastSyncAt",
+        // 法律协议接受状态(本机事实)
+        "legalAcceptedAt", "legalAcceptedVersion",
     )
 
     @Test
@@ -308,5 +327,78 @@ class BackupWhitelistGuardTest {
                     backfilledByApply.contains(name),
                 )
             }
+    }
+
+    // ============================================================
+    // 法律协议同意状态 —— 专项守卫
+    // ============================================================
+
+    /**
+     * 协议同意状态**绝不能**出现在备份或云同步里。
+     *
+     * ## 这条守卫在防什么
+     * 如果 `legalAcceptedAt` 能跟着备份走，会出现这个场景：
+     *
+     * ```
+     * 用户在旧手机同意过协议 → 加入云同步
+     * → 换新手机 → 登录同一账号恢复备份
+     * → 新设备 legalAcceptedAt != 0 → 直接进主界面
+     * → 用户在**新设备上从未看过、也从未同意过**任何条款
+     * ```
+     *
+     * 那这次"强制同意"在法律上就是无效的：它无法证明**当前这台设备的使用者**
+     * 同意过。所以这两个字段必须留在本机，且只留在本机。
+     */
+    @Test
+    fun `法律协议同意状态不进备份`() {
+        listOf("legalAcceptedAt", "legalAcceptedVersion").forEach { name ->
+            assertFalse(
+                "$name 是本机事实,一旦进入备份,新设备会静默跳过协议确认页",
+                survivesBackup(name),
+            )
+        }
+    }
+
+    /** 同意状态即便被手工塞进备份 JSON 也不能出现在序列化结果里 */
+    @Test
+    fun `协议同意时间戳不会泄漏进备份 JSON`() {
+        val local = UiSettings(
+            legalAcceptedAt = 1_756_000_000_000L,
+            legalAcceptedVersion = 1,
+        )
+        val json = SyncData.toJson(
+            BackupData(settings = local.forBackup(), updatedAt = 1L)
+        )
+        // forBackup() 已把这两个字段换成默认值 0 / 0
+        assertFalse(
+            "legalAcceptedAt 的时间戳出现在备份里 —— 新设备会跳过协议确认",
+            json.contains("1756000000000"),
+        )
+        // 注意不能直接断言 !json.contains("legalAcceptedAt")：
+        // Gson 默认会序列化默认值，键名本身出现是正常的。
+        // 真正要守的是**值**没有泄漏。
+    }
+
+    /**
+     * 端到端：`apply()` 必须用本机值接管这两个字段。
+     *
+     * 这个测试与 `不进备份` 互补：
+     * - `不进备份` 守的是"备份里没有它"
+     * - 这条守的是"导入时不会被备份里的默认值抹掉本机记录"
+     *
+     * 如果漏了回填，用户导入一次自己的备份就会**丢掉同意记录**，
+     * 被强制重新弹一次协议页 —— 这是产品事故（不是法律风险，
+     * 但同样不该发生，而且会让人以为应用有问题）。
+     */
+    @Test
+    fun `协议同意状态必须被 apply 回填`() {
+        assertTrue(
+            "legalAcceptedAt 没被 apply() 回填 —— 导入备份会抹掉本机的同意记录",
+            backfilledByApply.contains("legalAcceptedAt"),
+        )
+        assertTrue(
+            "legalAcceptedVersion 没被 apply() 回填",
+            backfilledByApply.contains("legalAcceptedVersion"),
+        )
     }
 }

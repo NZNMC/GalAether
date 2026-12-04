@@ -10,6 +10,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import com.galstruo.app.core.ThirdPartyThrottle
 
 /** 一个资源平台在 SearchGal 里的搜索结果 */
 data class SearchGalPlatform(
@@ -111,11 +112,21 @@ object SearchGalApi {
             }
             if (platforms != null) return@withContext platforms
             // 这次失败就换下一台服务器(已拿到的部分结果通过回调已发给界面,仍保留)
+            // 节流由 searchOn 内部的 throttle.acquire() 负责，这里不重复
         }
         throw lastError ?: IOException("所有搜索服务器都不可用")
     }
 
-    private fun searchOn(
+    /**
+     * 对 SearchGal 各镜像域名的请求节流（每秒最多 1 次）。
+     *
+     * 这个"服务"实际上是若干志愿者维护的镜像（netlify / cloudflare /
+     * 自建域名）。它们之间虽然域名不同，但承担的是同一份工作 ——
+     * 把它们当成一个整体来节流才符合本意。
+     */
+    private val throttle = ThirdPartyThrottle.forResourceSite("searchgal")
+
+    private suspend fun searchOn(
         server: String,
         game: String,
         onProgress: (Int, Int) -> Unit,
@@ -130,6 +141,10 @@ object SearchGalApi {
             .header("User-Agent", UA)
             .post(body)
             .build()
+        // 每次真正发请求前都过一遍节流（含第一次和失败后的每一次重试）。
+        // searchOn 声明成 suspend 就是为了这里能挂起等待间隔 ——
+        // 用 Thread.sleep 会占住 IO 线程，是更差的做法。
+        throttle.acquire()
         currentClient().newCall(request).execute().use { resp ->
             // ============================================================
             // ★ 非 2xx 一律跳过这一台（含 402 Payment required）

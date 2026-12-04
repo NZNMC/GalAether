@@ -37,6 +37,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -167,6 +170,58 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
         LocalShowNsfw provides uiSettings.showNsfw,
         LocalSpoilerGate provides uiSettings.spoilerGate,
     ) {
+        // ============================================================
+        // ★ 法律协议强制确认（最高优先级，先于新手引导与一切功能）
+        // ============================================================
+        //
+        // ## 为什么排在新手引导前面
+        // 新手引导是"介绍功能"，协议确认是"取得授权"。
+        // 先介绍功能、再让用户同意，逻辑上是反的 —— 用户已经看到了
+        // 应用能做什么，此时的"同意"更接近事后追认。而且引导页有「跳过」，
+        // 协议页没有：两者的性质不同，不能共用一套放行逻辑。
+        //
+        // ## 为什么读 legalAcceptedAt 而不是 legalAcceptedVersion 单独判断
+        // 见 Legal.isAccepted()：时间戳为 0 = 从没同意过；版本落后 =
+        // 协议升级过需要重新确认。两个条件缺一不可。
+        //
+        // ## 为什么这里读的是 uiSettings 而不是再起一个 flow
+        // uiSettings 已经是设置流的最新值（MainActivity 收集后传下来的），
+        // 且 acceptLegal() 写 DataStore 会让它重新发射 —— 所以用户点完
+        // 「同意」之后这一帧会自动重组成主界面，不需要手动刷新或导航。
+        if (!com.galstruo.app.core.Legal.isAccepted(
+                uiSettings.legalAcceptedAt,
+                uiSettings.legalAcceptedVersion,
+            )
+        ) {
+            val consentScope = rememberCoroutineScope()
+            val activity = androidx.compose.ui.platform.LocalContext.current
+                .let { ctx -> ctx as? android.app.Activity }
+
+            // 「不同意」之后是否停在说明页
+            var declined by remember { mutableStateOf(false) }
+
+            if (declined) {
+                com.galstruo.app.ui.screens.LegalDeclineScreen(
+                    onBackToConsent = { declined = false },
+                    onExit = {
+                        // finishAffinity 而不是 finish：协议页可能是被系统重建的
+                        // Activity，finish 只关掉当前这一个，栈里可能还有残留。
+                        activity?.finishAffinity()
+                    },
+                )
+            } else {
+                com.galstruo.app.ui.screens.LegalConsentScreen(
+                    onAgree = {
+                        consentScope.launch {
+                            settings.acceptLegal(com.galstruo.app.core.Legal.CONSENT_VERSION)
+                        }
+                    },
+                    onDecline = { declined = true },
+                )
+            }
+            return@CompositionLocalProvider
+        }
+
         // 首次启动:先展示新手引导,完成后才进入主界面
         if (!uiSettings.onboardingDone) {
             val scope = rememberCoroutineScope()

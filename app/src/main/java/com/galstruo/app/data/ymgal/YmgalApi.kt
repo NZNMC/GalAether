@@ -373,6 +373,39 @@ class YmgalApi {
     companion object {
         const val BASE_URL = "https://www.ymgal.games"
         const val CLIENT_ID = "ymgal"
+
+        /**
+         * 公共 client_secret。
+         *
+         * ## 这不是"泄露的密钥"，是官方公开的凭据
+         *
+         * 月幕开放 API 文档（https://www.ymgal.games/developer ，
+         * 「Public client identifier」一节）明确公开了这组凭据：
+         * ```
+         * client_id: ymgal
+         * client_secret: luna0327
+         * ```
+         * 并写明「我们提供了公共的 client_id 与 client_secret 供您使用，
+         * 它能够满足大部分人的学习、实验、整理、调研等需求」。
+         *
+         * **已核实（2026-09 从官网原文档确认），不是逆向或猜测得来。**
+         * 因此把它写在源码里不构成"冒用官方身份"或"非法获取凭证"。
+         *
+         * ## 但官方同时提了两条硬性要求，必须守住
+         *
+         * 1. 「月幕的 API 服务仅适用于**非商业用途**，请不要将其用于商业项目。」
+         *    → 本应用必须保持免费、无广告、无内购、无任何收款渠道。
+         *      一旦引入变现，用这组公共凭据就违反了官方条款。
+         *
+         * 2. 「API 访问有速率限制……请**避免使用并发、循环**等调用方式，
+         *    对于静态资源需做好缓存。」
+         *    → 见 [com.galstruo.app.core.ThirdPartyThrottle] 与
+         *      `YmgalRepository` 的并发度控制；元数据必须走缓存。
+         *
+         * ## 如果将来要商业化
+         * 必须向月幕申请专属的 client_id / client_secret（文档说明通过
+         * 提 issue 申请），并且专属凭据**绝不能**再写进开源仓库。
+         */
         const val CLIENT_SECRET = "luna0327"
 
         /**

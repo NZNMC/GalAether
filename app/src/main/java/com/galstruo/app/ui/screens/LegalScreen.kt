@@ -117,6 +117,12 @@ private val LEGAL_DOCS = listOf(
         icon = Icons.Rounded.Lock,
     ),
     LegalDoc(
+        fileName = "DMCA.md",
+        title = "权利人投诉指引",
+        subtitle = "如果你是权利人：如何投诉、需要什么材料、多久处理",
+        icon = Icons.Rounded.Gavel,
+    ),
+    LegalDoc(
         fileName = "THIRD_PARTY_LICENSES.md",
         title = "第三方开源许可",
         subtitle = "192 个依赖构件与原生库的许可清单",

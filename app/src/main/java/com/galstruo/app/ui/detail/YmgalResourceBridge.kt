@@ -104,6 +104,20 @@ fun YmgalResourceBridge(
      *   用于调试或将来切换
      */
     autoNavigate: Boolean = true,
+    /**
+     * 月幕查询结果的回调。null = 没查到，非 null = 查到了（正在/已经跳走）。
+     *
+     * ## 为什么需要
+     * NextMoe 详情页现在挂了两个资源区块：本组件（月幕）+
+     * `NextMoeResourceSection`（鲲galgame 直搜）。
+     *
+     * 如果月幕查到了，本组件会立刻跳走 —— 但下面那块的网络请求已经发出去了，
+     * 白白浪费一次（还多一次第三方请求）。
+     *
+     * 有了这个回调，父级可以知道「月幕命中」，从而把鲲galgame 那块
+     * 跳过渲染（或者至少不发起请求）。
+     */
+    onResolved: ((GameItem?) -> Unit)? = null,
 ) {
     var looking by remember(searchName) { mutableStateOf(false) }
     var tried by remember(searchName) { mutableStateOf(false) }
@@ -124,8 +138,10 @@ fun YmgalResourceBridge(
         }.onSuccess {
             match = it
             notFound = it == null
+            onResolved?.invoke(it)
         }.onFailure {
             notFound = true
+            onResolved?.invoke(null)
         }
         looking = false
         tried = true

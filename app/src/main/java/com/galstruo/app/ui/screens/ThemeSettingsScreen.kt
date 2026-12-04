@@ -1079,13 +1079,20 @@ fun ThemeSettingsScreen(
                     modifier = Modifier.align(Alignment.Start),
                 )
                 Spacer(Modifier.height(4.dp))
-                HomeSectionSwitch("今日推荐", uiSettings.showHomeDaily) {
+                HomeSectionSwitch("近期发售", uiSettings.showHomeDaily) {
                     scope.launch { settings.setShowHomeDaily(it) }
                 }
-                HomeSectionSwitch("热门经典", uiSettings.showHomeHot) {
+                // 以下三项同样使用**客观描述**而不是主观推荐语。
+                //
+                // 原因见 HomeScreen.kt 里「近期发售」那段注释：
+                // 「热门」「猜你喜欢」这类词会让应用从"中立检索工具"
+                // 变成"主动引导用户去取内容"，在法律判断上不利。
+                // 而「社区关注」「随机看看」描述的是数据来源或展示方式，
+                // 是客观事实，不构成应用对内容的推荐。
+                HomeSectionSwitch("评分较高的经典", uiSettings.showHomeHot) {
                     scope.launch { settings.setShowHomeHot(it) }
                 }
-                HomeSectionSwitch("猜你喜欢", uiSettings.showHomeForYou) {
+                HomeSectionSwitch("随机看看", uiSettings.showHomeForYou) {
                     scope.launch { settings.setShowHomeForYou(it) }
                 }
                 HomeSectionSwitch("最新发行", uiSettings.showHomeLatest) {
@@ -2052,6 +2059,11 @@ private const val LICENSE_TEXT =
         "· 真红小站（shinnku.com）— 下载资源\n" +
         "· 鲲 galgame（kungal.com）— 网盘资源\n" +
         "· SearchGal — 多资源站聚合\n\n" +
+        "【如果你是权利人】\n" +
+        "本应用不存储、不分发任何游戏文件，只展示第三方站点上的公开分享链接。\n" +
+        "若你认为应用内的某项展示侵犯你的权益，请通过\n" +
+        "『法律与许可 → 权利人投诉指引』中列出的方式联系我们，\n" +
+        "我们会按该指引承诺的时限（7 个工作日内）核实并处理。\n\n" +
         "完整法律文本见应用内的『法律与许可』页面。"
 
 /** 更新日志里的 Markdown 转简单纯文本(标题→圆点、去加粗符号) */

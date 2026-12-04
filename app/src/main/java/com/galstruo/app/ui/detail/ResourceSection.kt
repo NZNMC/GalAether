@@ -87,6 +87,67 @@ import com.galstruo.app.ui.kit.springClickable
  * 所以每条链接都把**链接 + 提取码 + 解压码**合成一段可一键复制的文本,
  * 而不是让用户分别复制三段。
  */
+
+/**
+ * 三个 tab 各自的数据来源站点名。
+ *
+ * ## 为什么要把来源写死在代码里、并在 UI 上展示
+ *
+ * 这不是装饰。它同时承担两件事：
+ *
+ * 1. **告知用户**：这条链接不是本应用提供的，是某个具体站点上的公开分享。
+ * 2. **法律关系上区分"工具"与"内容提供者"**：应用展示的是"我替你查了
+ *    X 站，X 站上有这条分享"，而不是"我这里有这个游戏"。
+ *
+ * 来源名必须**具体**（站点域名），不能只写"第三方" —— 具体来源能让
+ * 用户自行核实，也让"本应用不生产内容"这一事实可被验证。
+ */
+private val RESOURCE_TAB_SOURCES = listOf(
+    "真红小站（shinnku.com）",
+    "鲲galgame（kungal.com）",
+    "SearchGal 聚合接口及 20+ 个资源站",
+)
+
+/**
+ * 资源列表上方的「不托管声明 + 来源标注」条。
+ *
+ * ## 文案为什么是这几句
+ *
+ * 「以下链接来自第三方公开分享」—— 说明链接的**出处**，不说"我们提供"。
+ * 「本应用不存储、不分发任何文件」—— 说明技术上应用**没有**那些文件。
+ * 「下载即表示你自行判断其合法性」—— 把判断责任明确交给用户，
+ * 而不是暗示应用为内容的合法性背书。
+ *
+ * 三句话缺一不可：只有第一句会被理解成"我只是搬运"，
+ * 只有第二句会被理解成"技术免责"，
+ * 只有第三句会被理解成"甩锅"。三句连起来才是完整的事实陈述。
+ */
+@Composable
+private fun SourceNoticeBar(source: String) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Sp.gutter)
+            .clip(RoundedCornerShape(Radius.chip))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f))
+            .padding(horizontal = Sp.item, vertical = Sp.base),
+    ) {
+        Text(
+            "以下链接来自第三方公开分享，本应用不存储、不分发任何文件。",
+            style = AppText.metaTiny,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (source.isNotBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "当前来源：$source。下载与使用由你自行判断其合法性，请支持正版。",
+                style = AppText.metaTiny,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ResourceSection(
@@ -147,6 +208,23 @@ fun ResourceSection(
                 FilterChip(label, tab == i) { tab = i }
             }
         }
+        Spacer(Modifier.height(Sp.base))
+
+        // ============================================================
+        // ★ 不托管声明 + 当前来源标注
+        // ============================================================
+        //
+        // ## 为什么要放在 tab 下面、列表上面
+        // 这句话必须出现在**用户看到链接之前**，而不是藏在设置里的法律页。
+        // 位置的语义是：「你即将看到的是第三方链接，不是本应用的内容」。
+        //
+        // 放在区块最底部或设置页里，用户点完下载才可能看到 —— 那时
+        // 帮助侵权的「明知」判断已经发生，声明的事后补救效果有限。
+        //
+        // ## 三个 tab 的来源分别写清楚
+        // 让用户明确知道每条链接**从哪个站来的**，而不是笼统的"第三方"。
+        // 具体来源名比抽象声明更能说明"这不是本应用提供的"。
+        SourceNoticeBar(source = RESOURCE_TAB_SOURCES.getOrNull(tab) ?: "")
         Spacer(Modifier.height(Sp.base))
 
         when (tab) {
@@ -289,6 +367,9 @@ private fun ShinnkuRow(file: ShinnkuFile, vm: GameDetailViewModel, task: Downloa
             )
             Spacer(Modifier.height(Sp.tight))
             Row(verticalAlignment = Alignment.CenterVertically) {
+                // 来源标注：这条直链来自真红小站
+                Badge("shinnku", BadgeTone.Neutral)
+                Spacer(Modifier.width(Sp.tight))
                 Badge(file.type.label, BadgeTone.Neutral)
                 Spacer(Modifier.width(Sp.tight))
                 Text(
@@ -547,6 +628,14 @@ private fun KungalRow(
             )
             Spacer(Modifier.height(Sp.tight))
             Row(verticalAlignment = Alignment.CenterVertically) {
+                // 来源标注：这条资源来自哪个站。
+                //
+                // 放在 Badge 位置而不是标题里，是因为标题常常是
+                // 「[汉化] ネコぱら Vol.4 ～猫姉妹の日常～」这种长串，
+                // 再塞来源会把标题挤成每行四五个字。
+                // 用小号 Badge 与"官方"/类型标签并排，信息密度不变。
+                Badge("kungal", BadgeTone.Neutral)
+                Spacer(Modifier.width(Sp.tight))
                 if (res.official) {
                     Badge("官方", BadgeTone.Tertiary)
                     Spacer(Modifier.width(Sp.tight))

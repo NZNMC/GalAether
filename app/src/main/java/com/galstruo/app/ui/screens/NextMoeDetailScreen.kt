@@ -79,6 +79,11 @@ fun NextMoeDetailScreen(
     var error by remember(workId) { mutableStateOf<String?>(null) }
     // 重试计数器：+1 就重新触发 LaunchedEffect
     var reloadKey by remember(workId) { mutableStateOf(0) }
+    // 月幕反查的状态：查过了没？查到了没？
+    // 这两个变量决定要不要显示「鲲galgame 直搜」区块 ——
+    // 月幕命中时它会跳走，不该再白费一次第三方请求。
+    var ymgalChecked by remember(workId) { mutableStateOf(false) }
+    var ymgalFound by remember(workId) { mutableStateOf(false) }
 
     LaunchedEffect(workId, reloadKey) {
         loading = true
@@ -378,19 +383,31 @@ fun NextMoeDetailScreen(
                     }
 
                     // ============================================================
-                    // 游戏资源 —— 走月幕，不走 NextMoe
+                    // 游戏资源
                     // ============================================================
                     //
-                    // 用户明确要求的分工：
-                    // > 只要 gal 会社用 NextMoe，游戏资源这些应该用月幕呀
+                    // ## 两层策略（用户确认的方案）
                     //
-                    // 所以这里不是"用 NextMoe 的数据找资源"（那条路不通：
-                    // 资源在鲲galgame 上，跟着月幕 gid 走），
-                    // 而是**用作品名去月幕反查**，找到就跳过去。
+                    // **第一层**：先尝试走月幕（[YmgalResourceBridge]）
+                    // - 月幕有收录 → 自动跳过去，用户看到月幕页完整资源
+                    //   （三 tab：直链 / 鲲galgame / SearchGal + 评分 + 系列）
+                    // - 月幕没收录 → 这条桥什么都不显示（不产生任何 UI）
                     //
-                    // 为什么必须这一块：用户报过
-                    // > 发现页面的随机和时间轴 gal 点进去后只有介绍 没有下载那些
-                    // 根因就是这个页面从头到尾没有资源入口。
+                    // **第二层**：直接用作品名搜鲲galgame（[NextMoeResourceSection]）
+                    // - 这是用户明确要求补的：「月幕找不到的 gal，
+            //   NextMoe 页没有下载界面」
+                    // - 技术上成立：`KungalApi.searchResources(keyword)` 只按关键词搜，
+                    //   `resourceLinks(kungalId)` 只要 kungal 自己的 id，
+                    //   两条都不依赖月幕 gid
+                    //
+                    // ## 为什么两层都放（不是二选一）
+                    // 月幕收录时跳过去体验更好（有评分/系列/多源）。
+                    // 但跳转是**异步**的 —— 查询要几百毫秒，
+                    // 这期间用户看到的还是 NextMoe 页。如果只等跳转，
+                    // 那几百毫秒里页面下半截是空的。
+                    //
+                    // 所以两层同时挂：月幕那条命中就跳走（用户看不到下面），
+                    // 没命中就自然露出鲲galgame 的结果。互补，不冲突。
                     item(key = "resources") {
                         Column(Modifier.padding(top = Sp.section)) {
                             com.galstruo.app.ui.detail.YmgalResourceBridge(
@@ -400,7 +417,57 @@ fun NextMoeDetailScreen(
                                     ?: d.work.displayName,
                                 fallbackName = d.work.displayName,
                                 onOpenYmgalGame = onOpenYmgalGame,
+                                // 月幕命中就跳走 → 告诉下面那块别再查了
+                                onResolved = { ymgalHit ->
+                                    ymgalFound = ymgalHit != null
+                                    ymgalChecked = true
+                                },
                             )
+                        }
+                    }
+
+                    // ============================================================
+                    // 鲲galgame 直搜 —— 只在**月幕没收录**时出现
+                    // ============================================================
+                    //
+                    // 为什么用 `ymgalChecked && !ymgalFound` 而不是直接渲染：
+                    // 月幕查询要几百毫秒。这期间如果就开始查鲲galgame，
+                    // 而月幕随后命中了 → 用户被跳走，那次鲲galgame 请求白费。
+                    // 更糟的是它可能触发一次**不需要的第三方请求**。
+                    //
+                    // 所以先等月幕的结论（ymgalChecked），确认没收录才查鲲galgame。
+                    // 这个等待对用户无感 —— 月幕查询期间页面上方是加载态。
+                    if (ymgalChecked && !ymgalFound) {
+                        item(key = "resources_kungal") {
+                            val ctx = LocalContext.current
+                            Column(Modifier.padding(top = Sp.section)) {
+                                com.galstruo.app.ui.detail.NextMoeResourceSection(
+                                    searchName = d.work.localizedName?.takeIf { it.isNotBlank() }
+                                        ?: d.work.displayName,
+                                    fallbackName = d.work.displayName,
+                                    onOpenExternal = { resourceId ->
+                                        // 打开鲲galgame 原页面（resourceId = 0 时进搜索页）
+                                        val url = if (resourceId > 0) {
+                                            "https://www.kungal.com/galgame/resource/$resourceId"
+                                        } else {
+                                            val kw = java.net.URLEncoder.encode(
+                                                d.work.localizedName?.takeIf { it.isNotBlank() }
+                                                    ?: d.work.displayName,
+                                                "UTF-8",
+                                            )
+                                            "https://www.kungal.com/galgame/resource?keywords=$kw"
+                                        }
+                                        runCatching {
+                                            ctx.startActivity(
+                                                android.content.Intent(
+                                                    android.content.Intent.ACTION_VIEW,
+                                                    android.net.Uri.parse(url),
+                                                )
+                                            )
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
 

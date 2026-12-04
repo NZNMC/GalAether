@@ -161,6 +161,36 @@ data class UiSettings(
     val webdavUser: String = "",         // WebDAV 账号
     val webdavPassword: String = "",     // WebDAV 密码(只存本机,不上云)
     val lastSyncAt: Long = 0,            // 上次与云端同步的时间戳
+
+    // ---- 法律协议接受状态（见下方 LEGAL 区块）----
+
+    /**
+     * 用户接受法律文本的时间戳，`0L` = 从未接受。
+     *
+     * ## 为什么必须存"本机事实"，而不是一个布尔
+     * 时间戳本身就是证据：它是唯一能回答「这个用户在**什么时候**同意过
+     * **哪一版**协议」的记录。布尔值只能证明"同意过"，不能证明同意的是哪一版。
+     *
+     * ## 为什么绝对不进备份（`forBackup()`）
+     * 这是**本机事实**：某台设备上你点过"同意"这件事，不能随着云同步
+     * 复制到另一台设备上。否则用户买一台新手机、登录同一个账号，
+     * 新设备会直接跳过协议确认页 —— 那样这套机制就形同虚设。
+     *
+     * 所以 [com.galstruo.app.data.sync.UiSettings.forBackup] 的显式白名单里
+     * **故意没有这两个字段**，并且 [com.galstruo.app.data.sync.SyncData.apply]
+     * 在合并设置时也强制保留本机值（不只依赖白名单，做了双保险）。
+     */
+    val legalAcceptedAt: Long = 0L,
+
+    /**
+     * 用户接受的协议版本号。
+     *
+     * 与 [com.galstruo.app.core.Legal.CONSENT_VERSION] 比较：
+     * 不相等（例如协议发生重大修改、版本号被提升）时，重新弹出确认页。
+     *
+     * 默认 `0` 表示"没有任何版本被接受过"，与新装应用等价。
+     */
+    val legalAcceptedVersion: Int = 0,
 )
 
 class SettingsStore(private val context: Context) {
@@ -227,6 +257,8 @@ class SettingsStore(private val context: Context) {
             webdavUser = p[KEY_WEBDAV_USER] ?: "",
             webdavPassword = p[KEY_WEBDAV_PASSWORD] ?: "",
             lastSyncAt = p[KEY_LAST_SYNC_AT] ?: 0,
+            legalAcceptedAt = p[KEY_LEGAL_ACCEPTED_AT] ?: 0L,
+            legalAcceptedVersion = p[KEY_LEGAL_ACCEPTED_VERSION] ?: 0,
         )
     }
 
@@ -421,6 +453,30 @@ class SettingsStore(private val context: Context) {
     }
 
     /**
+     * 记录用户已接受法律文本。
+     *
+     * 只在用户**确实滑到底并点了「同意」**之后调用（见
+     * [com.galstruo.app.ui.screens.LegalConsentScreen]）。
+     *
+     * 写入的是**当前时间**而不是调用方传进来的值 —— 调用方（UI）不需要、
+     * 也不应该有能力伪造这个时间戳。
+     */
+    suspend fun acceptLegal(version: Int) {
+        context.dataStore.edit {
+            it[KEY_LEGAL_ACCEPTED_AT] = System.currentTimeMillis()
+            it[KEY_LEGAL_ACCEPTED_VERSION] = version
+        }
+    }
+
+    /** 清空接受状态（调试用；正常流程不会调用） */
+    suspend fun clearLegalAcceptance() {
+        context.dataStore.edit {
+            it[KEY_LEGAL_ACCEPTED_AT] = 0L
+            it[KEY_LEGAL_ACCEPTED_VERSION] = 0
+        }
+    }
+
+    /**
      * 批量套用云端同步下来的设置(从云端恢复用)。
      * 写回全部键,并同步刷新网络代理与下载目录的运行时配置。
      */
@@ -468,6 +524,16 @@ class SettingsStore(private val context: Context) {
             it[KEY_WEBDAV_USER] = s.webdavUser
             it[KEY_WEBDAV_PASSWORD] = s.webdavPassword
             it[KEY_LAST_SYNC_AT] = s.lastSyncAt
+            // ============================================================
+            // ★ 法律协议接受状态：**不从备份恢复，只保留本机值**
+            // ============================================================
+            //
+            // 三重防护里的一重（另两重：forBackup() 白名单不列这两个键；
+            // 本函数不写这两个键）。即便有人手工改备份 JSON 塞进
+            // legalAcceptedAt，也不会让新设备跳过协议确认页。
+            //
+            // 这里**故意什么都不写** —— 不是遗漏。改成"写入 s.legalAcceptedAt"
+            // 就等于把本机事实变成了可同步数据，机制立刻失效。
         }
         // 运行时配置立即生效(代理 / 下载目录)
         com.galstruo.app.data.network.NetConfig.update(s.proxyEnabled, s.proxyHost, s.proxyPort)
@@ -524,5 +590,11 @@ class SettingsStore(private val context: Context) {
         val KEY_WEBDAV_USER = stringPreferencesKey("webdav_user")
         val KEY_WEBDAV_PASSWORD = stringPreferencesKey("webdav_password")
         val KEY_LAST_SYNC_AT = longPreferencesKey("last_sync_at")
+
+        // ---- 法律协议接受状态（本机事实，**永不进备份**）----
+        // 见 UiSettings.legalAcceptedAt 的注释：这是唯一能证明
+        // 「某台设备上、某个时间、同意了哪一版协议」的记录。
+        val KEY_LEGAL_ACCEPTED_AT = longPreferencesKey("legal_accepted_at")
+        val KEY_LEGAL_ACCEPTED_VERSION = intPreferencesKey("legal_accepted_version")
     }
 }

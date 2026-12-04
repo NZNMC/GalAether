@@ -234,7 +234,26 @@ fun HomeScreen(
                 }
 
                 else -> {
-                    // ============ 今日推荐（大卡片）============
+                    // ============ 近期发售（大卡片）============
+                    //
+                    // ## 标题为什么从「今日推荐」改成「近期发售」
+                    //
+                    // 这是**产品层的风险控制**，不是文案洁癖。
+                    //
+                    // 「推荐」是一个有方向的动词：应用在替用户挑选、
+                    // 并暗示"这个值得玩"。如果被推荐的条目点进去就是
+                    // 第三方分享的资源链接，那么「推荐」这个词就把应用
+                    // 从"中立的检索工具"变成了"主动引导用户去取某个内容"。
+                    // 在帮助侵权的判断里，「明知 + 提供实质性帮助」中的
+                    // 「明知」更容易因为这种主动推荐而成立。
+                    //
+                    // 「近期发售」是**客观事实陈述**：这些作品确实在近期发售，
+                    // 数据来自月幕的公开接口，与应用是否建议你玩无关。
+                    // 同样，「热门经典」→「社区关注」、「猜你喜欢」→「随机看看」
+                    // 都是同一个方向：把主观推荐改成客观描述。
+                    //
+                    // 注意这不影响功能本身 —— 仍然会随机挑一批作品展示，
+                    // 只是不再宣称这是"应用推荐给你的"。
                     //
                     // 用户报：「首页有很大几率加载不出大卡片」。
                     //
@@ -250,8 +269,8 @@ fun HomeScreen(
                     if (uiSettings.showHomeDaily && homeViewModel.daily.isNotEmpty()) {
                         item(key = "daily_header") {
                             HomeSectionTitle(
-                                title = "今日推荐",
-                                badge = "算法",
+                                title = "近期发售",
+                                badge = "月幕数据",
                                 action = "换一批",
                                 // 必须用 rerollDaily 而不是 rollDaily。
                                 //
@@ -290,7 +309,7 @@ fun HomeScreen(
                         // ---- 加载中：占位，位置不跳 ----
                         item(key = "daily_header") {
                             HomeSectionTitle(
-                                title = "今日推荐",
+                                title = "近期发售",
                                 badge = null,
                                 action = null,
                                 onAction = {},
@@ -305,7 +324,7 @@ fun HomeScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 com.galstruo.app.ui.components.CenteredLoading(
-                                    message = "正在挑今天推荐的…",
+                                    message = "正在读取近期发售列表…",
                                     size = 40.dp,
                                 )
                             }
@@ -321,7 +340,7 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    "暂时挑不出推荐，点右边重试",
+                                    "暂时没有可展示的条目，点右边重试",
                                     style = AppText.meta,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f),

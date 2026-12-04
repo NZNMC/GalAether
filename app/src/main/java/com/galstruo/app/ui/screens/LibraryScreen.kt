@@ -136,8 +136,29 @@ fun LibraryScreen(
         val missing = LibraryStore.gidsMissingCover().take(20)
         if (missing.isEmpty()) return@LaunchedEffect
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            missing.forEach { gid ->
+            missing.forEachIndexed { index, gid ->
                 runCatching {
+                    // ============================================================
+                    // 这里唯一的批量循环，单独限速
+                    // ============================================================
+                    //
+                    // ## 为什么这里要限速而别处不限
+                    // 全项目的第三方请求默认**不限速**（见 ThirdPartyThrottle 类注释）——
+                    // 因为正常浏览路径（详情页发 3~4 个请求）限速会把白屏拖到数秒。
+                    //
+                    // 但这里是**唯一真正的批量循环**：进游戏库时最多连续补 20 个封面。
+                    // 这种"一次操作打出 20 个请求"的形态，才是有法律意义的
+                    // 「批量获取」特征。所以只在这里加间隔。
+                    //
+                    // ## 为什么 200ms
+                    // 20 个 × 200ms = 4 秒，分散在后台不影响用户（封面陆续出来）。
+                    // 而如果完全无间隔，20 个请求会在几十毫秒内打出去，
+                    // 那是明确的"机器行为"特征。
+                    //
+                    // ## 第一个不等待
+                    // index > 0 才 delay —— 第一个立刻发，用户感知不到启动延迟。
+                    if (index > 0) kotlinx.coroutines.delay(200L)
+
                     // 走 Repository 而不是 Api：它带缓存，
                     // 详情页刚看过的话这里直接命中，不会重复打网络。
                     val detail = com.galstruo.app.data.ymgal.YmgalRepository.detail(gid)

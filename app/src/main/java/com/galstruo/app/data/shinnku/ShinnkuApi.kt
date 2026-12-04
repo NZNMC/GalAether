@@ -9,6 +9,7 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import com.galstruo.app.core.readJson
+import com.galstruo.app.core.ThirdPartyThrottle
 
 /**
  * 真红小站(shinnku.com)资源搜索。
@@ -41,9 +42,19 @@ object ShinnkuApi {
         """\{\\"id\\":\\"([^\\]+)\\",\\"info\\":\{\\"file_path\\":\\"([^\\]+)\\",\\"upload_timestamp\\":(\d+),\\"file_size\\":(\d+)\}\}"""
     )
 
+    /**
+     * 对 shinnku.com 的请求节流（每秒最多 1 次）。
+     *
+     * 这个站是个人维护的资源索引，搜索页是服务端渲染的整页 HTML ——
+     * 一次搜索就是一次完整的页面渲染开销。连发几次就可能给它造成
+     * 可感知的负担。详见 [ThirdPartyThrottle] 的类注释。
+     */
+    private val throttle = ThirdPartyThrottle.forResourceSite("shinnku")
+
     /** 按关键词搜索资源文件(最多返回站点内嵌的 200 条) */
     suspend fun searchFiles(keyword: String): List<ShinnkuFile> = withContext(Dispatchers.IO) {
         val query = URLEncoder.encode(keyword, "UTF-8")
+        throttle.acquire()
         val request = Request.Builder()
             .url("https://www.shinnku.com/search?q=$query")
             .header("User-Agent", UA)
