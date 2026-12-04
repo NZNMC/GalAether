@@ -1,6 +1,6 @@
 # GalAether
 
-安卓 Galgame 资源商店 App(个人自用项目)。
+安卓 Galgame 资源商店 App(个人自用项目 vibe coding！！！)。
 
 > 新版本通过 [Releases](../../releases) 发布(含 APK),应用内「检查更新」即从此处获取。
 
@@ -25,7 +25,6 @@
 | 游戏信息(名称/封面/简介/标签) | 月幕Galgame | 官方 API(OAuth2 公开凭据) |
 | 直链下载 | 真红小站 shinnku.com | 网页解析,免登录 |
 | 网盘资源链接 | 鲲galgame kungal.com | 网页解析,链接复制/唤起 |
-| 直链下载(扩展) | TouchGAL | 官方开发者 API(申请中) |
 
 ## 技术栈
 
@@ -98,5 +97,4 @@ gradlew assembleDebug
 请在下载后 24 小时内删除，支持正版，并通过官方渠道购买。
 使用本应用产生的任何后果由使用者自行承担。
 
-详见 [免责声明](docs/legal/DISCLAIMER.md)。
-
+详见 [免责声明](docs/legal/DISCLAIMER.md) 与 [权利人投诉指引](docs/legal/DMCA.md)。
