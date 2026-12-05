@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -91,6 +92,28 @@ fun ChannelScreen(
             onOpen = onOpenNextMoe,
             homeViewModel = homeViewModel,
             uiSettings = uiSettings,
+        )
+        return
+    }
+
+    // ============================================================
+    // 精品 galgame：独立分支
+    // ============================================================
+    //
+    // 为什么不能走下面的月幕逻辑：
+    // 那个分支的数据源是 `HomeChannelBuilder.build(latest, ...)`，
+    // 而 `latest` 是**月幕**数据 —— 月幕接口不返回评分，
+    // 所以按评分排的精品榜在那边根本算不出来。
+    //
+    // 精品榜的数据在 `homeViewModel.nmMustPlay`（NextMoe 多源评分聚合）。
+    if (channelKey == "mustplay") {
+        MustPlayChannelScreen(
+            title = channelTitle,
+            onBack = onBack,
+            onOpen = onOpenNextMoe,
+            works = homeViewModel.nmMustPlay,
+            loading = homeViewModel.nmLoading && homeViewModel.nmMustPlay.isEmpty(),
+            onRetry = { homeViewModel.loadNextMoe(uiSettings.nsfwAllowed) },
         )
         return
     }
@@ -452,6 +475,107 @@ private fun ChannelHouseCard(
                 style = AppText.metaTiny,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+// ============================================================
+// 精品 galgame 频道页
+// ============================================================
+
+/**
+ * 「精品 galgame」的完整列表。
+ *
+ * ## 数据来源
+ * `homeViewModel.nmMustPlay` —— NextMoe 多源评分聚合后按分排序。
+ *
+ * ## 为什么单独一个页面而不是复用月幕频道页
+ * 月幕频道页的数据是 `GameItem`（月幕模型），点击走 `onOpenGame`
+ * （月幕详情页路由 `game/{gid}`）。
+ * 而精品榜是 `NextMoeWork`，点击必须走 `onOpenNextMoe`（路由 `nm/{id}`）——
+ * 两套 ID 体系没有映射（NextMoe 的 refs 只有 vndb/dlsite，
+ * 没有月幕 gid），所以点错路由会打开错误的作品。
+ *
+ * 列表行复用 [GameListRow]（和游戏库同一套行样式），
+ * 保证"条目长什么样"全应用一致。
+ */
+@Composable
+private fun MustPlayChannelScreen(
+    title: String,
+    onBack: () -> Unit,
+    onOpen: (com.galstruo.app.data.nextmoe.NextMoeWork) -> Unit,
+    works: List<com.galstruo.app.data.nextmoe.NextMoeWork>,
+    loading: Boolean,
+    onRetry: () -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(pageBackground),
+    ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                top = com.galstruo.app.ui.kit.scrollTitleTopPadding(),
+                bottom = navBarTotalHeight,
+            ),
+        ) {
+            item(key = "bar") {
+                com.galstruo.app.ui.kit.ScrollTitle(
+                    title = title,
+                    subtitle = when {
+                        works.isNotEmpty() -> "${works.size} 部 · 按多源评分排"
+                        loading -> null
+                        else -> null
+                    },
+                    onBack = onBack,
+                )
+            }
+
+            when {
+                // 加载中且还没有任何数据 —— 只有这时才显示 loading。
+                // 已有数据时不显示（避免下拉时列表闪一下）
+                loading && works.isEmpty() -> item(key = "loading") {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(top = Sp.chunk),
+                    ) {
+                        com.galstruo.app.ui.components.InlineLoading(size = 20.dp)
+                    }
+                }
+
+                works.isEmpty() -> item(key = "empty") {
+                    EmptyState(
+                        icon = Icons.Rounded.Star,
+                        title = "暂无精品推荐",
+                        subtitle = "评分数据来自 NextMoe 多源聚合。" +
+                            "如果你的网络访问不了 NextMoe，" +
+                            "这个榜单会是空的 —— 其他频道不受影响。",
+                        action = {
+                            androidx.compose.material3.TextButton(onClick = onRetry) {
+                                Text("重试")
+                            }
+                        },
+                    )
+                }
+
+                else -> items(
+                    items = works,
+                    key = { "mp_${it.id}" },
+                ) { w ->
+                    // 用 GameItem 而不是自己拼行 —— 全应用的条目卡必须是
+                    // 同一个组件，否则"点进列表"和"点进首页卡片"看到的
+                    // 信息密度会不一致。
+                    //
+                    // 评分通过 toGameItem 带过去（那边已经从 qualityScore 映射）。
+                    GameListRow(
+                        item = com.galstruo.app.data.nextmoe.NextMoeRepository.toGameItem(w),
+                        onClick = { onOpen(w) },
+                    )
+                    RowDivider()
+                }
+            }
         }
     }
 }

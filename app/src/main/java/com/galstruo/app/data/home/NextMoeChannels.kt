@@ -225,6 +225,54 @@ object NextMoeChannels {
             .take(limit)
     }
 
+    /**
+     * 精品 galgame —— 按**真实评分**排序。
+     *
+     * ## 为什么需要这个频道
+     * 用户：
+     * > 我觉得首页不该只放近年的，要放精品 galgame
+     *
+     * 原来的 [classics] 是「按年份最老」——`sortedBy { it.releaseYear }`，
+     * 结果是「十年前的老作品」，**不等于精品**。一部 2013 年的无名作品
+     * 也会被排进"经典"，这是它一直不太有用的原因。
+     *
+     * ## 评分从哪来
+     * **月幕不提供评分**（实测：列表和详情接口都没有 score 字段，
+     * `GameItem.score` 恒为空）。所以只能基于 NextMoe 的多源评分，
+     * 见 [NextMoeWork.qualityScore]。
+     *
+     * ## 筛选条件（三个都要满足）
+     * 1. **有可用评分** —— 无评分的作品无法判断质量，不硬塞
+     * 2. **评分达门槛** —— 默认 7.5。实测 NextMoe 的 100 条样本里
+     *    VNDB 评分平均 7.08、≥7.5 的占 25%、≥8.0 只占 10%。
+     *    取 7.5 能在「够精」和「够多」之间平衡；8.0 会太少
+     * 3. **发售满 [minAge] 年** —— "精品"需要时间检验。
+     *    当年新作分数再高也可能是话题热度，不是经得起回味的作品。
+     *
+     * ## 为什么按评分降序而不是加权年份
+     * 用户要的是「精品」，不是「又老又好」。年份只做门槛，
+     * 进了门槛之后纯按质量排 —— 这比"给年份加权"更符合直觉，
+     * 也更容易解释（用户看到的就是分数从高到低）。
+     */
+    fun mustPlay(
+        pool: List<NextMoeWork>,
+        currentYear: Int,
+        limit: Int = 12,
+        minScore: Double = 7.5,
+        minAge: Int = 3,
+    ): List<NextMoeWork> {
+        return pool
+            .filter { w ->
+                val score = w.qualityScore ?: return@filter false
+                if (score < minScore) return@filter false
+                // 年份门槛：发售不足 minAge 年的不算"精品"（还可能只是热度）
+                val y = w.releaseYear ?: return@filter false
+                y > 1900 && (currentYear - y) >= minAge
+            }
+            .sortedByDescending { it.qualityScore }
+            .take(limit)
+    }
+
     /** 全年龄。用 content_limit 是展示轴，比 content_rating 更贴合"能不能给用户看" */
     fun allAges(pool: List<NextMoeWork>, limit: Int = 12): List<NextMoeWork> {
         return pool.filter { !it.isAdult }.take(limit)

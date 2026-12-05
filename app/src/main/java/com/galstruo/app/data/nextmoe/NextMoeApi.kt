@@ -172,7 +172,19 @@ object NextMoeApi {
      */
     suspend fun works(
         q: String? = null,
-        include: String = "covers,companies",
+        /**
+         * 要包含的关联块。
+         *
+         * ## 为什么默认带上 `ratings`
+         * 首页的「精品」推荐要按评分排序，而**月幕接口根本不返回评分**
+         * （实测列表 `open/archive/game` 与详情 `open/archive?gid=` 都没有
+         * score 字段，`GameItem.score` 一直是空的）。
+         * 所以 NextMoe 是唯一的评分来源。
+         *
+         * 带上 `ratings` 后列表接口直接给评分，**不需要为每部作品再查详情**
+         * —— 实测 100 条带评分只有 164 KB / 2.6s，成本可接受。
+         */
+        include: String = "covers,companies,ratings",
         companyId: String? = null,
         nsfw: Boolean = false,
         limit: Int = 20,
@@ -368,8 +380,33 @@ object NextMoeApi {
             companyLogoUrl = companyLogo?.strOrNull("url"),
             // 该会社名下作品总数（NextMoe 自己统计的，可直接用来排热度）
             companyWorkCount = company?.intOrNull("work_count") ?: 0,
+            // 评分：只有调用方传了 include=ratings 才有内容。
+            // 首页「精品」排序依赖它 —— 月幕不提供评分，这是唯一来源。
+            ratings = parseRatingsOf(o),
         )
     }
+
+    /**
+     * 从 work 对象里解析 ratings 数组。
+     *
+     * 抽成独立函数是为了让 [parseWork]（列表）和详情解析共用同一套逻辑 ——
+     * 两处各写一份必然漂移（`vote_count` 这个键名就踩过一次）。
+     */
+    private fun parseRatingsOf(o: JsonObject): List<NextMoeRating> =
+        o.getAsJsonArray("ratings")
+            ?.mapNotNull { el ->
+                runCatching {
+                    val r = el.asJsonObject
+                    NextMoeRating(
+                        source = r.strOrNull("source") ?: return@runCatching null,
+                        score = r.get("score")?.takeIf { !it.isJsonNull }?.asDouble,
+                        // 字段名是 vote_count（实测），count 是旧猜测，留作兜底
+                        count = r.get("vote_count")?.takeIf { !it.isJsonNull }?.asInt
+                            ?: r.get("count")?.takeIf { !it.isJsonNull }?.asInt,
+                    )
+                }.getOrNull()
+            }
+            ?: emptyList()
 
     /**
      * 解析作品详情。
@@ -592,12 +629,80 @@ data class NextMoeWork(
      * 后者取决于拉了多少页，会社墙的排序会随分页数量漂移。
      */
     val companyWorkCount: Int = 0,
+    /**
+     * 各源评分（VNDB / Bangumi / ErogameScape / DLsite / HLTB / NextMoe）。
+     *
+     * ## 为什么列表里要带这个
+     * 首页要做「精品」推荐，而**月幕接口根本不返回评分**
+     * （实测：列表 `open/archive/game` 和详情 `open/archive?gid=` 都没有
+     * score 字段，`GameItem.score` 一直是空的 —— 连搜索页的「最高评分」
+     * 排序都是失效的）。
+     *
+     * NextMoe 是唯一有真实评分的来源：`include=ratings` 之后列表接口
+     * 直接返回，实测 100 条里 94 条有 VNDB 评分，一次请求 164 KB / 2.6s。
+     * 所以「精品」只能基于这里的评分算，不需要额外查详情。
+     *
+     * ## 为什么默认空列表
+     * 不是所有调用都带 `include=ratings`（会社墙不需要评分，
+     * 带上会白白增加响应体积）。空列表 = 「这次没请求评分」，
+     * 调用方据此判断要不要用评分排序。
+     */
+    val ratings: List<NextMoeRating> = emptyList(),
 ) {
     /** 优先中文名，其次原名 */
     val title: String get() = localizedName?.takeIf { it.isNotBlank() } ?: displayName
 
     /** 是否成人内容。两个字段任一命中都算，宁可多过滤 */
     val isAdult: Boolean get() = contentLimit == "nsfw" || contentRating == "r18"
+
+    /**
+     * 「精品度」评分（0~10）。无可用评分返回 null。
+     *
+     * ## 为什么不直接用 VNDB 一个源
+     * 单源会偏：VNDB 的样本偏英文圈口味，Bangumi 偏中文圈，
+     * ErogameScape 是日文圈老玩家。三者都有的作品最可信。
+     *
+     * ## 归一化
+     * 各源刻度不同（VNDB 10 分制、Bangumi 10 分制、
+     * ErogameScape 100 分制、DLsite 5 分制、HLTB 小时数的百分比）。
+     * 先各自归一到 0~10 再加权，**不能直接平均原始值** ——
+     * 那会让 100 分制的 ErogameScape 独占权重。
+     *
+     * ## 加权依据
+     * 权重按「样本可靠度」给：
+     * - VNDB（10 分制，样本量大）：1.0
+     * - Bangumi（10 分制，中文圈）：0.9
+     * - ErogameScape（100 分制，日文圈核心玩家）：0.8
+     * - DLsite（5 分制，偏同人）：0.4（权重低，因为打分习惯偏松）
+     * - NextMoe 自己的聚合：0.5
+     * HLTB 是时长不是质量，不参与。
+     *
+     * ## 样本量门槛
+     * `vote_count < 30` 的源不参与 —— 几十个人打出的 9.5 分不可信。
+     */
+    val qualityScore: Double?
+        get() {
+            var sum = 0.0
+            var weight = 0.0
+            ratings.forEach { r ->
+                val s = r.score ?: return@forEach
+                val votes = r.count ?: 0
+                if (votes < 30) return@forEach
+
+                val norm = when (r.source.lowercase()) {
+                    "vndb" -> s to 1.0
+                    "bangumi" -> s to 0.9
+                    "erogamescape" -> (s / 10.0) to 0.8   // 100 分制
+                    "dlsite" -> (s / 5.0 * 10.0) to 0.4   // 5 分制
+                    "nextmoe" -> s to 0.5
+                    else -> return@forEach                 // hltb 等非质量指标
+                }
+                if (norm.first <= 0.0) return@forEach
+                sum += norm.first * norm.second
+                weight += norm.second
+            }
+            return if (weight > 0.0) sum / weight else null
+        }
 
     /**
      * 大卡片的图。

@@ -77,6 +77,22 @@ class HomeViewModel : ViewModel() {
     var nmClassics by mutableStateOf<List<com.galstruo.app.data.nextmoe.NextMoeWork>>(emptyList())
         private set
 
+    /**
+     * 精品 galgame —— 按真实评分排序。
+     *
+     * 与 [nmClassics] 的区别：
+     * - [nmClassics] 是「十年前的老作品」（纯年份）
+     * - 这个是「评分高的作品」（纯质量，年份只做门槛）
+     *
+     * 用户要的是后者：
+     * > 我觉得首页不该只放近年的，要放精品 galgame
+     *
+     * 评分来自 NextMoe 多源聚合（VNDB/Bangumi/ErogameScape…），
+     * 因为月幕不提供任何评分字段。
+     */
+    var nmMustPlay by mutableStateOf<List<com.galstruo.app.data.nextmoe.NextMoeWork>>(emptyList())
+        private set
+
     /** 全年龄 */
     var nmAllAges by mutableStateOf<List<com.galstruo.app.data.nextmoe.NextMoeWork>>(emptyList())
         private set
@@ -131,7 +147,16 @@ class HomeViewModel : ViewModel() {
                 // 代价：多 3 次请求。但 NextMoe 有 5 分钟缓存（NextMoeRepository），
                 // 而且这几个请求是串行的，不会打满限流。
                 // 申请了 nmk_ 密钥的话是 60 次/分，完全够。
-                while (pages < 6) {
+                // ## 为什么从 6 页加到 10 页
+                //
+                // 精品榜要按评分筛选（≥7.5 且发售满 3 年），而实测评分分布里
+                // ≥7.5 的只占 25%、≥8.0 只占 10%。6 页 240 部筛完可能只剩
+                // 五六部高分且够老的作品，撑不满一屏。
+                //
+                // 10 页 = 400 部，按 25% 命中率约 100 部合格，足够挑 12 部。
+                // 代价：多 4 次请求，但仓库有 5 分钟缓存，且是串行请求，
+                // 不会打满 NextMoe 的 30 次/分限额。
+                while (pages < 10) {
                     val page = runCatching {
                         NextMoeRepository.browse(nsfw = showNsfw, limit = 40, cursor = cursor)
                     }.getOrNull() ?: break
@@ -155,6 +180,9 @@ class HomeViewModel : ViewModel() {
                 nmRecent = com.galstruo.app.data.home.NextMoeChannels.recentReleases(pool, 12)
                 nmThisMonth = com.galstruo.app.data.home.NextMoeChannels.thisMonth(pool, year, month, 12)
                 nmClassics = com.galstruo.app.data.home.NextMoeChannels.classics(pool, year, 12)
+                // 精品榜：按真实评分排，评分门槛 7.5、发售满 3 年
+                // （实测 NextMoe 样本平均 7.08，≥7.5 占 25%，够撑满一屏）
+                nmMustPlay = com.galstruo.app.data.home.NextMoeChannels.mustPlay(pool, year, 12)
                 nmAllAges = com.galstruo.app.data.home.NextMoeChannels.allAges(pool, 12)
                 nmLocalized = com.galstruo.app.data.home.NextMoeChannels.localized(pool, 12)
 

@@ -492,6 +492,70 @@ fun HomeScreen(
                         }
                     }
 
+                    // ============================================================
+                    // 精品 galgame —— 放在所有频道**最前面**
+                    // ============================================================
+                    //
+                    // 用户要求：
+                    // > 我觉得首页不该只放近年的，要放精品 galgame
+                    //
+                    // 之前首页的分组逻辑是「按题材/年代切月幕数据」，
+                    // 全是近几年新作，而且**没有任何质量筛选** ——
+                    // 月幕接口不返回评分，根本没法判断好坏。
+                    //
+                    // 这个频道的数据来自 NextMoe 的多源评分
+                    // （VNDB / Bangumi / ErogameScape / DLsite 加权，
+                    // 见 NextMoeWork.qualityScore）：
+                    // - 门槛：加权评分 ≥ 7.5
+                    // - 门槛：发售满 3 年（"精品"要经得起时间）
+                    // 所以它是首页唯一一个**按质量排**的区块。
+                    //
+                    // 放在最前面是因为用户打开应用最想看的是"有什么值得玩"，
+                    // 而不是"最近发了什么"。后者的价值随时间衰减，
+                    // 前者的价值不会。
+                    if (homeViewModel.nmMustPlay.isNotEmpty()) {
+                        item(key = "mustplay_header") {
+                            val glowColor = com.galstruo.app.ui.kit.rememberCoverGlow(
+                                imageUrl = homeViewModel.nmMustPlay.firstOrNull()?.coverUrl,
+                            )
+                            Box {
+                                com.galstruo.app.ui.kit.CoverGlow(
+                                    color = glowColor,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(180.dp),
+                                    intensity = 0.22f,
+                                )
+                                HomeSectionTitle(
+                                    title = "精品 galgame",
+                                    badge = "按评分",
+                                    // 「全部」进去是按评分排的完整列表。
+                                    // 注意：这里**不**跳月幕频道（那边没有评分数据），
+                                    // 而是复用 houses 之外的独立 key，由 ChannelScreen 处理。
+                                    action = "全部",
+                                    onAction = { onOpenChannel("mustplay", "精品 galgame") },
+                                )
+                            }
+                        }
+                        item(key = "mustplay_list") {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = Sp.wide),
+                                horizontalArrangement = Arrangement.spacedBy(26.dp),
+                            ) {
+                                // 每 3 个一组竖排，与月幕频道的排布一致
+                                homeViewModel.nmMustPlay.chunked(3)
+                                    .forEachIndexed { i, group ->
+                                        item(key = "mustplay_slide_$i") {
+                                            GameNmSlide(
+                                                works = group,
+                                                onClick = onOpenNextMoe,
+                                            )
+                                        }
+                                    }
+                            }
+                        }
+                    }
+
                     // ============ 月幕频道（保留作兜底）============
                     // NextMoe 挂了也不至于首页全空
                     channels.forEach { channel ->
@@ -724,11 +788,20 @@ private fun GameNmSlide(
 /**
  * 一条作品的元信息行。
  *
- * 只用**真实字段**拼：发售日、是否全年龄、有没有中文名。
+ * 只用**真实字段**拼：评分、发售日、是否全年龄、有没有中文名。
  * 不猜题材（那需要标签，条目卡上没加载）。
+ *
+ * ## 评分放第一位
+ * 「精品」榜里评分是用户最关心的判断依据 —— 放在最前面，
+ * 一眼扫过去就能看出为什么这部被推荐。
+ * 没有评分的作品（NextMoe 未收录评分）不显示这一项，不编造。
  */
 private fun nmMetaLine(w: com.galstruo.app.data.nextmoe.NextMoeWork): String {
     val parts = mutableListOf<String>()
+    // 评分：保留一位小数。qualityScore 是 0~10 的多源加权值
+    w.qualityScore?.let { s ->
+        parts.add("%.1f 分".format(s))
+    }
     w.releaseDate?.take(7)?.let { parts.add(it) }
     parts.add(if (w.isAdult) "限制级" else "全年龄")
     if (!w.localizedName.isNullOrBlank()) parts.add("有中文名")

@@ -242,7 +242,13 @@ object NextMoeRepository {
             releaseDate = w.releaseDate,
             haveChinese = !w.localizedName.isNullOrBlank(),
             restricted = w.isAdult,
-            score = null,
+            // 评分：之前硬编码 null，导致 `GameListRow` 里那个
+            // `item.scoreValue?.let { add(MetaPart.Score(it)) }` 永远不生效 ——
+            // 明明 NextMoe 有 6 个源的评分，界面上却一个都看不到。
+            //
+            // 现在带过去：`GameItem.scoreValue` 会解析成 Float 并过滤掉 0，
+            // 所以没有评分的作品自然不显示这一项，不会出现 "0.0 分"。
+            score = w.qualityScore?.let { "%.1f".format(it) },
         )
     }
 
