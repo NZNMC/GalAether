@@ -1,7 +1,7 @@
 # GalAether 隐私政策
 
-> **文档版本**：v1.0（草案）
-> **生效日期**：`[待填写：YYYY-MM-DD]`
+> **文档版本**：v1.0
+> **生效日期**：2026-12-05
 > **适用应用**：GalAether（包名 `com.galstruo.app`）
 > **适用版本**：自 `versionName 1.3.1` / `versionCode 35` 起
 > **文档编号**：GAL-LEGAL-03

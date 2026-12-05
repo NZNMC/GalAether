@@ -1,7 +1,7 @@
 # GalAether 第三方开源许可
 
-> **文档版本**：v1.0（草案）
-> **生效日期**：`[待填写：YYYY-MM-DD]`
+> **文档版本**：v1.0
+> **生效日期**：2026-12-05
 > **适用应用**：GalAether（包名 `com.galstruo.app`）
 > **适用版本**：自 `versionName 1.3.1` / `versionCode 35` 起
 > **文档编号**：GAL-LEGAL-04
@@ -582,7 +582,7 @@ cat app/build.gradle.kts engine/build.gradle
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
-| v1.0 | `[待填写]` | 初版。基于 `releaseRuntimeClasspath` 的 192 个真实构件核查生成 |
+| v1.0 | 2026-12-05 | 初版。基于 `releaseRuntimeClasspath` 的 192 个真实构件核查生成 |
 
 ---
 
