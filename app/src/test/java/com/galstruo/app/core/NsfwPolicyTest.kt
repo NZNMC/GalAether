@@ -1,0 +1,272 @@
+package com.galstruo.app.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * NSFW 年龄门禁的**判据守卫**。
+ *
+ * ## 这个测试在守什么
+ *
+ * `NsfwPolicy` 里那四个纯函数是整套门禁的**唯一**判据来源。
+ * 它们本身很短，短到"看起来不需要测试" —— 但正因为短，
+ * 任何一处逻辑写反都不会被发现：
+ *
+ * ```
+ *   fun canShowNsfw(requested, at, ver) = requested && isAgeConfirmed(at, ver)
+ *                                              ↑ 少写这半个条件
+ * ```
+ *
+ * 少了 `requested &&` → 用户关掉开关，内容依然显示。
+ * 少了 `isAgeConfirmed(...)` → **整套门禁完全失效**，
+ * 而且从代码上看起来"逻辑还在"。
+ *
+ * 上面第二种是最危险的：它不会崩溃、不会报错、UI 也"正常"，
+ * 只是年龄确认从没被检查过。所以这组测试的核心就是
+ * **逐个组合地把两个条件的四种状态都钉死**。
+ *
+ * ## 为什么放在 core 包而不是 data 包
+ * `NsfwPolicy` 在 `core`，而且**不依赖 Android**（没有 Context / DataStore）。
+ * 这是刻意的：判据必须能在纯 JVM 单元测试里跑，
+ * 否则就只能靠 instrumentation test，那在 CI 里既慢又常被跳过。
+ */
+class NsfwPolicyTest {
+
+    // ============================================================
+    // isAgeConfirmed：确认与否
+    // ============================================================
+
+    @Test
+    fun `时间戳为 0 表示从未确认`() {
+        // 新装应用 / 清数据 / 从旧版本升级上来 —— 都落在这个状态
+        assertFalse(
+            NsfwPolicy.isAgeConfirmed(0L, NsfwPolicy.CONFIRM_VERSION),
+        )
+    }
+
+    @Test
+    fun `时间戳非 0 且版本一致表示已确认`() {
+        assertTrue(
+            NsfwPolicy.isAgeConfirmed(1_756_000_000_000L, NsfwPolicy.CONFIRM_VERSION),
+        )
+    }
+
+    @Test
+    fun `版本落后要求重新确认`() {
+        // 告知文本升级过：老用户点过的那一版已经不作数了
+        assertFalse(
+            NsfwPolicy.isAgeConfirmed(
+                1_756_000_000_000L,
+                NsfwPolicy.CONFIRM_VERSION - 1,
+            ),
+        )
+    }
+
+    @Test
+    fun `版本高于当前也算已确认`() {
+        // 用户曾用过更高版本的应用、又降级回来。
+        // 他确认过的告知比当前这份**更新**，没有理由要求他再确认一次旧的。
+        // 这条是刻意的前向兼容，不是笔误。
+        assertTrue(
+            NsfwPolicy.isAgeConfirmed(
+                1_756_000_000_000L,
+                NsfwPolicy.CONFIRM_VERSION + 1,
+            ),
+        )
+    }
+
+    @Test
+    fun `版本再高但时间戳为 0 仍然算未确认`() {
+        // 时间戳是"真的点过确认"的唯一证据。版本号单独存在没有意义 ——
+        // 它可能来自一份手工伪造的备份 JSON。
+        assertFalse(
+            NsfwPolicy.isAgeConfirmed(0L, NsfwPolicy.CONFIRM_VERSION + 5),
+        )
+    }
+
+    // ============================================================
+    // canShowNsfw：**这套机制的核心**
+    // ============================================================
+
+    /**
+     * 四种组合必须只有一种通过。
+     *
+     * ```
+     *   requested | confirmed | 期望
+     *   ----------|-----------|------
+     *   false     | false     | false   ← 默认状态
+     *   false     | true      | false   ← 确认过但关掉了开关
+     *   true      | false     | false   ← ★ 关键：想开但没确认过
+     *   true      | true      | true    ← 唯一允许显示的状态
+     * ```
+     *
+     * 第三行是**整套门禁存在的理由**。它对应的真实场景是：
+     * 用户导入了别人的备份（`showNsfw` 在白名单里，会跟着过来），
+     * 而这台设备从没做过年龄确认（时间戳不在白名单里，保持 0）。
+     */
+    @Test
+    fun `四种组合里只有 已请求且已确认 才允许显示`() {
+        val at = 1_756_000_000_000L
+        val ver = NsfwPolicy.CONFIRM_VERSION
+
+        assertFalse(
+            "没请求、没确认 —— 默认状态，必须不显示",
+            NsfwPolicy.canShowNsfw(requested = false, confirmedAt = 0L, confirmedVersion = 0),
+        )
+        assertFalse(
+            "确认过但用户关掉了开关 —— 必须不显示",
+            NsfwPolicy.canShowNsfw(requested = false, confirmedAt = at, confirmedVersion = ver),
+        )
+        assertFalse(
+            "★ 想开但本机没确认过 —— 必须是 false。" +
+                "这一条就是整套门禁的核心：若要它变 true，" +
+                "「从别人备份里继承 showNsfw=true」就能直接绕过年龄确认。",
+            NsfwPolicy.canShowNsfw(requested = true, confirmedAt = 0L, confirmedVersion = 0),
+        )
+        assertTrue(
+            "已请求且已确认 —— 唯一允许显示的状态",
+            NsfwPolicy.canShowNsfw(requested = true, confirmedAt = at, confirmedVersion = ver),
+        )
+    }
+
+    @Test
+    fun `请求为真但确认版本落后时不显示`() {
+        // 告知文本升级：用户之前确认过，但确认的是旧文本。
+        // 必须重新走一次确认流程，期间不显示。
+        assertFalse(
+            NsfwPolicy.canShowNsfw(
+                requested = true,
+                confirmedAt = 1_756_000_000_000L,
+                confirmedVersion = NsfwPolicy.CONFIRM_VERSION - 1,
+            ),
+        )
+    }
+
+    /**
+     * 从**别人的备份**恢复设置之后的状态。
+     *
+     * 这个场景要单独写一条测试，因为它是现实中唯一会自然产生
+     * "requested=true 且 confirmedAt=0" 的路径，而它恰好是最危险的那条：
+     *
+     * ```
+     *   A 手机：成年确认过 → 打开限制级 → 云同步/导出备份
+     *   新手机：登录同一账号恢复备份
+     *          → showNsfw 从备份里带过来 = true（它在白名单里，这是对的）
+     *          → nsfwAgeConfirmedAt 没跟过来 = 0（它不在白名单里，这也是对的）
+     *          → canShowNsfw 必须返回 false
+     * ```
+     *
+     * 若这条变红，说明年龄门禁可以被一次云同步直接绕过。
+     */
+    @Test
+    fun `从他人备份继承 showNsfw 但本机无确认记录时不得显示`() {
+        val restoredFromBackup = com.galstruo.app.data.UiSettings(
+            showNsfw = true,              // ← 备份带来的偏好
+            nsfwAgeConfirmedAt = 0L,      // ← 本机事实，备份带不过来
+            nsfwAgeConfirmVersion = 0,
+        )
+        assertFalse(
+            "备份里的 showNsfw=true 与本机的「没确认过」组合，必须判为不可显示",
+            restoredFromBackup.nsfwAllowed,
+        )
+        assertFalse(
+            "只问确认状态也必须是否",
+            restoredFromBackup.nsfwAgeConfirmed,
+        )
+    }
+
+    // ============================================================
+    // needsReconfirm：文案分流
+    // ============================================================
+
+    @Test
+    fun `从未确认时不是重新确认`() {
+        // 首次确认用「我已满 18 岁，继续」
+        assertFalse(NsfwPolicy.needsReconfirm(0L, 0))
+    }
+
+    @Test
+    fun `确认过旧版本时是重新确认`() {
+        assertTrue(
+            NsfwPolicy.needsReconfirm(
+                1_756_000_000_000L,
+                NsfwPolicy.CONFIRM_VERSION - 1,
+            ),
+        )
+    }
+
+    @Test
+    fun `确认过当前版本时不需要重新确认`() {
+        assertFalse(
+            NsfwPolicy.needsReconfirm(
+                1_756_000_000_000L,
+                NsfwPolicy.CONFIRM_VERSION,
+            ),
+        )
+    }
+
+    // ============================================================
+    // 分级文案的完整性
+    // ============================================================
+
+    @Test
+    fun `分级徽章用的是 R18 而不是 18+`() {
+        // 这是产品决策，但需要一个守卫：
+        // `18+` 在不同语境里既可读作"适合 18 岁以上"也可读作"18 岁以上才可"，
+        // 而 `R18` 是成文分级记号，不会误读。
+        // 若有人"顺手改回 18+"，这条会红 —— 那时应该是有意的决策，不是手滑。
+        assertEquals("R18", NsfwPolicy.GRADE_BADGE)
+    }
+
+    @Test
+    fun `告知文案都不为空且含关键信息`() {
+        // 空字符串会让详情页顶部条变成一条空红框 —— 比不显示更糟。
+        listOf(
+            "GRADE_TITLE" to NsfwPolicy.GRADE_TITLE,
+            "GRADE_DETAIL" to NsfwPolicy.GRADE_DETAIL,
+            "MASK_HINT" to NsfwPolicy.MASK_HINT,
+            "MASK_ACTION" to NsfwPolicy.MASK_ACTION,
+            "FIRST_SEEN_HINT" to NsfwPolicy.FIRST_SEEN_HINT,
+        ).forEach { (name, text) ->
+            assertTrue("$name 不能为空", text.isNotBlank())
+        }
+
+        // 适龄提示必须写明年龄门槛 —— 只写"限制级内容"不构成提示
+        assertTrue(
+            "GRADE_DETAIL 必须写明 18 周岁的门槛（未保法第七十五条的「适龄提示」）",
+            NsfwPolicy.GRADE_DETAIL.contains("18"),
+        )
+        // 一次性提示必须告诉用户**怎么关回去**，否则它只是噪音
+        assertTrue(
+            "FIRST_SEEN_HINT 必须提供关闭路径",
+            NsfwPolicy.FIRST_SEEN_HINT.contains("设置"),
+        )
+    }
+
+    @Test
+    fun `确认版本号是正数`() {
+        // 0 与「从未确认」的默认值撞车：若 CONFIRM_VERSION 被写成 0，
+        // 那么 confirmedAt=0 / confirmedVersion=0 会通过 isAgeConfirmed
+        // （因为 0 >= 0）—— 门禁在最开始就失效。
+        assertTrue(
+            "CONFIRM_VERSION 必须 >= 1，否则与「从未确认」的默认值无法区分",
+            NsfwPolicy.CONFIRM_VERSION >= 1,
+        )
+    }
+
+    @Test
+    fun `版本号为 0 的默认设置不会被误判为已确认`() {
+        // 直接验证上面那条风险：UiSettings 的默认值必须是「未确认」
+        val defaults = com.galstruo.app.data.UiSettings()
+        assertFalse(
+            "默认 UiSettings 必须判为未确认 —— 否则新装应用直接可以看限制级内容",
+            defaults.nsfwAgeConfirmed,
+        )
+        assertFalse(
+            "默认 UiSettings 的 nsfwAllowed 必须是 false",
+            defaults.nsfwAllowed,
+        )
+    }
+}

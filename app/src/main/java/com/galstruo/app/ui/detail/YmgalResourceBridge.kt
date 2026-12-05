@@ -165,7 +165,7 @@ fun YmgalResourceBridge(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = Sp.wide),
+                    .padding(horizontal = Sp.gutter),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 InlineLoading(size = 16.dp)
@@ -184,7 +184,7 @@ fun YmgalResourceBridge(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Sp.wide),
+                .padding(horizontal = Sp.gutter),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -205,7 +205,7 @@ fun YmgalResourceBridge(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = Sp.wide)
+                        .padding(horizontal = Sp.gutter)
                         .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 14.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .springClickable(pressScale = 0.98f) { onOpenYmgalGame(g) }
@@ -242,7 +242,7 @@ fun YmgalResourceBridge(
 
             // ---- 没查到 ----
             tried && notFound -> {
-                Column(Modifier.padding(horizontal = Sp.wide)) {
+                Column(Modifier.padding(horizontal = Sp.gutter)) {
                     Text(
                         "月幕还没收录这部作品，所以暂时没有下载",
                         style = AppText.meta,

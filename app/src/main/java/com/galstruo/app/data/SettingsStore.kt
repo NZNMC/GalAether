@@ -191,7 +191,101 @@ data class UiSettings(
      * 默认 `0` 表示"没有任何版本被接受过"，与新装应用等价。
      */
     val legalAcceptedVersion: Int = 0,
-)
+
+    // ============================================================
+    // NSFW 年龄门禁（本机事实，**永不进备份**，与 legalAcceptedAt 同类）
+    // ============================================================
+
+    /**
+     * 用户确认「我已满 18 周岁」的时间戳，`0L` = 从未确认。
+     *
+     * ## 为什么 [showNsfw] 一个布尔不够
+     *
+     * 旧实现里 `showNsfw` 只是一个**列表过滤器**：打开它，限制级作品就直接
+     * 出现在首页、分类、搜索里，中间没有任何告知、没有年龄确认、
+     * 也没有事后标记。这在合规上是站不住的 —— 理由见下方「法律背景」。
+     *
+     * 现在拆成两件事：
+     * - [showNsfw]      = **结果**：是否显示限制级内容
+     * - 本字段           = **依据**：用户什么时候、确认的是哪一版告知文本
+     *
+     * 只有拿到依据才允许翻转结果（见 [com.galstruo.app.core.NsfwPolicy]）。
+     *
+     * ## 为什么是时间戳而不是一个 `ageVerified: Boolean`
+     * 与 [legalAcceptedAt] 完全同一个理由：时间戳能回答「**什么时候**同意的
+     * **哪一版**告知」，布尔只能回答"同意过"。将来告知文本变化、或者需要
+     * 向平台/审核方说明"本机使用者确实被明确告知过"，时间戳是唯一证据。
+     *
+     * ## 为什么绝对不进备份（`forBackup()`）
+     * 年龄确认是**本机事实**，不是一项偏好。若它能随云同步/备份文件迁移：
+     *
+     * ```
+     * 用户在 A 手机确认过 18+ → 换新手机 → 登录同一账号恢复备份
+     * → 新设备 nsfwAgeConfirmedAt != 0 → 直接可以打开限制级内容
+     * → 这台新设备上的使用者（可能是未成年人）从未看到过任何年龄告知
+     * ```
+     *
+     * 所以 [com.galstruo.app.data.sync.UiSettings.forBackup] 的显式白名单里
+     * **故意没有本字段与 [nsfwAgeConfirmVersion]**，并且
+     * [com.galstruo.app.data.sync.SyncData.apply] 合并设置时强制保留本机值
+     * （双保险，与 legalAcceptedAt 同一套做法）。
+     */
+    val nsfwAgeConfirmedAt: Long = 0L,
+
+    /**
+     * 用户确认的那一版年龄告知文本的版本号。
+     *
+     * 与 [com.galstruo.app.core.NsfwPolicy.CONFIRM_VERSION] 比较：
+     * 落后就要求**重新确认**。什么情况下必须提升版本号：
+     * - 告知文本新增了用户义务或免责范围
+     * - 分级判据变化（例如从"只看 content_limit"改为同时看 content_rating）
+     * - 出现了新的地区性要求需要在文本里声明
+     *
+     * 默认 `0` 表示"没有任何版本被确认过"，与新装应用等价。
+     */
+    val nsfwAgeConfirmVersion: Int = 0,
+) {
+
+    /**
+     * **能不能真的显示限制级内容** —— 全应用唯一的判据入口。
+     *
+     * 等于 [com.galstruo.app.core.NsfwPolicy.canShowNsfw] 的绑定形式。
+     *
+     * ## 为什么不直接让调用方读 [showNsfw]
+     * 因为 `showNsfw` 只回答"用户想不想看"，不回答"可不可以给"。
+     * 两者只在**本机确认过成年**时才等价。而 `showNsfw` 是**进备份白名单**的字段
+     * （那是正确的：偏好应当跨设备），所以它完全可能在没有本机确认记录的情况下
+     * 从别人的备份里变成 true。直接读它的每一处都会变成一个合规缺口。
+     *
+     * 加这个派生属性之后，调用点写成 `uiSettings.nsfwAllowed` 就够了，
+     * 判据集中在一个地方，将来加地区开关/家长锁只改这里。
+     *
+     * 注意：这个属性**不覆盖** `if (uiSettings.showNsfw)` 这类过滤表达式——
+     * 那些地方应逐个换成 `nsfwAllowed`，见各列表页的改动。
+     */
+    val nsfwAllowed: Boolean
+        get() = com.galstruo.app.core.NsfwPolicy.canShowNsfw(
+            showNsfw,
+            nsfwAgeConfirmedAt,
+            nsfwAgeConfirmVersion,
+        )
+
+    /**
+     * 本机是否已确认过**当前版本**的年龄告知（不看 [showNsfw]）。
+     *
+     * 与 [nsfwAllowed] 的区别：
+     * - [nsfwAllowed] = 想显示 **且** 已确认 → 决定"内容出不出来"
+     * - 本属性       = 只问"确认过没有" → 决定"开关要不要弹对话框"
+     *
+     * 用户关掉开关后本属性仍是 true（确认记录不清除），
+     * 所以下次开启不需要再确认一次。
+     */
+    val nsfwAgeConfirmed: Boolean
+        get() = com.galstruo.app.core.NsfwPolicy.isAgeConfirmed(
+            nsfwAgeConfirmedAt,
+            nsfwAgeConfirmVersion,
+        )
+}
 
 class SettingsStore(private val context: Context) {
 
@@ -259,6 +353,8 @@ class SettingsStore(private val context: Context) {
             lastSyncAt = p[KEY_LAST_SYNC_AT] ?: 0,
             legalAcceptedAt = p[KEY_LEGAL_ACCEPTED_AT] ?: 0L,
             legalAcceptedVersion = p[KEY_LEGAL_ACCEPTED_VERSION] ?: 0,
+            nsfwAgeConfirmedAt = p[KEY_NSFW_AGE_CONFIRMED_AT] ?: 0L,
+            nsfwAgeConfirmVersion = p[KEY_NSFW_AGE_CONFIRM_VERSION] ?: 0,
         )
     }
 
@@ -287,6 +383,45 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setShowNsfw(on: Boolean) {
         context.dataStore.edit { it[KEY_SHOW_NSFW] = on }
+    }
+
+    /**
+     * 记录用户确认「我已满 18 周岁」。
+     *
+     * ## 为什么时间戳由这里写，而不是调用方传
+     * 与 [acceptLegal] 同一条理由：调用方（UI）不需要、也不应该有能力
+     * 伪造这个时间戳。这是"某台设备、某个时刻、确认了哪一版告知"的唯一证据，
+     * 让它只能由这个函数在用户真的点了确认之后产生。
+     *
+     * ## 为什么不顺手把 showNsfw 一起打开
+     * 两件事分开写，是为了让「确认」与「显示」在数据层面可独立观测：
+     * - 用户确认后**立刻**关闭应用 → 时间戳在、开关没开 → 下次开启不用再确认
+     * - 用户在设置里关掉开关 → 时间戳留着 → 下次开启不用再确认
+     *
+     * 如果把两件事塞进同一个 edit，写失败时会变成"开关开了但没有确认记录"，
+     * 而 [com.galstruo.app.core.NsfwPolicy.canShowNsfw] 会判定为不可显示 ——
+     * 用户看到的开关是开的、内容却不出来。分开写就不会有这个中间态。
+     */
+    suspend fun confirmNsfwAge(version: Int) {
+        context.dataStore.edit {
+            it[KEY_NSFW_AGE_CONFIRMED_AT] = System.currentTimeMillis()
+            it[KEY_NSFW_AGE_CONFIRM_VERSION] = version
+        }
+    }
+
+    /**
+     * 清空年龄确认记录（调试 / 用户主动"重新验证"用）。
+     *
+     * **不会**自动关闭 [setShowNsfw] —— 只要时间戳归零，
+     * [com.galstruo.app.core.NsfwPolicy.canShowNsfw] 就立即判定不可显示，
+     * 效果上等于内容马上隐藏。这里刻意不去动开关值，
+     * 保持"数据只表达事实、判据集中在一个函数里"的结构。
+     */
+    suspend fun clearNsfwAgeConfirmation() {
+        context.dataStore.edit {
+            it[KEY_NSFW_AGE_CONFIRMED_AT] = 0L
+            it[KEY_NSFW_AGE_CONFIRM_VERSION] = 0
+        }
     }
 
     suspend fun setProxy(enabled: Boolean, host: String, port: Int) {
@@ -534,6 +669,17 @@ class SettingsStore(private val context: Context) {
             //
             // 这里**故意什么都不写** —— 不是遗漏。改成"写入 s.legalAcceptedAt"
             // 就等于把本机事实变成了可同步数据，机制立刻失效。
+            //
+            // ---- NSFW 年龄确认：完全同理，也**故意不写** ----
+            //
+            // 注意上面有一行 `it[KEY_SHOW_NSFW] = s.showNsfw`。
+            // 那一行是**对的**："我想不想看限制级内容"是一个偏好，可以跟着备份走。
+            // 但"这台设备的使用者确认过成年"不能跟着走，所以
+            // nsfwAgeConfirmedAt / nsfwAgeConfirmVersion 在这里没有对应的写入行。
+            //
+            // 两者由 com.galstruo.app.core.NsfwPolicy.canShowNsfw 合并判定：
+            // 只要本机确认记录是 0，即便 showNsfw 从备份里带过来是 true，
+            // 限制级内容依然不显示。这就是"偏好可同步、事实不可同步"的落点。
         }
         // 运行时配置立即生效(代理 / 下载目录)
         com.galstruo.app.data.network.NetConfig.update(s.proxyEnabled, s.proxyHost, s.proxyPort)
@@ -596,5 +742,17 @@ class SettingsStore(private val context: Context) {
         // 「某台设备上、某个时间、同意了哪一版协议」的记录。
         val KEY_LEGAL_ACCEPTED_AT = longPreferencesKey("legal_accepted_at")
         val KEY_LEGAL_ACCEPTED_VERSION = intPreferencesKey("legal_accepted_version")
+
+        // ---- NSFW 年龄确认状态（本机事实，**永不进备份**）----
+        //
+        // 与上面两个 key 完全同一类：年龄确认是"某台设备上某人确认过"
+        // 这件事，不是偏好。它若随备份/云同步迁移，新设备就会静默跳过
+        // 年龄确认 —— 见 UiSettings.nsfwAgeConfirmedAt 的注释。
+        //
+        // ★ 这两个 key **不要**加进 applyAll()，也**不要**加进 forBackup() 白名单。
+        //   与 legalAcceptedAt 一样做三重防护：
+        //   ① forBackup() 白名单不列 ② applyAll() 不写 ③ SyncData.apply() 回填本机值
+        val KEY_NSFW_AGE_CONFIRMED_AT = longPreferencesKey("nsfw_age_confirmed_at")
+        val KEY_NSFW_AGE_CONFIRM_VERSION = intPreferencesKey("nsfw_age_confirm_version")
     }
 }

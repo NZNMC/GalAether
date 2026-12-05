@@ -93,7 +93,10 @@ fun ChannelScreen(
         return
     }
 
-    val latest = if (uiSettings.showNsfw) homeViewModel.latest
+    // ★ showNsfw → nsfwAllowed：必须读合并判据，见 UiSettings.nsfwAllowed 的注释。
+    // 直接读裸 showNsfw 会在"从别人备份里继承了 showNsfw=true、本机没确认成年"
+    // 的情况下把限制级内容放进频道页 —— 门禁在这一页就漏掉了。
+    val latest = if (uiSettings.nsfwAllowed) homeViewModel.latest
     else homeViewModel.latest.filterNot { it.restricted }
 
     val library by LibraryStore.entries.collectAsStateWithLifecycle()
@@ -120,8 +123,8 @@ fun ChannelScreen(
     }
 
     // 只算这一个频道。build() 是纯函数，重算成本可忽略。
-    val games = remember(latest, libMap, uiSettings.showNsfw, channelKey) {
-        val all = HomeChannelBuilder.build(latest, libMap, uiSettings.showNsfw)
+    val games = remember(latest, libMap, uiSettings.nsfwAllowed, channelKey) {
+        val all = HomeChannelBuilder.build(latest, libMap, uiSettings.nsfwAllowed)
         all.firstOrNull { it.key == channelKey }
             ?.slides
             ?.flatten()
@@ -211,8 +214,8 @@ private fun HousesChannelScreen(
     uiSettings: UiSettings,
 ) {
     // 会社数据复用首页已经加载的 NextMoe 作品，不额外发请求
-    LaunchedEffect(uiSettings.showNsfw) {
-        if (!homeViewModel.nmLoaded) homeViewModel.loadNextMoe(uiSettings.showNsfw)
+    LaunchedEffect(uiSettings.nsfwAllowed) {
+        if (!homeViewModel.nmLoaded) homeViewModel.loadNextMoe(uiSettings.nsfwAllowed)
     }
 
     val pool = remember(homeViewModel.nmRecent, homeViewModel.nmThisMonth) {

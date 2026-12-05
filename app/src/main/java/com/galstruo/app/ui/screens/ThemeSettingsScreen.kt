@@ -133,6 +133,8 @@ fun ThemeSettingsScreen(
     onOpenNetdiskLogin: (String) -> Unit = {},
     /** 打开「法律与许可」二级页面。null 时不显示该入口（详情页复用本组件时用得上）。 */
     onOpenLegal: (() -> Unit)? = null,
+    /** 打开开发者页。null 时不显示入口。 */
+    onOpenDeveloper: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var hue by remember(uiSettings.seedHue) {
@@ -280,8 +282,54 @@ fun ThemeSettingsScreen(
     var showLicense by remember { mutableStateOf(false) }
     var showDisclaimer by remember { mutableStateOf(false) }
     var showDevInfo by remember { mutableStateOf(false) }
-    // 开启 NSFW 的成年确认弹窗
+
+    // ============================================================
+    // NSFW 年龄门禁
+    // ============================================================
+    //
+    // 判据与法律理由见 com.galstruo.app.core.NsfwPolicy 的文件头，
+    // 这里只负责把「开关」和「确认」串起来。
+    //
+    // 关键点：**开关本身不直接写 showNsfw**。它问的是
+    // NsfwPolicy.isAgeConfirmed —— 没确认过就先把确认对话框拿出来，
+    // 确认之后才真正把开关打开（见下面的 onCheckedChange）。
+    //
+    // 两个状态：
+    // - showNsfwConfirm = 当前是否显示确认对话框
+    // - 对话框里的两个按钮各自决定"确认为真"还是"什么都不变"
     var showNsfwConfirm by remember { mutableStateOf(false) }
+
+    /** 首次确认还是重新确认（文案不同，但都必须走完整流程） */
+    val nsfwNeedsReconfirm = remember(uiSettings.nsfwAgeConfirmedAt, uiSettings.nsfwAgeConfirmVersion) {
+        com.galstruo.app.core.NsfwPolicy.needsReconfirm(
+            uiSettings.nsfwAgeConfirmedAt,
+            uiSettings.nsfwAgeConfirmVersion,
+        )
+    }
+
+    /** 本机是否已经确认过**当前版本**的年龄告知（不看 showNsfw） */
+    val nsfwAgeOk = uiSettings.nsfwAgeConfirmed
+
+    /**
+     * 用户拨动「显示限制级内容」开关时的**唯一入口**。
+     *
+     * 三个分支：
+     * 1. 关掉 → 直接关。**不清除确认时间戳** —— 下次开启不用重新确认
+     * 2. 想打开但没确认过 → 弹对话框，开关保持关闭
+     * 3. 想打开且已确认 → 直接打开
+     *
+     * 为什么不写成 `if (want && !nsfwAgeOk) { dialog = true }; if (want) setShowNsfw(want)`：
+     * 那样会先弹对话框、同时把开关也打开 —— 用户看到开关是开的、
+     * 内容是出来的，但对话框还挂在那里问"你满 18 了吗"。
+     * 顺序必须是"先确认，后生效"。
+     */
+    fun onToggleNsfw(want: Boolean) {
+        when {
+            !want -> scope.launch { settings.setShowNsfw(false) }
+            nsfwAgeOk -> scope.launch { settings.setShowNsfw(true) }
+            else -> showNsfwConfirm = true
+        }
+    }
 
     // 云同步:GitHub 登录 / WebDAV 配置 / 同步状态
     val syncStatus by SyncManager.status.collectAsStateWithLifecycle()
@@ -692,14 +740,22 @@ fun ThemeSettingsScreen(
                     Column(Modifier.weight(1f)) {
                         Text("显示限制级内容", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "关闭后,列表与搜索里会隐藏 18+ 作品",
+                            // ★ 文案改了。旧文案是「关闭后,列表与搜索里会隐藏 18+ 作品」——
+                            // 只描述了关闭的效果，没有说明**开启需要什么条件**。
+                            // 现在如实写清两件事：需要年龄确认、作品会带 R18 标记。
+                            if (nsfwAgeOk) {
+                                "已通过年龄确认。限制级作品会带 R18 标记显示，可随时关回"
+                            } else {
+                                "开启前需确认已满 18 周岁；默认关闭"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Switch(
-                        checked = uiSettings.showNsfw,
-                        onCheckedChange = { scope.launch { settings.setShowNsfw(it) } },
+                        // ★ checked 读的是 uiSettings.nsfwAllowed（合并判据），不是裸的 showNsfw。
+                        checked = uiSettings.nsfwAllowed,
+                        onCheckedChange = ::onToggleNsfw,
                     )
                 }
 
@@ -1058,18 +1114,26 @@ fun ThemeSettingsScreen(
                     Column(Modifier.weight(1f)) {
                         Text("显示限制级(NSFW)内容", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "关闭时,首页「最新发行」和「分类浏览」不显示限制级作品;搜索不受影响",
+                            if (nsfwAgeOk) {
+                                "已通过年龄确认，限制级作品会带 R18 标记显示。可随时关回"
+                            } else {
+                                "默认关闭。开启前需确认已满 18 周岁，并了解所在地区的相关规定"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Switch(
-                        checked = uiSettings.showNsfw,
-                        onCheckedChange = { want ->
-                            // 开启限制级内容前需确认成年
-                            if (want) showNsfwConfirm = true
-                            else scope.launch { settings.setShowNsfw(false) }
-                        },
+                        // ★ checked 读的是 NsfwPolicy 的合并判据（uiSettings.nsfwAllowed），
+                        // 不是裸的 showNsfw。
+                        //
+                        // 为什么：showNsfw 可能是从别人的备份里带过来的 true，
+                        // 而本机从没确认过成年。此时若 checked 直接读 showNsfw，
+                        // 开关会显示"开"，但内容实际被 canShowNsfw 判为不可显示 ——
+                        // 用户看到开关是开的、内容却不出来，会以为应用坏了。
+                        // 读合并判据则开关状态与实际行为始终一致。
+                        checked = uiSettings.nsfwAllowed,
+                        onCheckedChange = ::onToggleNsfw,
                     )
                 }
                 Spacer(Modifier.height(12.dp))
@@ -1625,6 +1689,23 @@ fun ThemeSettingsScreen(
                         },
                     ) { Text("查看") }
                 }
+                if (onOpenDeveloper != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("开发者", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "NZNMC · KurumiEstrella",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(onClick = onOpenDeveloper) { Text("查看") }
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 Row(
                     Modifier.fillMaxWidth(),
@@ -1802,17 +1883,77 @@ fun ThemeSettingsScreen(
             },
         )
     }
-    // 开启限制级内容的成年确认
+    // ============================================================
+    // NSFW 年龄确认对话框
+    // ============================================================
+    //
+    // ## 为什么这个对话框必须逐条讲清楚，而不是一句"你成年了吗"
+    // 旧版本只有一句话：「你确认已年满 18 周岁,并了解且遵守所在地区的
+    // 相关法律法规吗?」—— 三个问题：
+    //
+    // 1. **没有说明会发生什么**。用户不知道点"确认"之后应用会开始展示
+    //    成人内容。同意一个"自己不知道内容是什么"的条款，在法律上站不住。
+    // 2. **把两件事塞进一个问句**（成年 + 守法），用户没法分开回答。
+    // 3. **没有提到地区差异**。「所在地区的法律法规」太笼统，
+    //    某些地区完全禁止此类内容，用户在这里根本得不到可操作的信息。
+    //
+    // 现在拆成三条独立陈述（见 NSFW_CONFIRM_BODY），一条一个问题。
+    //
+    // ## 为什么按钮文案是「我已满 18 岁，继续」而不是「确定」
+    // 「确定」是一个**没有内容**的确认 —— 用户点它只是在关掉弹窗。
+    // 「我已满 18 岁」是一句**用户做出的陈述**，它才是这次确认的实质内容。
+    // 这一条在各国年龄验证的合规实践里是共识：按钮文本必须复述被确认的事实。
+    //
+    // ## 为什么"重新确认"和"首次确认"共用同一个对话框
+    // 内容完全一样（都是完整的告知），只是标题与按钮文案不同。
+    // 把告知文本按"是不是第一次"裁短，等于说"老用户不需要再知道一遍" ——
+    // 那与版本号机制（告知变化就要重新确认）自相矛盾。
     if (showNsfwConfirm) {
         AlertDialog(
             onDismissRequest = { showNsfwConfirm = false },
-            title = { Text("开启限制级内容") },
-            text = { Text("你确认已年满 18 周岁,并了解且遵守所在地区的相关法律法规吗?限制级内容仅供学习交流,版权归原作者所有,请支持正版。") },
+            title = {
+                Text(
+                    if (nsfwNeedsReconfirm) "告知已更新，请重新确认"
+                    else "开启限制级内容前请确认"
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        // ★ 文本来自 NsfwPolicy.CONFIRM_BODY —— 唯一来源。
+                        // 详情页的页内解锁对话框用的是同一份，
+                        // 两处各写一份必然漂移（见那边的注释）。
+                        com.galstruo.app.core.NsfwPolicy.CONFIRM_BODY,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        com.galstruo.app.core.NsfwPolicy.CONFIRM_RECORD_NOTE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
                     showNsfwConfirm = false
-                    scope.launch { settings.setShowNsfw(true) }
-                }) { Text("我已成年,开启") }
+                    scope.launch {
+                        // 顺序很重要：先落确认记录，再开开关。
+                        //
+                        // 反过来的话，两次 DataStore 写入之间存在一个极短窗口，
+                        // 此时 showNsfw=true 但确认记录还是 0 —— canShowNsfw 判 false，
+                        // 内容不显示。虽然只持续几毫秒，但若进程恰好在中间被杀，
+                        // 用户会得到一个"开关开着、内容不出"的持久状态。
+                        // 先写确认记录则任何中断点都落在"没开"而非"开了但无效"。
+                        settings.confirmNsfwAge(com.galstruo.app.core.NsfwPolicy.CONFIRM_VERSION)
+                        settings.setShowNsfw(true)
+                    }
+                }) {
+                    Text(
+                        if (nsfwNeedsReconfirm) "我仍已满 18 岁，继续"
+                        else "我已满 18 岁，继续"
+                    )
+                }
             },
             dismissButton = {
                 TextButton(onClick = { showNsfwConfirm = false }) { Text("取消") }
@@ -1875,6 +2016,19 @@ fun ThemeSettingsScreen(
         )
     }
 }
+
+/**
+ * 年龄确认告知文本已迁移到 [com.galstruo.app.core.NsfwPolicy.CONFIRM_BODY]。
+ *
+ * ## 为什么不留在这里
+ * 详情页（`GameDetailScreen`）点遮罩解锁时用的是**同一份告知**。
+ * 两处各写一份必然漂移：一处改了另一处没改，用户看到的两份告知不同 ——
+ * 那时「他同意的是哪一版」就回答不了了，而这正是
+ * [com.galstruo.app.core.NsfwPolicy.CONFIRM_VERSION] 要解决的问题。
+ *
+ * 所以文本、版本号、判定函数全部收在 NsfwPolicy 里，UI 层只负责显示。
+ * 修改告知文本前先读那边的 `CONFIRM_BODY` 注释（含何时必须提升版本号）。
+ */
 
 private const val PRIVACY_TEXT =
     "本应用(GalAether)为个人自用项目:不注册账号,不收集、不上传任何个人信息(包括姓名、手机号、邮箱、位置等),不含广告与统计埋点。\n\n" +

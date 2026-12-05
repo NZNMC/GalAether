@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.galstruo.app.data.UiSettings
+import com.galstruo.app.data.SettingsStore
 import com.galstruo.app.data.download.DownloadManager
 import com.galstruo.app.data.kungal.KungalAuth
 import com.galstruo.app.data.library.LibraryStore
@@ -36,6 +38,7 @@ import com.galstruo.app.data.local.FavoriteGame
 import com.galstruo.app.data.local.FavoriteStore
 import com.galstruo.app.data.local.HistoryStore
 import com.galstruo.app.data.ymgal.GameItem
+import kotlinx.coroutines.launch
 import com.galstruo.app.ui.components.ErrorState
 import com.galstruo.app.ui.components.ListSkeleton
 import com.galstruo.app.ui.components.OverlayTopBar
@@ -87,6 +90,25 @@ fun GameDetailScreen(
     },
     /** 打开网盘登录页（资源区发现需要登录时调用） */
     onOpenNetdiskLogin: (String) -> Unit = {},
+    /**
+     * 设置存储。**可选** —— 传了才能在本页内完成「解锁限制级内容」。
+     *
+     * ## 为什么详情页要能自己解锁
+     * 遮罩（[com.galstruo.app.ui.components.NsfwCoverMask]）上写着
+     * 「这部作品含限制级内容，点击了解」。如果点了之后只是跳到设置页、
+     * 让用户自己在十几项设置里找到那个开关，再回来 —— 那是把
+     * **一次点击**变成了"跳页 + 找选项 + 返回 + 重新找到这部作品"。
+     *
+     * 用户在这种情况下大概率会放弃，而**放弃的后果不是"看不到内容"** ——
+     * 是他不知道这条遮罩是应用坏了还是自己没设置对。所以遮罩必须可点、
+     * 点击后必须能在这里把事办完。
+     *
+     * ## 为什么是 nullable 而不是必填
+     * 详情页在**平板双栏**和**深链**两处会被单独组合，那些路径手里不一定有
+     * `SettingsStore`。传 null 时遮罩退化为静态（没有"点击了解"），
+     * 依然遮住内容 —— 宁可不给入口，也不给一个点了没反应的入口。
+     */
+    settings: SettingsStore? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -96,6 +118,26 @@ fun GameDetailScreen(
     val isFav = favorites.any { it.gid == gid }
     val starScale = favoriteStarScale(isFav)
     val entry = detailViewModel.entry
+
+    // ============================================================
+    // 限制级内容的页内解锁
+    // ============================================================
+    //
+    // 这个对话框与设置页的那个**是同一份告知**：
+    // 标题、正文（NsfwConfirmText.BODY）、按钮文案、写入的版本号全部共用。
+    //
+    // 为什么要共用而不是各写一份：告知文本是**法律文件**，
+    // 两处各写一份就必然漂移 —— 一处改了另一处没改，用户看到的两份告知不同。
+    // 那种情况下"他同意的是哪一版"就没法回答了。所以文本只有一个来源
+    // （见 NsfwConfirmText），版本号也只有一个（NsfwPolicy.CONFIRM_VERSION）。
+    var showInlineNsfwConfirm by remember { mutableStateOf(false) }
+
+    // 点遮罩时：有 settings 才能解锁，没有就什么都不做（遮罩也没给点击提示）
+    val onRevealNsfw: (() -> Unit)? = if (settings != null) {
+        { showInlineNsfwConfirm = true }
+    } else {
+        null
+    }
 
     // 打开详情自动记浏览历史。
     // key 必须是 gid 而不是整个 detail 对象 —— detail 是 data class,
@@ -197,7 +239,28 @@ fun GameDetailScreen(
                 //
                 // 其余全部折进「更多」，但每一项都带一句摘要，
                 // 让人知道点开有东西 —— 这是"藏"和"缺"的区别。
-                item { HeroSection(detail) }
+                item {
+                    // ============================================================
+                    // 限制级作品：分组标记 + 未解锁遮罩
+                    // ============================================================
+                    //
+                    // `uiSettings.nsfwAllowed` = showNsfw && 本机确认过成年。
+                    // 用它而不是裸的 showNsfw，见 UiSettings.nsfwAllowed 的注释。
+                    //
+                    // onReveal 目前是 null —— 详情页拿不到导航到设置页的回调
+                    // （那是 GalStoreApp 的职责），而这一层不该自己起协程去
+                    // 打开设置。此时遮罩仍然显示（静态，没有"点击了解"），
+                    // 用户看到的是"有东西被挡住了"，这与"什么都没发生"是
+                    // 两种完全不同的观感 —— 前者提示他去设置里找。
+                    HeroSection(
+                        detail = detail,
+                        restricted = detail.restricted,
+                        nsfwUnlocked = uiSettings.nsfwAllowed,
+                        // 有 settings 才给"点击了解"入口 —— 没有的话遮罩退化为
+                        // 静态（宁可不给入口，也不给一个点了没反应的入口）。
+                        onReveal = onRevealNsfw,
+                    )
+                }
                 item { SummarySection(detailViewModel) }
                 item {
                     MyRecordSection(
@@ -291,6 +354,11 @@ fun GameDetailScreen(
                             orgName = orgName,
                             orgGames = detailViewModel.orgGames,
                             onOpenGame = onOpenGame,
+                            // 限制级 + 未解锁 → 简介区出遮罩。
+                            // 与 HeroSection 的 nsfwUnlocked 用同一个判据，
+                            // 两处必须一致，否则会出现"封面遮了简介没遮"的错配。
+                            nsfwMasked = detail.restricted && !uiSettings.nsfwAllowed,
+                            onReveal = onRevealNsfw,
                         )
                     }
                 }
@@ -349,5 +417,62 @@ fun GameDetailScreen(
                     }
                 }
             },        )
+    }
+
+    // ============================================================
+    // 页内解锁确认（点遮罩时弹出）
+    // ============================================================
+    //
+    // ## 为什么这个对话框必须存在（而不是"点遮罩就跳设置页"）
+    // 遮罩文案是「这部作品含限制级内容，点击了解」—— 用户点它，
+    // 期待的答案是"我怎样才能看"，而不是"去另一个页面自己找开关"。
+    //
+    // 更要紧的是：跳走之后用户**回不来**这一部作品。
+    // 详情页路由是 `game/{gid}`，从设置页返回会回到首页而不是详情页 ——
+    // 用户得重新搜索、重新点进来。那个摩擦会让绝大多数人放弃。
+    //
+    // ## 与设置页对话框的关系
+    // 完全同一份告知（NsfwPolicy.CONFIRM_BODY）、同一个版本号。
+    // 唯一的区别是这里解锁后**留在当前页**，遮罩当场消失。
+    if (showInlineNsfwConfirm && settings != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showInlineNsfwConfirm = false },
+            title = { androidx.compose.material3.Text("开启限制级内容前请确认") },
+            text = {
+                androidx.compose.foundation.layout.Column {
+                    androidx.compose.material3.Text(
+                        com.galstruo.app.core.NsfwPolicy.CONFIRM_BODY,
+                        style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                    )
+                    androidx.compose.foundation.layout.Spacer(
+                        Modifier.height(12.dp)
+                    )
+                    androidx.compose.material3.Text(
+                        com.galstruo.app.core.NsfwPolicy.CONFIRM_RECORD_NOTE,
+                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    showInlineNsfwConfirm = false
+                    scope.launch {
+                        // 顺序与设置页一致：先落确认记录，再开开关。
+                        // 理由见 ThemeSettingsScreen 对应位置的注释 ——
+                        // 反过来会在中间态里出现"开关开了但内容不出"。
+                        settings.confirmNsfwAge(com.galstruo.app.core.NsfwPolicy.CONFIRM_VERSION)
+                        settings.setShowNsfw(true)
+                    }
+                }) {
+                    androidx.compose.material3.Text("我已满 18 岁，继续")
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { showInlineNsfwConfirm = false }
+                ) { androidx.compose.material3.Text("取消") }
+            },
+        )
     }
 }

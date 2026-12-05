@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.galstruo.app.ui.theme.AppText
+import androidx.compose.material.icons.rounded.Search
 
 /**
  * 首页大标题区:应用名 + 收录数 + 右上角鲲galgame 头像。
@@ -73,6 +74,17 @@ fun HomeHeader(
     titleOverride: String? = null,
     /** 覆盖副标题。null 时显示"已收录 N 部" */
     subtitleOverride: String? = null,
+    /**
+     * 点搜索按钮。null 时不显示搜索按钮（发现页/下载页等不需要搜索的场景）。
+     *
+     * ## 为什么放在头像**左侧**
+     * 用户明确要求：「在头像左侧加一个搜索按钮，随头像和标题上滑隐藏」。
+     *
+     * 放右侧会挤掉头像的视觉重量 —— 头像是"账号入口"，是身份锚点，
+     * 搜索是"动作"，按 Material 的层级惯例动作应该更靠近内容区。
+     * 而且头像带状态点（绿/琥珀），右边再放东西会让那一角变得嘈杂。
+     */
+    onSearchClick: (() -> Unit)? = null,
 ) {
     // 0 → 1 的进度,56dp 走完
     val p = (scrollOffset / 56f).coerceIn(0f, 1f)
@@ -86,6 +98,12 @@ fun HomeHeader(
     // 头像:后 60% 才淡,因为它同时是入口按钮,不该太早消失
     val avatarAlpha = (1f - ((p - 0.4f) / 0.6f).coerceIn(0f, 1f))
     val avatarScale = 1f - 0.12f * ((p - 0.4f) / 0.6f).coerceIn(0f, 1f)
+
+    // 搜索按钮与头像**完全同一条淡出曲线** ——
+    // 用户要求「随头像和标题上滑隐藏」，两者同步消失才是一个整体动作。
+    // 如果各用各的曲线，滚动时会看到"一个先没了另一个还在"的错位感。
+    val searchAlpha = avatarAlpha
+    val searchScale = avatarScale
 
     // 无动画版本:直接用计算值。加 animateFloatAsState 反而会让滚动"拖后腿"
     Row(
@@ -118,6 +136,17 @@ fun HomeHeader(
             }
         }
 
+        // ---- 搜索（在头像左侧）----
+        if (onSearchClick != null && searchAlpha > 0.01f) {
+            HeaderIconButton(
+                icon = Icons.Rounded.Search,
+                contentDescription = "搜索",
+                onClick = onSearchClick,
+                alpha = searchAlpha,
+                scale = searchScale,
+            )
+        }
+
         // ---- 鲲galgame 头像 ----
         if (avatarAlpha > 0.01f) {
             KungalAvatar(
@@ -128,6 +157,50 @@ fun HomeHeader(
                     .scale(avatarScale)
                     .then(Modifier),
                 alpha = avatarAlpha,
+            )
+        }
+    }
+}
+
+/**
+ * 顶栏图标按钮。与 [KungalAvatar] 同尺寸（40dp），保证两者视觉重量一致。
+ *
+ * ## 为什么触摸区 48dp 而视觉 40dp
+ * Material 规范要求最小 48dp 命中区。但顶栏里若真占 48dp，
+ * 和旁边 40dp 的头像放在一起会显得一大一小。
+ *
+ * 解法：外层 48dp 只做命中区（透明），内层 40dp 画视觉。
+ * 视觉与头像同高，手指容错反而比头像更大。
+ */
+@Composable
+private fun HeaderIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    alpha: Float,
+    scale: Float,
+) {
+    Box(
+        Modifier
+            .size(48.dp)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(40.dp)
+                .scale(scale)
+                .clip(CircleShape)
+                .background(
+                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f * alpha)
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon,
+                contentDescription = contentDescription,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
+                modifier = Modifier.size(21.dp),
             )
         }
     }

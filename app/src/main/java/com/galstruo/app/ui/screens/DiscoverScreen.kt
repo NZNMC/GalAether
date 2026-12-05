@@ -101,8 +101,11 @@ fun DiscoverScreen(
 
     // 数据来自共享的 HomeViewModel —— 首页已经拉过了，这里直接复用，
     // 不重复请求（NextMoe 匿名限流很紧，省一次是一次）
-    LaunchedEffect(uiSettings.showNsfw) {
-        if (!homeViewModel.nmLoaded) homeViewModel.loadNextMoe(uiSettings.showNsfw)
+    // ★ showNsfw → nsfwAllowed：拉数据的开关也必须走合并判据，
+    // 否则「本机没确认成年、但 showNsfw 从备份里带过来是 true」时会去请求
+    // nsfw=true 的目录，拿到限制级作品后靠下游过滤 —— 那是把门禁放在了下游。
+    LaunchedEffect(uiSettings.nsfwAllowed) {
+        if (!homeViewModel.nmLoaded) homeViewModel.loadNextMoe(uiSettings.nsfwAllowed)
     }
 
     val allWorks = remember(homeViewModel.nmRecent, homeViewModel.nmThisMonth) {

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -37,6 +38,10 @@ import com.galstruo.app.data.ymgal.GameDetail
 import com.galstruo.app.ui.components.Badge
 import com.galstruo.app.ui.components.BadgeTone
 import com.galstruo.app.ui.components.LocalShowJapaneseNames
+import com.galstruo.app.ui.components.NsfwBadge
+import com.galstruo.app.ui.components.NsfwCoverCornerMark
+import com.galstruo.app.ui.components.NsfwCoverMask
+import com.galstruo.app.ui.components.NsfwGradeBanner
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Radius
 import com.galstruo.app.ui.theme.Sp
@@ -47,15 +52,43 @@ import com.galstruo.app.ui.theme.Sp
  * **刻意不做满屏 hero**:1.6 宽高比的大图在 360dp 屏上要吃掉 225dp 高度,
  * 等于把"我的记录"和"雷点提醒"推到第一屏之外。这里用左侧小封面 + 右侧文字,
  * 高度 132dp,信息量更大。
+ *
+ * ## 限制级内容在这里怎么处理
+ *
+ * 两件事,都由 [restricted] 参数驱动:
+ *
+ * 1. **分级标记**：封面右上角压 `R18` 角标（[NsfwCoverCornerMark]）。
+ *    这是未保法第七十五条要求的三件事里的「分类 + 适龄提示」——
+ *    必须在**看到封面之前**就能看到标记,所以它在图上。
+ *
+ * 2. **未解锁时遮罩封面**（[NsfwCoverMask]）。
+ *    用户没开「显示限制级内容」却进到了这一页（搜索 / 历史 / 收藏 /
+ *    外部链接 / 系列作品都绕得过来）,封面必须遮住。
+ *    标题与会社名不遮 —— 那些是元信息,本身不是成人内容,
+ *    遮住它们只会让人不知道自己在看什么,反而不如不遮。
+ *
+ * @param restricted 这部作品是否限制级（来自 `detail.restricted`）
+ * @param nsfwUnlocked 用户是否已通过年龄确认并开启了显示
+ * @param onReveal 点遮罩时跳去设置的入口。null 时不显示"点击了解"，
+ *   只显示静态遮罩 —— 详情页从分享链接直接打开时用得上
  */
 @Composable
-fun HeroSection(detail: GameDetail) {
+fun HeroSection(
+    detail: GameDetail,
+    restricted: Boolean = detail.restricted,
+    nsfwUnlocked: Boolean = true,
+    onReveal: (() -> Unit)? = null,
+) {
     val useJp = LocalShowJapaneseNames.current
     val mainTitle = if (useJp && !detail.name.isNullOrBlank()) detail.name.orEmpty()
     else detail.displayName
     val subTitle = if (useJp) detail.displayName else detail.name.orEmpty()
     val chinese = remember(detail) { ChineseStatusEngine.infer(detail) }
 
+    // 需要遮住封面的唯一情形：这是限制级作品，而用户没有解锁。
+    val masked = restricted && !nsfwUnlocked
+
+    Column(Modifier.fillMaxWidth()) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -82,16 +115,35 @@ fun HeroSection(detail: GameDetail) {
             )
             .padding(horizontal = Sp.gutter, vertical = Sp.item),
     ) {
-        AsyncImage(
-            model = detail.coverUrl,
-            contentDescription = detail.displayName,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
+        // ---- 封面（带 R18 角标 / 未解锁遮罩）----
+        Box(
+            Modifier
                 .width(96.dp)
                 .height(128.dp)
                 .clip(Radius.posterShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-        )
+        ) {
+            AsyncImage(
+                model = detail.coverUrl,
+                contentDescription = detail.displayName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (masked) {
+                NsfwCoverMask(
+                    modifier = Modifier.fillMaxSize(),
+                    onReveal = onReveal,
+                )
+            }
+            if (restricted) {
+                NsfwCoverCornerMark(
+                    unlocked = nsfwUnlocked,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(Sp.tight),
+                )
+            }
+        }
         Spacer(Modifier.width(Sp.item))
         Column(Modifier.weight(1f)) {
             Text(
@@ -117,8 +169,12 @@ fun HeroSection(detail: GameDetail) {
                 horizontalArrangement = Arrangement.spacedBy(Sp.tight),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                if (detail.restricted) {
-                    Badge("18+", BadgeTone.Error)
+                // 分级徽章。旧代码写的是 `Badge("18+", BadgeTone.Error)` ——
+                // 换成 NsfwBadge() 是为了让**标记的文字只有一处定义**
+                // （NsfwPolicy.GRADE_BADGE = "R18"）。
+                // 两处各写一个 "18+" / "R18" 是漂移的起点。
+                if (restricted) {
+                    NsfwBadge()
                 }
                 if (chinese != com.galstruo.app.data.library.ChineseStatus.NONE) {
                     Badge(chinese.short, BadgeTone.Primary)
@@ -127,6 +183,26 @@ fun HeroSection(detail: GameDetail) {
                     Badge(platformLabel(it), BadgeTone.Neutral)
                 }
             }
+        }
+    }
+
+        // ---- 顶部告知条：限制级作品一律给（不论是否解锁）----
+        //
+        // 为什么解锁之后也要显示：
+        // - 未保法要的是「适龄提示」，提示不因用户已确认而免除
+        // - 共用设备场景下，这一条是给**下一个看屏幕的人**的
+        // - 详情页可能被截图分享出去，标记随截图一起走
+        //
+        // 只在 restricted 时出现 —— 全年龄作品顶部放一条红色警示是噪音。
+        if (restricted) {
+            NsfwGradeBanner(
+                detail = if (masked) {
+                    "本作含成人向内容，仅限年满 18 周岁者查看。当前未开启显示，封面与简介已隐藏。"
+                } else {
+                    com.galstruo.app.core.NsfwPolicy.GRADE_DETAIL
+                },
+                modifier = Modifier.padding(bottom = Sp.base),
+            )
         }
     }
 }

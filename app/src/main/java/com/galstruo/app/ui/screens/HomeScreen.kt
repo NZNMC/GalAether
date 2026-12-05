@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.layout.ContentScale
+import com.galstruo.app.ui.components.NsfwFirstEncounterNotice
 import com.galstruo.app.ui.components.overscrollBounce
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -120,10 +121,13 @@ fun HomeScreen(
     homeViewModel: HomeViewModel = viewModel(),
 ) {
     // ---- 数据 ----
-    val latest = if (uiSettings.showNsfw) homeViewModel.latest
+    // ★ showNsfw → nsfwAllowed：读合并判据（showNsfw && 本机确认过成年）。
+    // 见 UiSettings.nsfwAllowed 的注释 —— 裸 showNsfw 可能从别人的备份里带过来，
+    // 直接用它过滤等于门禁在首页就失效了。
+    val latest = if (uiSettings.nsfwAllowed) homeViewModel.latest
     else homeViewModel.latest.filterNot { it.restricted }
 
-    LaunchedEffect(uiSettings.showNsfw) { homeViewModel.rollDaily(uiSettings.showNsfw) }
+    LaunchedEffect(uiSettings.nsfwAllowed) { homeViewModel.rollDaily(uiSettings.nsfwAllowed) }
 
     val library by LibraryStore.entries.collectAsStateWithLifecycle()
     val kungalUser by KungalAuth.user.collectAsStateWithLifecycle()
@@ -150,20 +154,20 @@ fun HomeScreen(
     // ---- 13 个细分频道 ----
     // 必须在 LazyColumn 之外计算：LazyColumn 的 lambda 不是 @Composable 作用域，
     // 里面不能调 remember。而且放在外面也避免每次滚动重算。
-    val channels = remember(latest, libMap, uiSettings.showNsfw) {
+    val channels = remember(latest, libMap, uiSettings.nsfwAllowed) {
         HomeChannelBuilder.build(
             latest = latest,
             library = libMap,
-            showNsfw = uiSettings.showNsfw,
+            showNsfw = uiSettings.nsfwAllowed,
         )
     }
 
     // ---- NextMoe 频道加载 ----
     // 这是题材频道（纯爱/催泪/悬疑）能成立的前提：标签来自 NextMoe 的正典词表，
     // 不靠从简介里猜。首次进入和 NSFW 开关变化时加载。
-    LaunchedEffect(uiSettings.showNsfw) {
+    LaunchedEffect(uiSettings.nsfwAllowed) {
         if (!homeViewModel.nmLoaded) {
-            homeViewModel.loadNextMoe(uiSettings.showNsfw)
+            homeViewModel.loadNextMoe(uiSettings.nsfwAllowed)
         }
     }
 
@@ -193,7 +197,39 @@ fun HomeScreen(
                         else -> 2
                     },
                     onAvatarClick = onOpenKungalLogin,
+                    // 搜索按钮（在头像左侧，随头像和标题一起上滑隐藏）
+                    onSearchClick = onOpenSearch,
                 )
+            }
+
+            // ============ 首次遇到限制级内容的一次性告知 ============
+            //
+            // ## 为什么放在这一项（「继续游玩」之后、主内容之前）
+            // 它必须在**任何限制级内容出现之前**，否则用户先看到了内容、
+            // 再看到"你可以在设置里关掉" —— 那是事后告知，
+            // 与未保法第七十五条要的「适龄提示」不是一回事。
+            //
+            // ## 为什么是一行窄条而不是对话框
+            // 用户刚刚在设置里主动确认过成年、主动开了开关。再用弹窗拦一次
+            // 是在为"他刚要求的事"再要一次确认 —— 那是骚扰不是保护。
+            // 而且对话框属于「打断」，这条信息属于「补充说明」，量级不匹配。
+            //
+            // ## 什么时候不出现
+            // - 没解锁限制级内容（nsfwAllowed=false）→ 没有可提示的对象
+            // - 本页确实没有限制级内容可见 → 没内容可提示的时候弹提示是噪音
+            // - 本次会话已经说过一次 → 每次都说会被学会无视
+            //
+            // 副作用是**布局多了一行**。这是有意的：
+            // 告知条出现在「继续游玩」与「近期发售」之间，属于内容区顶部，
+            // 不影响首页顶栏（用户在改那一块），也不改变任何区块的相对顺序。
+            if (uiSettings.nsfwAllowed && latest.any { it.restricted }) {
+                item(key = "nsfw_notice") {
+                    NsfwFirstEncounterNotice(
+                        nsfwVisible = true,
+                        showSnackbar = null,
+                        modifier = Modifier.padding(bottom = Sp.base),
+                    )
+                }
             }
 
             // ============ 继续游玩（有记录才显示）============
@@ -279,7 +315,7 @@ fun HomeScreen(
                                 // —— 数据已经有了就直接返回，什么都不做。那是给「首次加载」
                                 // 用的幂等守卫，绑到按钮上就变成"点了没反应"。
                                 // rerollDaily 没有守卫，强制重新随机。
-                                onAction = { homeViewModel.rerollDaily(uiSettings.showNsfw) },
+                                onAction = { homeViewModel.rerollDaily(uiSettings.nsfwAllowed) },
                             )
                         }
                         item(key = "daily_list") {
@@ -299,6 +335,9 @@ fun HomeScreen(
                                             intro = buildIntro(game),
                                             duration = durationOf(game.gameId, libMap),
                                             tagLabel = tagLabelOf(game),
+                                            // ★ 限制级标记：大卡片没有标记就等于
+                                            // "混同展示"，见 GameHeroCard.restricted 的注释
+                                            restricted = game.restricted,
                                             onClick = { onOpenGame(game) },
                                         )
                                     }
@@ -351,7 +390,7 @@ fun HomeScreen(
                                     color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier
                                         .springClickable(pressScale = 0.92f) {
-                                            homeViewModel.rerollDaily(uiSettings.showNsfw)
+                                            homeViewModel.rerollDaily(uiSettings.nsfwAllowed)
                                         }
                                         .padding(horizontal = 12.dp, vertical = 6.dp),
                                 )
@@ -660,12 +699,23 @@ private fun nmMetaLine(w: com.galstruo.app.data.nextmoe.NextMoeWork): String {
     return parts.joinToString(" · ")
 }
 
-/** 条目卡的标签 pills */
+/**
+ * 条目卡的标签 pills
+ *
+ * ## 为什么 R18 文字引用 NsfwPolicy.GRADE_BADGE 而不是写字面量
+ * 分级标记是**合规标记**，不是装饰文案。它的措辞必须全应用一致 ——
+ * 详情页写 `R18`、首页卡片写 `18+`、设置里写 `限制级`，用户无法把这些
+ * 对应到同一件事上，标记就失去了"分类"的作用（未保法第七十五条）。
+ *
+ * 所以文字只有一个来源：`NsfwPolicy.GRADE_BADGE`。
+ * 这里保留颜色硬编码（这个 pill 是 GameItemTag 自己的色板，
+ * 与 Badge 组件的 tone 通道不是同一套），只统一**文字**。
+ */
 private fun nmTagsOf(w: com.galstruo.app.data.nextmoe.NextMoeWork): List<com.galstruo.app.ui.kit.GameItemTag> {
     val out = mutableListOf<com.galstruo.app.ui.kit.GameItemTag>()
     out.add(
         com.galstruo.app.ui.kit.GameItemTag(
-            text = if (w.isAdult) "R18" else "全年龄",
+            text = if (w.isAdult) com.galstruo.app.core.NsfwPolicy.GRADE_BADGE else "全年龄",
             background = if (w.isAdult) {
                 androidx.compose.ui.graphics.Color(0xFFFBE9E7)
             } else {

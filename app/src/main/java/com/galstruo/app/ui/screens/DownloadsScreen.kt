@@ -65,6 +65,7 @@ import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.components.EmptyState
 import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.contentBottomInset
+import com.galstruo.app.ui.components.tallBottomInset
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.theme.Sp
 import com.galstruo.app.ui.components.pressScale
@@ -147,7 +148,10 @@ fun DownloadsScreen(
                 contentPadding = PaddingValues(
                     // 标题进列表当第一项，所以顶部只要状态栏高度 —— 没有固定栏，没有白条
                     top = scrollTitleTopPadding(),
-                    bottom = contentBottomInset(),
+                    // 用户要求：「下载界面最下方留八分之一的空」。
+                    // 用屏高 1/8 而不是固定 dp，保证不同屏幕上留白比例一致。
+                    // 详见 tallBottomInset() 的注释。
+                    bottom = tallBottomInset(),
                     // ============================================================
                     // 水平内边距（用户报：「卡片靠近屏幕边缘」「已完成三个字靠近屏幕边缘」）
                     // ============================================================

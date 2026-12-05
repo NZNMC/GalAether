@@ -101,6 +101,7 @@ import com.galstruo.app.ui.screens.NetdiskLoginScreen
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.galstruo.app.ui.screens.LegalScreen
+import com.galstruo.app.ui.screens.DeveloperScreen
 
 private data class BottomItem(
     val route: String,
@@ -167,7 +168,16 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
         LocalDensity provides LocalDensity.current.let { Density(it.density, fontScale = fontScale) },
         com.galstruo.app.ui.components.LocalGlassBackgroundTransparent provides uiSettings.glassEnabled,
         LocalShowJapaneseNames provides uiSettings.showJapaneseNames,
-        LocalShowNsfw provides uiSettings.showNsfw,
+        // ★ 这里下发的是 uSettings.nsfwAllowed（合并判据），不是裸的 showNsfw。
+        //
+        // nsfwAllowed = showNsfw && 本机确认过成年（见 NsfwPolicy.canShowNsfw）。
+        // 为什么不给裸的 showNsfw：它是**进备份白名单**的偏好字段，可能从别人的
+        // 备份里带过来 true，而本机从没确认过成年。若把裸值下发下去，
+        // 每个读 LocalShowNsfw 的列表都会照它显示限制级内容 —— 门禁等于没有。
+        //
+        // 这样改的好处是**判据只有一处**：所有 `LocalShowNsfw.current` 的消费点
+        // 自动获得正确语义，不需要每个页面自己去拼条件。
+        LocalShowNsfw provides uiSettings.nsfwAllowed,
         LocalSpoilerGate provides uiSettings.spoilerGate,
     ) {
         // ============================================================
@@ -545,6 +555,7 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             },
                             // 法律与许可：二级页面，内容从 assets/legal/ 读
                             onOpenLegal = { navController.navigate("legal") },
+                            onOpenDeveloper = { navController.navigate("developer") },
                         )
                     }
                     // ============================================================
@@ -559,6 +570,12 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                     // 内容在 assets/legal/*.md，随源码 docs/legal/ 同步。
                     composable("legal") {
                         LegalScreen(onBack = { navController.popBackStack() })
+                    }
+                    // ============================================================
+                    // 开发者页
+                    // ============================================================
+                    composable("developer") {
+                        DeveloperScreen(onBack = { navController.popBackStack() })
                     }
                     composable(
                         route = "channel/{key}?title={title}",
@@ -643,6 +660,22 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             onOpenYmgalGame = { g ->
                                 navController.navigate(openGameRoute(g))
                             },
+                            // ★ 显式传 nsfwAllowed，和月幕详情页（GameDetailScreen）
+                            // 读 uiSettings.nsfwAllowed 是同一个判据。
+                            //
+                            // 为什么不依赖页面里默认的 LocalShowNsfw：
+                            // 默认值看着更省事，但"限制级内容出不出来"这件事
+                            // 是**合规判据**，不该依赖某个 CompositionLocal
+                            // 恰好在导航这一层被 provide 了。显式传参让这个依赖
+                            // 编译期可见 —— 将来谁删掉上层那个 provide，
+                            // 这里会立刻暴露（值变 false，内容重新被遮住），
+                            // 而不是静默地让遮罩消失。
+                            nsfwUnlocked = uiSettings.nsfwAllowed,
+                            // 与月幕详情页同一个接线：把 settings 传进去，
+                            // 遮罩才能在本页内完成「点遮罩 → 弹年龄确认 → 遮罩消失」。
+                            // 不传的话遮罩是"死"的（点了没反应），
+                            // 用户会以为是应用坏了。
+                            settings = settings,
                         )
                     }
                     // ============================================================
@@ -774,6 +807,14 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             onOpenNetdiskLogin = { panKey ->
                                 navController.navigate("netdiskLogin/$panKey")
                             },
+                            // ★ 传入 settings：让详情页能**在本页内**完成限制级内容的
+                            // 年龄确认解锁（点遮罩 → 弹确认 → 遮罩当场消失）。
+                            //
+                            // 为什么必须传：不传的话遮罩是"死"的 ——
+                            // 上面那段注释里描述的同一类问题会在这一行重现：
+                            // nullable 默认参数让漏接的代码静默通过编译，
+                            // 用户看到的是「点了没反应」。
+                            settings = settings,
                         )
                     }
                 }

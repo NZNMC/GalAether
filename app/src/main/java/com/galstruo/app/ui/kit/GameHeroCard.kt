@@ -93,6 +93,23 @@ fun GameHeroCard(
     cardWidth: androidx.compose.ui.unit.Dp = 284.dp,
     artHeight: androidx.compose.ui.unit.Dp = 154.dp,
     barHeight: androidx.compose.ui.unit.Dp = 50.dp,
+    /**
+     * 是否限制级作品 —— 为 true 时在封面**右上角**压一个 `R18` 角标。
+     *
+     * ## 为什么大卡片也需要标记
+     * 大卡片是全应用视觉权重最高的元素（284×154，一屏只有一张）。
+     * 如果限制级作品在这里没有标记，它看起来会比列表里的限制级作品
+     * **更像"这是应用推荐给你的主打内容"** —— 而《网络信息内容生态治理规定》
+     * 要的正是"不得让淫秽色情信息与正常信息混同展示"。
+     * 标记是区分，不是装饰。
+     *
+     * ## 为什么不遮封面
+     * 大卡片只在 `nsfwAllowed` 为 true 时才会出现（首页的 `latest` 已按判据过滤），
+     * 所以走到这里的内容**一定**是用户已确认成年并主动开启后才可见的。
+     * 此时再遮一次等于把用户明确要求看的东西再藏起来 —— 那不是保护，是故障。
+     * 遮罩只用在「未解锁却通过旁路进入详情页」那条路上（见 NsfwCoverMask）。
+     */
+    restricted: Boolean = false,
 ) {
     val themeFallback = MaterialTheme.colorScheme.primary
     // banner 优先：横版区域配横版图，不裁切
@@ -151,6 +168,36 @@ fun GameHeroCard(
                             )
                         )
                 )
+
+                // ================= 限制级角标（右上角）=================
+                //
+                // 为什么是右上角：左下角被介绍文字与 tagLabel 占着，
+                // 底边是渐变最浓处（白字要压在那里），左上被封面主体（人脸）占着。
+                // 右上角是这张卡唯一既安静又显眼的位置。
+                //
+                // 为什么用实心 error 色而不是半透明白：
+                // 大卡片的封面颜色不可控，半透明白压在浅色封面上会完全消失。
+                // R18 标记不能"有时候看得见有时候看不见" —— 那是标记失效。
+                if (restricted) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(9.dp)
+                            .background(
+                                MaterialTheme.colorScheme.error.copy(alpha = 0.95f),
+                                com.kyant.shapes.RoundedRectangle(cornerRadius = 6.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous),
+                            )
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            com.galstruo.app.core.NsfwPolicy.GRADE_BADGE,
+                            style = AppText.metaTiny,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
 
                 // 介绍文字：压在渐变最浓的地方（左下角）
                 Column(

@@ -105,6 +105,25 @@ fun UiSettings.forBackup(): UiSettings = UiSettings(
     // 上面这个构造调用是**显式白名单**：没列出的字段自动取 UiSettings 默认值
     // （legalAcceptedAt = 0L），所以这里少写一行就是正确的行为。
     // 不要"补全"成 legalAcceptedAt = legalAcceptedAt —— 那会让它进备份。
+    //
+    // ★ nsfwAgeConfirmedAt / nsfwAgeConfirmVersion 同理，也**故意不写**。
+    //
+    // 它们和 legalAcceptedAt 是同一类东西：不是偏好，是**本机事实**。
+    // 上面 `showNsfw = showNsfw` 是**对的**（"我想不想看限制级内容"是偏好，
+    // 跨设备同步是预期行为），但"这台设备的使用者确认过成年"不能迁移。
+    //
+    // 若把它放进备份会发生什么：
+    // ```
+    //   A 手机：成年确认过 → 打开限制级 → 云同步
+    //   新手机：登录同一账号恢复备份
+    //   → nsfwAgeConfirmedAt 从云端带过来 != 0
+    //   → 年龄确认对话框被跳过 → 这台设备从未看过任何年龄告知
+    // ```
+    // 那这套门禁对新设备就等于不存在。
+    //
+    // 偏好能过来、事实过不来的最终落点是
+    // com.galstruo.app.core.NsfwPolicy.canShowNsfw：
+    // 它要求 requested && isAgeConfirmed(...)，两条缺一不可。
 )
 
 /** 打包与回写的公共逻辑(手动备份和云同步都用它) */
@@ -252,6 +271,21 @@ object SyncData {
             // 那是产品事故,不是法律风险,但同样不该发生。
             legalAcceptedAt = local.legalAcceptedAt,
             legalAcceptedVersion = local.legalAcceptedVersion,
+            // ---- NSFW 年龄确认状态(本机事实,绝不能跟着备份走)----
+            //
+            // 与上面 legalAcceptedAt 完全同理,并且这里**必须显式回填**:
+            // 备份里没有这两个键 → Gson 填 0 → 若不回填,`merged` 就是
+            // nsfwAgeConfirmedAt = 0。虽然 applyAll() 目前不写这两个键
+            // (第二重防护),但**不能依赖另一层的实现细节** ——
+            // 一旦将来有人给 applyAll 加上这两个键,这里漏了就会把用户的
+            // 年龄确认记录抹掉 → 用户被要求重新确认一次。
+            // 那是产品事故(不是法律风险,但同样不该发生)。
+            //
+            // 反向也成立:若这里少了回填,而 applyAll 已经写了这两个键,
+            // 那就是**新设备直接继承旧设备的年龄确认** —— 门禁失效。
+            // 所以这两行不是可选优化,是机制的一部分。
+            nsfwAgeConfirmedAt = local.nsfwAgeConfirmedAt,
+            nsfwAgeConfirmVersion = local.nsfwAgeConfirmVersion,
         )
         settings.applyAll(merged)
         return merged

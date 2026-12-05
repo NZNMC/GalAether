@@ -34,6 +34,7 @@ import com.galstruo.app.data.library.SpoilerText
 import com.galstruo.app.data.ymgal.GameDetail
 import com.galstruo.app.data.ymgal.GameItem
 import com.galstruo.app.ui.components.LocalSpoilerGate
+import com.galstruo.app.ui.components.NsfwTextMask
 import com.galstruo.app.ui.components.SectionGap
 import com.galstruo.app.ui.components.SectionHeader
 import com.galstruo.app.ui.theme.AppText
@@ -57,6 +58,24 @@ fun InfoSection(
     orgName: String?,
     orgGames: List<GameItem>,
     onOpenGame: (GameItem) -> Unit,
+    /**
+     * 是否遮住简介正文。
+     *
+     * ## 为什么简介也要遮，而不只是封面
+     * galgame 的「简介」不是剧情概述 —— 大量作品在简介里直接写
+     * 成人向情节、角色关系、玩法。《网络信息内容生态治理规定》
+     * 第六条把淫秽色情列为违法信息，判据落在**内容本身**，不落在它
+     * 长在哪个字段里。所以未解锁时简介与封面同等处理。
+     *
+     * ## 什么**不**遮
+     * 制作人员（剧本/原画/音乐）不遮 —— 那是人员署名，
+     * 遮住它既没有合规价值，又让用户无法判断这是不是他要找的作品。
+     *
+     * @param nsfwMasked true 时简介区渲染遮罩而不是正文
+     * @param onReveal 点遮罩的回调，见 [com.galstruo.app.ui.components.NsfwTextMask]
+     */
+    nsfwMasked: Boolean = false,
+    onReveal: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val gate = LocalSpoilerGate.current
@@ -73,7 +92,13 @@ fun InfoSection(
         // ---- 简介 ----
         SectionHeader("简介")
         Spacer(Modifier.height(Sp.base))
-        if (intro.isBlank()) {
+        if (nsfwMasked) {
+            // 限制级 + 未解锁：连"有没有简介"都不透露，直接给遮罩。
+            NsfwTextMask(
+                modifier = Modifier.padding(horizontal = Sp.gutter),
+                onReveal = onReveal,
+            )
+        } else if (intro.isBlank()) {
             Text(
                 "这部作品还没有简介",
                 style = AppText.meta,

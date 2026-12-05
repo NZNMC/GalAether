@@ -62,6 +62,7 @@ import com.galstruo.app.ui.components.FilterChip
 import com.galstruo.app.ui.components.GameListRow
 import com.galstruo.app.ui.components.InlineLoading
 import com.galstruo.app.ui.components.ListSkeleton
+import com.galstruo.app.ui.components.NsfwFirstEncounterNotice
 import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.OverlayTopBarWithBackNav
 import com.galstruo.app.ui.components.RowDivider
@@ -213,6 +214,28 @@ fun SearchScreen(
                     ),
                 ) {
                     items(searchViewModel.results, key = { it.gameId }) { game ->
+                        // ============ 首次遇到限制级内容的告知（一次性）============
+                        //
+                        // ## 为什么搜索页特别需要这条
+                        // 搜索**不受** `showNsfw` 影响（这是既有产品行为，见设置页文案：
+                        // 「搜索不受影响」）—— 所以这里是用户最容易**在未解锁状态下**
+                        // 遇到 R18 作品的地方。
+                        //
+                        // 列表项上的 R18 徽章由 GameListRow 统一打（它只看
+                        // `item.restricted`，不看开关），所以"分类标记"这一环是齐的；
+                        // 这里补的是"告知"：让用户知道这个开关存在、在哪、能干什么。
+                        //
+                        // 只在第一条限制级结果前出现，且每次会话最多一次
+                        // （`rememberSaveable` 在 NsfwFirstEncounterNotice 内部）。
+                        if (game.restricted &&
+                            searchViewModel.results.firstOrNull { it.restricted }?.gameId == game.gameId
+                        ) {
+                            NsfwFirstEncounterNotice(
+                                nsfwVisible = true,
+                                showSnackbar = null,
+                                modifier = Modifier.padding(bottom = Sp.snug),
+                            )
+                        }
                         val radar = RadarEngine.fromItem(game)
                         GameListRow(
                             item = game,

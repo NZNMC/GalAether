@@ -156,13 +156,34 @@ fun GameListRow(
         )
         Spacer(Modifier.width(Sp.item))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-            Text(
-                title,
-                style = AppText.rowTitle,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // ============================================================
+            // 标题行：R18 标记 + 标题
+            // ============================================================
+            //
+            // ## 为什么标记压在标题行**内**，而不是放 meta 行（会社·年份·评分·标签）
+            // meta 行是按"扫读顺序"排的信息带，里面有会社、年份、评分、雷达标签，
+            // 已经很满（见 MetaLine 的宽度压缩注释）。再塞一个 R18 进去，
+            // 长会社名 + 2 个标签时它会被挤到 0 宽 —— 那时标记就消失了，
+            // 而"标记消失"恰恰是最不该发生的事。
+            //
+            // 标题行只放「标记 + 标题」，标记是固定宽（Badge 有 min 宽），
+            // 标题用 weight 吃掉剩余空间，永不互相挤压。
+            //
+            // 只在 item.restricted 为真时出现 —— 全年龄作品不该有标记。
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (item.restricted) {
+                    NsfwBadge()
+                    Spacer(Modifier.width(Sp.snug))
+                }
+                Text(
+                    title,
+                    style = AppText.rowTitle,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             Spacer(Modifier.height(Sp.tight))
             MetaLine(
                 item = item,
@@ -463,6 +484,27 @@ fun GameGridCell(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
+
+            // ---- 限制级角标（右上角）----
+            //
+            // 网格单元的信息位分布：左上象限 = 状态标签（正在玩/已通关），
+            // 右上象限 = 「开始游戏」浮标（只在本地有文件时出现），
+            // 底部 = 进度条。所以限制级角标放**右上**会和浮标撞。
+            //
+            // 处理：浮标存在时角标下移到浮标下方（用 padding-top 让位），
+            // 浮标不存在时角标直接贴右上角。两者都只占一个 18dp 徽章的高度，
+            // 不会侵入封面的人脸区域（galgame 封面主体在中下部）。
+            if (item.restricted) {
+                NsfwCoverCornerMark(
+                    unlocked = LocalShowNsfw.current,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(
+                            top = if (onLaunch != null && entry?.canLaunch == true) 28.dp else 6.dp,
+                            end = 6.dp,
+                        ),
+                )
+            }
 
             // ---- 底部渐变：进度条和标签在任何封面上都要看得清 ----
             if (entry != null && entry.status != PlayStatus.NONE) {

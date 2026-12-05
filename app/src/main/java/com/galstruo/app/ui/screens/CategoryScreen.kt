@@ -33,6 +33,7 @@ import com.galstruo.app.ui.components.ErrorState
 import com.galstruo.app.ui.components.FilterChip
 import com.galstruo.app.ui.components.GameListRow
 import com.galstruo.app.ui.components.ListSkeleton
+import com.galstruo.app.ui.components.NsfwFirstEncounterNotice
 import com.galstruo.app.ui.kit.ScrollTitle
 import com.galstruo.app.ui.kit.scrollTitleTopPadding
 import com.galstruo.app.ui.components.OverlayTopBar
@@ -63,7 +64,7 @@ fun CategoryScreen(
             else (listState.firstVisibleItemScrollOffset / 3f).coerceIn(0f, 56f)
         }
     }
-    val games = if (uiSettings.showNsfw) vm.games else vm.games.filterNot { it.restricted }
+    val games = if (uiSettings.nsfwAllowed) vm.games else vm.games.filterNot { it.restricted }
 
     Box(Modifier.fillMaxSize().background(pageBackground)) {
         LazyColumn(
@@ -87,7 +88,7 @@ fun CategoryScreen(
                     EmptyState(
                         icon = Icons.Rounded.CalendarMonth,
                         title = vm.selected.toString(),
-                        subtitle = if (uiSettings.showNsfw) {
+                        subtitle = if (uiSettings.nsfwAllowed) {
                             "这个月没有收录发行的游戏"
                         } else {
                             "这个月只有限制级作品,已按设置隐藏"
@@ -96,6 +97,25 @@ fun CategoryScreen(
                 }
 
                 else -> items(games, key = { it.gameId }) { game ->
+                    // ============ 首次遇到限制级内容的告知（一次性）============
+                    //
+                    // 挂在**第一条**限制级作品之前，而不是列表最顶部：
+                    // 让提示紧贴它所解释的内容，用户不需要在页面里去找
+                    // "刚才那句说的是哪个东西"。
+                    //
+                    // `games.firstOrNull { it.restricted } == game` 保证只在
+                    // 真正第一条上出现；列表重排/切换月份时会跟着换位置，
+                    // 而 `alreadyShown` 用 rememberSaveable 记住"这次会话说过了"，
+                    // 所以最多出现一次。
+                    if (uiSettings.nsfwAllowed && game.restricted &&
+                        games.firstOrNull { it.restricted }?.gameId == game.gameId
+                    ) {
+                        NsfwFirstEncounterNotice(
+                            nsfwVisible = true,
+                            showSnackbar = null,
+                            modifier = Modifier.padding(bottom = Sp.snug),
+                        )
+                    }
                     val radar = RadarEngine.fromItem(game)
                     GameListRow(
                         item = game,

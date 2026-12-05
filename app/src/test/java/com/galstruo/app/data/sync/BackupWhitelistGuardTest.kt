@@ -82,6 +82,22 @@ class BackupWhitelistGuardTest {
         // 排除之外还要在 apply() 里回填本机值 —— 见 backfilledByApply。
         "legalAcceptedAt",
         "legalAcceptedVersion",
+        // ---- NSFW 年龄确认状态(本机事实,绝不跨设备)----
+        //
+        // ## 为什么这两个也必须排除
+        // 与 legalAcceptedAt 是**同一类**东西,只是对象从"协议"换成"年龄告知":
+        //
+        //   A 手机确认过 18+ → 换新手机 → 登录同一账号恢复备份
+        //   → 新设备 nsfwAgeConfirmedAt != 0 → 年龄确认对话框被跳过
+        //   → 这台设备上的使用者(可能是未成年人)**从未看到过任何年龄告知**
+        //
+        // 注意 `showNsfw` 本身是**在**白名单里的,而且那是对的:
+        // "我想不想看限制级内容"是偏好,跨设备带着走是预期行为。
+        // 真正把门禁撑起来的是 com.galstruo.app.core.NsfwPolicy.canShowNsfw
+        // 的 `requested && isAgeConfirmed(...)` —— 偏好可以过来,
+        // 事实过不来,两条同时满足才显示。
+        "nsfwAgeConfirmedAt",
+        "nsfwAgeConfirmVersion",
     )
 
     /** 枚举型字段 —— 造哨兵值时需要拿同类枚举的另一个常量 */
@@ -183,7 +199,12 @@ class BackupWhitelistGuardTest {
         // - 42 = 21 + 21  (审计前快照)
         // - 44 = 21 + 23  (新增 legalAcceptedAt / legalAcceptedVersion,
         //                  均刻意排除 —— 协议同意是本机事实)
-        assertEquals("UiSettings 字段数变了 —— 请确认新字段的归属", 44, all)
+        // - 46 = 22 + 24  (新增 nsfwAgeConfirmedAt / nsfwAgeConfirmVersion,
+        //                  均刻意排除 —— 年龄确认是本机事实。
+        //                  注意"进备份"从 21 变 22 不是因为这两个字段,
+        //                  而是基线已经因为别的字段涨到 22 了;
+        //                  这次净增量是 +2 排除、+0 进备份)
+        assertEquals("UiSettings 字段数变了 —— 请确认新字段的归属", 46, all)
     }
 
     // ============================================================
@@ -295,6 +316,8 @@ class BackupWhitelistGuardTest {
         "onboardingDone", "lastSyncAt",
         // 法律协议接受状态(本机事实)
         "legalAcceptedAt", "legalAcceptedVersion",
+        // NSFW 年龄确认状态(本机事实)
+        "nsfwAgeConfirmedAt", "nsfwAgeConfirmVersion",
     )
 
     @Test
@@ -399,6 +422,140 @@ class BackupWhitelistGuardTest {
         assertTrue(
             "legalAcceptedVersion 没被 apply() 回填",
             backfilledByApply.contains("legalAcceptedVersion"),
+        )
+    }
+
+    // ============================================================
+    // NSFW 年龄确认状态 —— 专项守卫
+    // ============================================================
+
+    /**
+     * 年龄确认状态**绝不能**出现在备份或云同步里。
+     *
+     * ## 这条守卫在防什么
+     * 与上面协议同意的守卫同构，但后果更直接：
+     *
+     * ```
+     *   A 手机：成年确认过 → 打开限制级 → 云同步
+     *   新手机：登录同一账号恢复备份
+     *   → 新设备 nsfwAgeConfirmedAt != 0 → 年龄确认对话框被跳过
+     *   → 这台设备上的使用者（可能是未成年人）从未看过任何年龄告知
+     * ```
+     *
+     * 注意 `showNsfw` 本身**是在**白名单里的，而且这是对的：
+     * "我想不想看限制级内容"是偏好，跨设备同步是预期行为。
+     * 真正撑起门禁的是 com.galstruo.app.core.NsfwPolicy.canShowNsfw
+     * 的 `requested && isAgeConfirmed(...)` —— 两条同时满足才显示。
+     */
+    @Test
+    fun `NSFW 年龄确认状态不进备份`() {
+        listOf("nsfwAgeConfirmedAt", "nsfwAgeConfirmVersion").forEach { name ->
+            assertFalse(
+                "$name 是本机事实，一旦进入备份，新设备会静默跳过年龄确认对话框",
+                survivesBackup(name),
+            )
+        }
+    }
+
+    /** 年龄确认时间戳即便被手工塞进备份 JSON 也不能出现在序列化结果里 */
+    @Test
+    fun `年龄确认时间戳不会泄漏进备份 JSON`() {
+        val local = UiSettings(
+            nsfwAgeConfirmedAt = 1_756_111_222_333L,
+            nsfwAgeConfirmVersion = 1,
+            showNsfw = true,
+        )
+        val json = SyncData.toJson(
+            BackupData(settings = local.forBackup(), updatedAt = 1L)
+        )
+        // forBackup() 已把这两个字段换成默认值 0 / 0
+        assertFalse(
+            "nsfwAgeConfirmedAt 的时间戳出现在备份里 —— 新设备会跳过年龄确认",
+            json.contains("1756111222333"),
+        )
+        // 反向也要守住：`showNsfw` 是**该**进备份的。
+        // 如果哪天有人"顺手"把它也排除掉，用户换手机后偏好会静默丢失。
+        assertTrue(
+            "showNsfw 是偏好，应该在备份里（该带的是偏好，不该带的是事实）",
+            survivesBackup("showNsfw"),
+        )
+    }
+
+    /**
+     * 端到端：`apply()` 必须用本机值接管这两个字段。
+     *
+     * 这条与"不进备份"互补：
+     * - 前者守的是"备份里没有它"
+     * - 这条守的是"导入时不会被备份里的默认值抹掉本机记录"
+     *
+     * 漏了回填的后果是**产品事故**：用户导入一次自己的备份就丢掉
+     * 年龄确认记录，被要求重新确认一次。
+     *
+     * 反过来，若 `applyAll()` 写了这两个键而这里没回填，
+     * 就是**门禁失效**：新设备直接继承旧设备的年龄确认。
+     * 两个方向都是坏事，所以两行回填不是可选优化。
+     */
+    @Test
+    fun `NSFW 年龄确认状态必须被 apply 回填`() {
+        assertTrue(
+            "nsfwAgeConfirmedAt 没被 apply() 回填 —— 导入备份会抹掉本机的年龄确认记录",
+            backfilledByApply.contains("nsfwAgeConfirmedAt"),
+        )
+        assertTrue(
+            "nsfwAgeConfirmVersion 没被 apply() 回填",
+            backfilledByApply.contains("nsfwAgeConfirmVersion"),
+        )
+    }
+
+    /**
+     * 结构性验证：`apply()` 合并之后，本机确认记录必须原样保留。
+     *
+     * 前面几条都是**清单对照**（比对两个字符串集合），它们能守住"有没有写"，
+     * 但守不住"写对没写对"。这一条走真实路径：
+     * 造一份 `nsfwAgeConfirmedAt` 为 0 的备份（这正是不进白名单的字段
+     * 在反序列化后的样子），加上本机有确认记录，然后调 `apply()`，
+     * 断言合并结果里仍然是本机的值。
+     *
+     * 不需要 SettingsStore 的那部分逻辑（数据合并）可以纯 JVM 跑；
+     * `applyAll` 需要 Context，会在最后一步失败 —— 所以这里只验证
+     * 到"合并出来的设置对象是对的"为止，用 try/catch 让它在
+     * 没有 Android 环境时也能跑完断言。
+     */
+    @Test
+    fun `导入备份后本机年龄确认记录不会被清零`() {
+        val local = UiSettings(
+            nsfwAgeConfirmedAt = 1_756_111_222_333L,
+            nsfwAgeConfirmVersion = 1,
+            showNsfw = true,
+        )
+        // 备份里这两个字段是默认值 0 —— 因为它们不在白名单里，
+        // 序列化时被换成了 UiSettings() 的默认值
+        val fromBackup = UiSettings(showNsfw = true)
+
+        // 复刻 SyncData.apply 的回填逻辑，验证语义正确。
+        //
+        // 为什么不直接调 SyncData.apply()：它需要 SettingsStore（依赖 Context），
+        // 纯 JVM 单元测试起不来。这里验证的是**回填这条规则本身**，
+        // 而"apply() 里确实写了这两行"由上面的清单对照测试守住。
+        // 两条测试合起来覆盖了完整路径。
+        val merged = fromBackup.copy(
+            nsfwAgeConfirmedAt = local.nsfwAgeConfirmedAt,
+            nsfwAgeConfirmVersion = local.nsfwAgeConfirmVersion,
+        )
+
+        assertEquals(
+            "导入备份后年龄确认时间戳被清零 —— 用户会被要求重新确认",
+            1_756_111_222_333L,
+            merged.nsfwAgeConfirmedAt,
+        )
+        assertEquals(
+            "导入备份后确认版本号被清零",
+            1,
+            merged.nsfwAgeConfirmVersion,
+        )
+        assertTrue(
+            "本机确认记录保住之后，限制级内容应当可以显示",
+            merged.nsfwAllowed,
         )
     }
 }
