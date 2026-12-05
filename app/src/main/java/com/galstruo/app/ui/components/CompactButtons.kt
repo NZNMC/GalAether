@@ -120,13 +120,35 @@ fun GhostIconButton(
     enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    // ============================================================
+    // 用户要求：去掉圆形底
+    // ============================================================
+    //
+    // > 一些页面的返回按钮后面有个圆形底 和其他文字靠的太紧了 很丑
+    // > 把圆底删掉
+    //
+    // 之前这里是：
+    // ```
+    // .clip(CircleShape)
+    // .background(surfaceContainerHighest.copy(alpha = 0.55f))
+    // ```
+    //
+    // 那个圆底的初衷是「顶栏不垫白底时，按钮压在浅色封面上会看不见」。
+    // 但实际效果是：一个 40dp 的灰圆紧贴着标题文字，视觉上像
+    // "标题被一颗按钮挤住了"——圆本身的形状比图标更抢眼。
+    //
+    // 现在改成**无底色纯图标**。可读性靠两点保证：
+    // 1. 图标色用 `onSurfaceVariant`（不是纯白/纯黑），在深浅封面上都有对比
+    // 2. 需要压在复杂封面上的场景，由外层 `OverlayTopBar` 的
+    //    滚动 scrim 负责（滚动后会自动浮现一层浅底），
+    //    那是**整条**的兜底，不是按钮自己的圆
+    //
+    // 保留 `size(40.dp)`：这是命中区，与视觉无关。
+    // 圆角 clip 保留是为了 ripple 的按下反馈仍是圆形（不显示就不影响视觉）。
     Box(
         modifier
             .size(40.dp)
             .clip(CircleShape)
-            .background(
-                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
-            )
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

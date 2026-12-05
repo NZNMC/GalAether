@@ -73,7 +73,22 @@ fun ScrollTitle(
             .padding(start = if (onBack != null) Sp.item else Sp.wide, end = Sp.wide)
             .padding(top = Sp.item, bottom = Sp.item),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Sp.item),
+        // ============================================================
+        // 返回键 ↔ 标题的间距
+        // ============================================================
+        //
+        // 用户要求：返回键「和其他文字靠的太紧了」，间距自己调整。
+        //
+        // 之前是 `Sp.item` = 12dp。问题在于：
+        // 返回图标本身是 21dp 宽（在 40dp 命中区里居中，视觉左右各留约 9.5dp），
+        // 所以 12dp 的容器间距减去图标内缩后，**视觉间距只有约 22dp**，
+        // 而标题是 `pageTitle` 字号，字重实、笔画粗 ——
+        // 两者贴在一起时标题像被图标"顶"着，读起来很挤。
+        //
+        // 改成 `Sp.wide` = 20dp：视觉间距约 30dp，
+        // 与 Material 里「导航图标 ↔ 标题」的推荐间距（16~24dp 容器间距）
+        // 的上界对齐。标题也因此略微右移，与下方内容的左边缘更接近。
+        horizontalArrangement = Arrangement.spacedBy(Sp.wide),
     ) {
         if (onBack != null) {
             // 返回键：40dp 命中区，按下有回弹

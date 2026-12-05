@@ -86,9 +86,6 @@ import com.galstruo.app.data.library.VetoStore
 import com.galstruo.app.data.network.NetConfig
 import com.galstruo.app.data.tags.ContentTag
 import com.galstruo.app.data.tags.TagGroup
-import com.galstruo.app.data.sync.GitHubSync
-import com.galstruo.app.data.sync.SyncManager
-import com.galstruo.app.data.sync.WebDavSync
 import com.galstruo.app.data.update.UpdateChecker
 import com.galstruo.app.ui.components.GroupedSection
 import com.galstruo.app.ui.components.AppSectionPanel
@@ -333,31 +330,25 @@ fun ThemeSettingsScreen(
         }
     }
 
-    // 云同步:GitHub 登录 / WebDAV 配置 / 同步状态
-    val syncStatus by SyncManager.status.collectAsStateWithLifecycle()
-    var showGitLogin by remember { mutableStateOf(false) }
-    var showGitLogout by remember { mutableStateOf(false) }
-    var webdavUrl by rememberSaveable { mutableStateOf(uiSettings.webdavUrl) }
-    var webdavUser by rememberSaveable { mutableStateOf(uiSettings.webdavUser) }
-    var webdavPassword by rememberSaveable { mutableStateOf(uiSettings.webdavPassword) }
-    var webdavTesting by remember { mutableStateOf(false) }
-    var pullConfirm by remember { mutableStateOf(false) }
+    // ============================================================
+    // 云同步（GitHub 登录 / WebDAV 配置 / 同步状态）
+    // ============================================================
+    //
+    // ★ 这一块的状态与逻辑**已经全部搬到各自的 Screen 文件里**：
+    //   - GitHub 登录态 / 自动同步开关 / 设备码登录框 / 退出确认
+    //       → GithubSyncScreen.kt 的 GithubSyncBlock
+    //   - WebDAV 地址 / 账号 / 密码 / 测试连接
+    //       → WebdavSyncScreen.kt 的 WebdavSyncBlock
+    //   - 同步状态 / 立即同步 / 从云端恢复
+    //       → GithubSyncScreen.kt 的 SyncStatusBlock
+    //
+    // 原因：这三块现在各有一个**独立页面**（「我的」页的三个按钮），
+    // 设置页这里只是第二个入口。状态若留在本函数体里，独立页就用不上，
+    // 于是必然演变成两套会漂移的实现（改了设置页忘了独立页）。
+    // 状态跟着内容走，两个入口调同一个 @Composable。
+    //
+    // 本函数体不再需要 syncStatus / webdavUrl / showGitLogin 等局部变量。
 
-    // WebDAV 输入框边输边存(省掉"保存"按钮,改完即生效)
-    fun saveWebdavFields() {
-        scope.launch {
-            settings.setWebdav(uiSettings.webdavEnabled, webdavUrl.trim(), webdavUser.trim(), webdavPassword)
-        }
-    }
-
-    val syncStatusText = when {
-        syncStatus.syncing -> "正在与云端同步…"
-        syncStatus.lastMessage.isNotBlank() -> {
-            val t = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(syncStatus.lastSyncAt))
-            "上次同步 $t · ${syncStatus.lastMessage}"
-        }
-        else -> "登录 GitHub 或配置 WebDAV 后自动同步"
-    }
     Box(Modifier.fillMaxSize().background(pageBackground)) {
         Column(
             Modifier
@@ -1056,68 +1047,15 @@ fun ThemeSettingsScreen(
                 val loginVersion by com.galstruo.app.data.netdisk.NetdiskLogin.version
                     .collectAsStateWithLifecycle()
 
-                com.galstruo.app.data.netdisk.NetdiskLogin.Pan.entries.forEach { pan ->
-                    val logged = remember(loginVersion) {
-                        com.galstruo.app.data.netdisk.NetdiskLogin.isLoggedIn(pan)
-                    }
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    pan.label,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                                if (logged) {
-                                    Box(
-                                        Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(MaterialTheme.colorScheme.primaryContainer)
-                                            .padding(horizontal = 5.dp, vertical = 1.dp)
-                                    ) {
-                                        Text(
-                                            "已登录",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        )
-                                    }
-                                }
-                            }
-                            if (!logged) {
-                                Text(
-                                    pan.why,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        if (logged) {
-                            TextButton(
-                                onClick = {
-                                    com.galstruo.app.data.netdisk.NetdiskLogin.logout(pan)
-                                },
-                            ) { Text("退出", maxLines = 1, softWrap = false) }
-                        }
-                        TextButton(
-                            onClick = { onOpenNetdiskLogin(pan.panKey) },
-                        ) { Text(if (logged) "重新登录" else "登录", maxLines = 1, softWrap = false) }
-                        // ★ 说明：这一行已登录时是「退出 + 重新登录」两个 TextButton 并排
-                        // （约 62 + 86 = 148dp）。左侧 Column(weight(1f)) 拿剩余宽度，
-                        // 网盘名（"夸克"/"百度"…）都很短，不会挤爆 —— 这一处是安全的。
-                        // 未登录时只有一个「登录」，更宽松。
-                        // 唯一需要注意的：`pan.why` 那行说明文字在未登录时可能较长，
-                        // 但它有自己的 Column 换行，且 maxLines 未限制 ——
-                        // 文字换行会让整行变高，而按钮是 CenterVertically 居中，
-                        // 不会因此被裁。所以这里只补 softWrap 防按钮文字被压。
-                    }
-                }
+                // ★ 网盘列表抽到 NetdiskAccountScreen.kt 的 [NetdiskAccountList]。
+                // 「我的」页有独立的「网盘账号」页面，两处必须同一份实现 ——
+                // 否则一边加了新网盘、另一边没加，用户会看到两个不一致的清单。
+                //
+                // 版本号从外面传进去（这里已经 collect 了一份，别重复订阅）。
+                NetdiskAccountList(
+                    loginVersion = loginVersion,
+                    onOpenNetdiskLogin = onOpenNetdiskLogin,
+                )
 
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -1285,165 +1223,42 @@ fun ThemeSettingsScreen(
             }
             GroupSubHeading("云同步")
             Column(Modifier.fillMaxWidth()) {
+                // ============================================================
                 // GitHub:设备码登录,数据存私有 Gist
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("GitHub 同步", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            if (uiSettings.githubUser.isNotBlank()) {
-                                "已登录:${uiSettings.githubUser} · 备份在私有 Gist"
-                            } else {
-                                "登录 GitHub,数据自动备份到私有 Gist"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (uiSettings.githubUser.isNotBlank()) {
-                        TextButton(onClick = { showGitLogout = true }) { Text("退出登录") }
-                    } else {
-                        TextButton(onClick = { showGitLogin = true }) { Text("登录") }
-                    }
-                }
-                if (uiSettings.githubUser.isNotBlank()) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("自动同步 GitHub", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "数据变化后自动上传到云端",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = uiSettings.githubSyncEnabled,
-                            onCheckedChange = { scope.launch { settings.setGithubSyncEnabled(it) } },
-                        )
-                    }
-                }
+                // ============================================================
+                //
+                // ★ 这一块的实现已经抽到 GithubSyncScreen.kt 的 [GithubSyncBlock]。
+                //
+                // 为什么抽走而不是留在这里：
+                // 「我的」页现在有独立的「GitHub 同步」页面，它和设置页这里是
+                // **同一件事的两个入口**。如果两处各写一份，改一处文案/加一个开关
+                // 另一处就漂了 —— 而且登录/退出这两个对话框的状态也会有两套。
+                //
+                // 抽成 @Composable 函数后，对话框状态（登录框 / 退出确认）
+                // 跟着块自己走，调用方只负责摆放位置。
+                GithubSyncBlock(
+                    settings = settings,
+                    uiSettings = uiSettings,
+                    scope = scope,
+                )
                 Spacer(Modifier.height(12.dp))
                 // WebDAV:通用网盘协议(坚果云等),备份存到自己的网盘
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("WebDAV 同步", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "通用网盘协议(坚果云等),备份存到自己的网盘",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = uiSettings.webdavEnabled,
-                        onCheckedChange = {
-                            scope.launch {
-                                settings.setWebdav(it, webdavUrl.trim(), webdavUser.trim(), webdavPassword)
-                            }
-                        },
-                    )
-                }
-                if (uiSettings.webdavEnabled) {
-                    OutlinedTextField(
-                        value = webdavUrl,
-                        onValueChange = { webdavUrl = it; saveWebdavFields() },
-                        label = { Text("服务器地址") },
-                        placeholder = { Text("https://dav.jianguoyun.com/dav/") },
-                        supportingText = { Text("坚果云填这个地址;其他网盘填它的 WebDAV 入口") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = webdavUser,
-                        onValueChange = { webdavUser = it; saveWebdavFields() },
-                        label = { Text("账号") },
-                        placeholder = { Text("坚果云注册邮箱") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = webdavPassword,
-                        onValueChange = { webdavPassword = it; saveWebdavFields() },
-                        label = { Text("密码") },
-                        placeholder = { Text("坚果云「应用密码」,不是登录密码") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        TextButton(
-                            onClick = {
-                                if (webdavTesting) return@TextButton
-                                webdavTesting = true
-                                scope.launch {
-                                    saveWebdavFields()
-                                    val result = WebDavSync.test(
-                                        webdavUrl.trim(), webdavUser.trim(), webdavPassword,
-                                    )
-                                    Toast.makeText(context, result, Toast.LENGTH_LONG).show()
-                                    webdavTesting = false
-                                }
-                            },
-                            enabled = webdavUrl.isNotBlank() && webdavUser.isNotBlank() && !webdavTesting,
-                        ) { Text(if (webdavTesting) "测试中…" else "测试连接") }
-                    }
-                }
+                //
+                // ★ 同样抽到 WebdavSyncScreen.kt 的 [WebdavSyncBlock]。
+                // 「我的」页有独立的「WebDAV 同步」页面，两处必须同一份实现 ——
+                // 尤其是「边输边存」和「测试连接」的判定条件，各写一份必然漂移。
+                WebdavSyncBlock(
+                    settings = settings,
+                    uiSettings = uiSettings,
+                    scope = scope,
+                )
                 Spacer(Modifier.height(12.dp))
                 // 手动同步与状态
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("同步状态", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            syncStatusText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        )
-                    }
-                    // ============================================================
-                    // ★ 修：这里两个 TextButton 并排且都没有 weight
-                    // ============================================================
-                    //
-                    // 「立即同步」（4 字，约 86dp）+「从云端恢复」（5 字，约 100dp）
-                    // = 186dp。而 `syncStatusText` 在同步过的机器上会变成
-                    // 「上次同步 14:32 · 成功推送 12 项 / 拉取 3 项」这种长句 ——
-                    // 它是 `Column(weight(1f))` 的子项，会被压到 328−186 = 142dp，
-                    // 而当时没有 maxLines，于是折成 3~4 行，
-                    // 整行高度被拉高，两个按钮居中后看起来"漂"在中间。
-                    // 字体放大档下更糟：按钮总宽涨到 ~220dp，左侧只剩 ~108dp，
-                    // 状态说明变成一行两个字，完全读不了。
-                    //
-                    // 修法：给状态说明 `maxLines = 2 + Ellipsis`（它在等信息，不需要全文），
-                    // 并给两个按钮 `softWrap = false` 保证按钮文字不被压成竖排。
-                    // 这一处不能改成 FlowRow —— 设置页这一行是"状态 + 动作"，
-                    // 换行后按钮会掉到左边状态文字下面，视觉关系会乱。
-                    TextButton(
-                        onClick = {
-                            scope.launch {
-                                Toast.makeText(context, SyncManager.syncNow(), Toast.LENGTH_LONG).show()
-                            }
-                        },
-                        enabled = !syncStatus.syncing,
-                    ) { Text(if (syncStatus.syncing) "同步中…" else "立即同步", maxLines = 1, softWrap = false) }
-                    TextButton(
-                        onClick = { pullConfirm = true },
-                        enabled = !syncStatus.syncing,
-                    ) { Text("从云端恢复", maxLines = 1, softWrap = false) }
-                }
+                //
+                // ★ 同样抽到 GithubSyncScreen.kt 的 [SyncStatusBlock]。
+                // 「立即同步」和「从云端恢复」是云同步共用的两个动作，
+                // 独立页（GitHub / WebDAV 两页）和设置页都调这一个块。
+                SyncStatusBlock(scope = scope)
             }
             GroupGap()
             GroupedSection(title = "模拟器与权限") {
@@ -1923,61 +1738,16 @@ fun ThemeSettingsScreen(
             },
         )
     }
-    // 从云端恢复的二次确认
-    if (pullConfirm) {
-        AlertDialog(
-            onDismissRequest = { pullConfirm = false },
-            title = { Text("用云端数据恢复本机?") },
-            text = {
-                Text(
-                    "云端的收藏、历史、游戏库(状态/评分/时长/备注)、附属资源与设置会合并回本机。\n\n" +
-                        "合并规则:同一条记录以更新的一方为准,本机独有的条目会保留,时长取较大值。" +
-                        "但**设置项(主题、字号、剧透闸门、首页区块等)会被云端值覆盖**。\n\n" +
-                        "建议先点「立即同步」把本机数据推上去,再做恢复。"
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    pullConfirm = false
-                    scope.launch {
-                        Toast.makeText(context, SyncManager.pullNow(), Toast.LENGTH_LONG).show()
-                    }
-                }) {
-                    Text("确认恢复", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pullConfirm = false }) { Text("取消") }
-            },
-        )
-    }
-    // GitHub 设备码登录弹窗
-    if (showGitLogin) {
-        GitHubLoginDialog(
-            onDismiss = { showGitLogin = false },
-            settings = settings,
-        )
-    }
-    // 退出 GitHub 登录确认
-    if (showGitLogout) {
-        AlertDialog(
-            onDismissRequest = { showGitLogout = false },
-            title = { Text("退出 GitHub 登录") },
-            text = { Text("退出后不再自动同步到 GitHub,云端备份保留,重新登录即可找回。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    showGitLogout = false
-                    scope.launch {
-                        settings.clearGithubAuth()
-                        Toast.makeText(context, "已退出 GitHub 登录", Toast.LENGTH_SHORT).show()
-                    }
-                }) { Text("退出") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showGitLogout = false }) { Text("取消") }
-            },
-        )
-    }
+    // ============================================================
+    // 云同步相关的三个对话框已随逻辑一起搬走
+    // ============================================================
+    //
+    // 「从云端恢复」确认框、「GitHub 设备码登录」框、「退出 GitHub」确认框
+    // 现在都在 GithubSyncScreen.kt 里，由对应的 @Composable 块自己管理
+    // （SyncStatusBlock / GithubSyncBlock）。设置页这里不再持有它们的开关状态，
+    // 也不再画一遍 —— 否则同一个对话框会有两个定义，改文案就会漂。
+    //
+    // 设置页的「云同步」区块只是调用那两个块，行为和独立页面完全一致。
 }
 
 /**
@@ -2054,108 +1824,9 @@ private fun HomeSectionSwitch(label: String, checked: Boolean, onChange: (Boolea
     }
 }
 
-/**
- * GitHub 设备码登录弹窗:向 GitHub 申请配对码 → 用户在浏览器输入配对码授权
- * → 应用轮询拿到令牌后自动登录,并立即与云端同步一次。
- */
-@Composable
-private fun GitHubLoginDialog(onDismiss: () -> Unit, settings: SettingsStore) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var flow by remember { mutableStateOf<GitHubSync.DeviceFlow?>(null) }
-    var error by remember { mutableStateOf("") }
-
-    // 第一步:申请设备码
-    LaunchedEffect(Unit) {
-        try {
-            flow = GitHubSync.requestDeviceCode()
-        } catch (e: Exception) {
-            error = "申请配对码失败:${e.message}"
-        }
-    }
-    // 第二步:轮询等待授权;拿到令牌后保存、登录成功
-    LaunchedEffect(flow) {
-        val f = flow ?: return@LaunchedEffect
-        if (error.isNotBlank()) return@LaunchedEffect
-        try {
-            val token = GitHubSync.pollAccessToken(f)
-            val user = GitHubSync.getUser(token)
-            settings.setGithubAuth(token, user.login, user.avatarUrl)
-            Toast.makeText(context, "GitHub 登录成功:${user.login}", Toast.LENGTH_SHORT).show()
-            scope.launch {
-                // 登录后立刻同步一次:老设备会创建云端备份,新设备会直接恢复数据
-                Toast.makeText(context, SyncManager.refreshAfterLogin(), Toast.LENGTH_LONG).show()
-            }
-            onDismiss()
-        } catch (e: Exception) {
-            error = e.message ?: "登录失败"
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("登录 GitHub") },
-        text = {
-            val f = flow
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                when {
-                    error.isNotBlank() -> {
-                        Text(error, color = MaterialTheme.colorScheme.error)
-                        Spacer(Modifier.height(12.dp))
-                        TextButton(onClick = {
-                            error = ""
-                            scope.launch {
-                                try {
-                                    flow = GitHubSync.requestDeviceCode()
-                                } catch (e: Exception) {
-                                    error = "申请配对码失败:${e.message}"
-                                }
-                            }
-                        }) { Text("重试") }
-                    }
-
-                    f == null -> {
-                        PlayLoadingIndicator()
-                        Spacer(Modifier.height(12.dp))
-                        Text("正在向 GitHub 申请配对码…")
-                    }
-
-                    else -> {
-                        Text(
-                            "在浏览器打开下面的网址,输入配对码并同意授权:",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            f.userCode,
-                            // 设备码是用户要照着抄的:用 statNumber(等宽数字 + Medium),
-                            // 不用 Bold —— 本 App 的字体族没有真 Bold,会被映射成 Medium
-                            style = com.galstruo.app.ui.theme.AppText.statNumber,
-                            textAlign = TextAlign.Center,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        TextButton(onClick = {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(f.verificationUri)),
-                            )
-                        }) { Text("打开 GitHub 授权网页") }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "完成后回到本应用,会自动完成登录。\n配对码 ${f.expiresInSec / 60} 分钟内有效。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
-}
+// GitHub 设备码登录弹窗（原 GitHubLoginDialog）已整体搬到
+// GithubSyncScreen.kt —— 「我的 › GitHub 同步」独立页与设置页共用同一个实现。
+// 语义与文案一字未改，只是不再有第二份定义。
 
 private const val DISCLAIMER_TEXT =
     "本应用为个人学习、交流、技术研究用途,不上架应用商店,不用于任何商业目的。\n\n" +

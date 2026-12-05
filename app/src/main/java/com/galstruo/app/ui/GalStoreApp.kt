@@ -102,6 +102,9 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.galstruo.app.ui.screens.LegalScreen
 import com.galstruo.app.ui.screens.DeveloperScreen
+import com.galstruo.app.ui.screens.NetdiskAccountScreen
+import com.galstruo.app.ui.screens.WebdavSyncScreen
+import com.galstruo.app.ui.screens.GithubSyncScreen
 
 private data class BottomItem(
     val route: String,
@@ -547,6 +550,9 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             onOpenLibrary = { navController.navigate("library") },
                             onOpenFavorites = { navController.navigate("favorites") },
                             onOpenKungalLogin = { navController.navigate("kungalLogin") },
+                            onOpenGithubSync = { navController.navigate("githubSync") },
+                            onOpenWebdavSync = { navController.navigate("webdavSync") },
+                            onOpenNetdiskAccount = { navController.navigate("netdiskAccount") },
                             uiSettings = uiSettings,
                         )
                     }
@@ -612,6 +618,30 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                     // ============================================================
                     composable("developer") {
                         DeveloperScreen(onBack = { navController.popBackStack() })
+                    }
+
+                    // 账号类独立页面（用户要求：一个按钮一个独立页面）
+                    composable("githubSync") {
+                        GithubSyncScreen(
+                            settings = settings,
+                            uiSettings = uiSettings,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable("webdavSync") {
+                        WebdavSyncScreen(
+                            settings = settings,
+                            uiSettings = uiSettings,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable("netdiskAccount") {
+                        NetdiskAccountScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenNetdiskLogin = { panKey ->
+                                navController.navigate("netdiskLogin/$panKey")
+                            },
+                        )
                     }
                     composable(
                         route = "channel/{key}?title={title}",

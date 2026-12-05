@@ -112,6 +112,12 @@ fun ProfileScreen(
     onOpenLibrary: () -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenKungalLogin: () -> Unit,
+    /** 打开 GitHub 同步独立页面（用户要求：一个按钮一个页面，不要都跳设置） */
+    onOpenGithubSync: () -> Unit,
+    /** 打开 WebDAV 同步独立页面 */
+    onOpenWebdavSync: () -> Unit,
+    /** 打开网盘账号独立页面 */
+    onOpenNetdiskAccount: () -> Unit,
     uiSettings: UiSettings,
 ) {
     val context = LocalContext.current
@@ -294,7 +300,7 @@ fun ProfileScreen(
                             if (uiSettings.githubUser.isNotBlank()) {
                                 ghMenuOpen = true
                             } else {
-                                onOpenThemeSettings()
+                                onOpenGithubSync()
                             }
                         },
                         trailing = {
@@ -314,7 +320,7 @@ fun ProfileScreen(
                             text = { Text("打开同步设置", style = AppText.body) },
                             onClick = {
                                 ghMenuOpen = false
-                                onOpenThemeSettings()
+                                onOpenGithubSync()
                             },
                         )
                         DropdownMenuItem(
@@ -336,7 +342,7 @@ fun ProfileScreen(
                     } else {
                         "未开启 · 用坚果云等自己的网盘存备份"
                     },
-                    onClick = onOpenThemeSettings,
+                    onClick = onOpenWebdavSync,
                 )
             }
             item(key = "netdisk") {
@@ -348,7 +354,7 @@ fun ProfileScreen(
                     } else {
                         "未登录 · 登录一次后全局复用"
                     },
-                    onClick = onOpenThemeSettings,
+                    onClick = onOpenNetdiskAccount,
                 )
             }
 

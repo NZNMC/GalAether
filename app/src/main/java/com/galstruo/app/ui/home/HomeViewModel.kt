@@ -137,26 +137,32 @@ class HomeViewModel : ViewModel() {
                 val pool = mutableListOf<com.galstruo.app.data.nextmoe.NextMoeWork>()
                 var cursor: String? = null
                 var pages = 0
-                // 拉 6 页 × 40 = 240 部。
+                // ============================================================
+                // 分两阶段拉：先 4 页出结果，再后台补到 10 页
+                // ============================================================
                 //
-                // ## 为什么从 3 页加到 6 页
-                // 用户：「发现页会社太少」。
-                // 3 页 120 部去重后只剩十几个会社，会社墙一眼看完就没有了。
-                // 6 页能覆盖大约 40~60 个会社，已经能撑满一屏多。
+                // ## 用户报的问题（1.7.0 引入的回归）
+                // > 首页一直加载不出 galgame
                 //
-                // 代价：多 3 次请求。但 NextMoe 有 5 分钟缓存（NextMoeRepository），
-                // 而且这几个请求是串行的，不会打满限流。
-                // 申请了 nmk_ 密钥的话是 60 次/分，完全够。
-                // ## 为什么从 6 页加到 10 页
+                // ## 根因
+                // 上一版把页数从 6 加到 10，为的是给精品榜凑够候选池。
+                // 但 `nmLoading` 只在**整个 loadNextMoe 跑完**才解除，
+                // 而 10 页是**串行**的（cursor 分页，无法并发）——
+                // NextMoe 是 30 次/分限流，10 页 + 后续详情很容易撞上，
+                // 于是首页一直停在加载态。
                 //
-                // 精品榜要按评分筛选（≥7.5 且发售满 3 年），而实测评分分布里
-                // ≥7.5 的只占 25%、≥8.0 只占 10%。6 页 240 部筛完可能只剩
-                // 五六部高分且够老的作品，撑不满一屏。
+                // ## 现在怎么改
+                // - 先拉 4 页（160 部）→ 立刻算频道、`nmLoading = false`
+                //   → 首页马上有内容
+                // - 再在后台续拉 6 页 → 补完静默刷新
                 //
-                // 10 页 = 400 部，按 25% 命中率约 100 部合格，足够挑 12 部。
-                // 代价：多 4 次请求，但仓库有 5 分钟缓存，且是串行请求，
-                // 不会打满 NextMoe 的 30 次/分限额。
-                while (pages < 10) {
+                // 4 页而不是 10 页起步：160 部里按 25% 命中率约有 40 部
+                // 高分作品，够精品榜挑 12 部。剩余 6 页是锦上添花，
+                // 不该让用户等。
+                val FAST_PAGES = 4
+                val FULL_PAGES = 10
+
+                while (pages < FAST_PAGES) {
                     val page = runCatching {
                         NextMoeRepository.browse(nsfw = showNsfw, limit = 40, cursor = cursor)
                     }.getOrNull() ?: break
@@ -186,6 +192,11 @@ class HomeViewModel : ViewModel() {
                 nmAllAges = com.galstruo.app.data.home.NextMoeChannels.allAges(pool, 12)
                 nmLocalized = com.galstruo.app.data.home.NextMoeChannels.localized(pool, 12)
 
+                // ★ 关键：快速阶段的数据已经算完，立刻解除加载态。
+                // 用户此刻已经能看到内容了。
+                nmLoaded = true
+                nmLoading = false
+
                 // ---- 3. 依赖标签的频道：需要详情 ----
                 // detailLoader 走仓库缓存，同一部作品在多个频道里只查一次
                 val detailCache = HashMap<String, com.galstruo.app.data.nextmoe.WorkDetail?>()
@@ -199,7 +210,30 @@ class HomeViewModel : ViewModel() {
                     maxDetailPerChannel = 24,
                 )
 
-                nmLoaded = true
+                // ---- 4. 后台续拉剩余页，补完静默刷新 ----
+                //
+                // 这一段失败不影响任何已展示的内容 —— 全部 runCatching。
+                // 也不改 nmLoading：用户不该因为"补数据"又看到加载态。
+                while (pages < FULL_PAGES && !cursor.isNullOrBlank()) {
+                    val page = runCatching {
+                        NextMoeRepository.browse(nsfw = showNsfw, limit = 40, cursor = cursor)
+                    }.getOrNull() ?: break
+
+                    pool += page.items
+                    cursor = page.nextCursor
+                    pages++
+
+                    // 每拉到新的一页就重算一次精品榜 ——
+                    // 让用户能看到榜单慢慢变丰富，而不是等全部拉完才更新
+                    nmMustPlay = com.galstruo.app.data.home.NextMoeChannels.mustPlay(pool, year, 12)
+                }
+
+                // 补数据到位后，把其余频道也刷新一遍
+                nmRecent = com.galstruo.app.data.home.NextMoeChannels.recentReleases(pool, 12)
+                nmThisMonth = com.galstruo.app.data.home.NextMoeChannels.thisMonth(pool, year, month, 12)
+                nmClassics = com.galstruo.app.data.home.NextMoeChannels.classics(pool, year, 12)
+                nmAllAges = com.galstruo.app.data.home.NextMoeChannels.allAges(pool, 12)
+                nmLocalized = com.galstruo.app.data.home.NextMoeChannels.localized(pool, 12)
             } catch (e: Exception) {
                 nmError = e.message ?: "NextMoe 加载失败"
                 nmLoaded = true
@@ -268,16 +302,69 @@ class HomeViewModel : ViewModel() {
                 val now = java.time.LocalDate.now()
                 val start = now.minusYears(years.toLong())
 
+                // ============================================================
+                // 渐进式加载：先出近期，再后台补历史
+                // ============================================================
+                //
+                // ## 用户报的问题（1.7.0 引入的回归）
+                // > 首页一直加载不出 galgame
+                //
+                // ## 根因
+                // 关闭 NSFW 时窗口是 8 年 ≈ **59 个 50 天分片**。
+                // `between()` 并发 6，要跑 10 批；而且每片失败时还要
+                // `delay(400)` 再重试一次。
+                //
+                // 只要其中几批撞上限流（月幕是分钟级限流），整个
+                // `refresh()` 就会在 `loading = true` 上卡几十秒 ——
+                // 界面一直停在骨架屏，用户看到的就是"加载不出来"。
+                //
+                // ## 现在怎么改
+                // 两阶段：
+                // 1. **先拉近 1 年**（约 8 个分片，2 批，通常 2~3 秒）
+                //    → 拿到就立刻 `loading = false`，首页马上有内容
+                // 2. **再在后台补足完整窗口** → 补完静默替换，不阻塞界面
+                //
+                // 这样最坏情况（限流严重）用户也只是"看到的是近一年的作品"，
+                // 而不是"什么都没有"。
+                //
+                // ## 为什么是 1 年
+                // 8 个分片正好 2 批并发，是最小的"能明显快于完整窗口"的单位。
+                // 再小（如 180 天）就只剩 4 个分片，历史频道会明显空。
+                val quickStart = now.minusYears(1)
+
+                // ---- 第一阶段：近期 ----
                 latest = runCatching {
-                    YmgalRepository.between(start, now)
+                    YmgalRepository.between(quickStart, now)
                 }.getOrElse {
-                    // 区间拉取失败（可能撞限流）时退回 30 天，至少首页不是空的
+                    // 近期都失败 → 退回 30 天单次查询（最轻的请求）
                     YmgalRepository.latest(30)
                 }
                     .filterNot { isVetoed(it) }
                     .distinctBy { it.gameId }
-                    // 按发售日倒序，"最近"的排前面
                     .sortedByDescending { it.releaseDate.orEmpty() }
+
+                // ★ 关键：第一阶段的池子一到就解除 loading。
+                // 后面的补全不再让用户等。
+                loading = false
+                // 让"今日推荐"能立刻基于这批数据跑起来
+                pendingRoll?.let { nsfw ->
+                    pendingRoll = null
+                    doRoll(nsfw)
+                }
+
+                // ---- 第二阶段：后台补全 ----
+                if (years > 1 && latest.isNotEmpty()) {
+                    val older = runCatching {
+                        YmgalRepository.between(start, quickStart.minusDays(1))
+                    }.getOrDefault(emptyList())
+
+                    if (older.isNotEmpty()) {
+                        latest = (latest + older)
+                            .filterNot { isVetoed(it) }
+                            .distinctBy { it.gameId }
+                            .sortedByDescending { it.releaseDate.orEmpty() }
+                    }
+                }
             } catch (e: Exception) {
                 error = e.message ?: "网络异常"
             } finally {

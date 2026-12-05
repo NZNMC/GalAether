@@ -55,8 +55,8 @@ android {
         minSdk = 26
         targetSdk = 34
         // 1.2.0：接入 Tyranor 引擎（GPL-2.0），可以直接在游戏库里启动本地 galgame
-        versionCode = 41
-        versionName = "1.7.0"
+        versionCode = 42
+        versionName = "1.7.1"
     }
 
     buildTypes {
@@ -322,4 +322,34 @@ dependencies {
     implementation("org.slf4j:slf4j-nop:2.0.13")
 
     implementation(project(":engine"))
+}
+
+// ============================================================
+// 单元测试 JVM 配置
+// ============================================================
+//
+// ## 为什么必须显式配
+// 这台机器只有 15.7 GB 物理内存，其中两个 DSH 进程占约 3 GB。
+// 默认的测试 JVM 用 G1 + 较大堆，跑 358 个测试时会撞上：
+// ```
+//   Native memory allocation (malloc) failed to allocate 1048576 bytes
+//   mmap failed to map 264241152 bytes. Error detail: G1 virtual space
+// ```
+// 这不是测试失败，是 JVM 起不来 —— 但 Gradle 报的是
+// `:app:testDebugUnitTest FAILED`，很容易被误判成代码有问题。
+//
+// ## 为什么用 SerialGC
+// G1 会预留一大块连续虚拟空间（`G1 virtual space`）作为堆的保留区。
+// 内存紧张时那块 264 MB 的映射直接失败。
+// SerialGC 不需要预留，堆按需增长，峰值内存低得多 ——
+// 对单元测试这种短生命周期、无大堆需求的场景完全够用。
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "1g"
+    jvmArgs(
+        "-XX:+UseSerialGC",
+        "-XX:MaxMetaspaceSize=384m",
+        "-Dfile.encoding=UTF-8",
+    )
+    // 测试失败时不要把整个堆 dump 出来（那会瞬间再吃 1 GB 磁盘）
+    systemProperty("junit.jupiter.execution.timeout.default", "120s")
 }
