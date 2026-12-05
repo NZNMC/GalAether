@@ -12,6 +12,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import com.galstruo.app.ui.kit.ScrollTitle
+import com.galstruo.app.ui.kit.contentWidthLimit
 import com.galstruo.app.ui.kit.scrollTitleTopPadding
 import com.galstruo.app.ui.components.pageBackground
 import androidx.compose.foundation.layout.Box
@@ -96,6 +97,7 @@ import com.galstruo.app.ui.components.PlayLoadingIndicator
 import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.OverlayTopBarWithBackNav
 import com.galstruo.app.ui.components.overlayTopBarHeight
+import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Sp
 import com.galstruo.app.ui.components.ColorWheel
 import com.galstruo.app.ui.components.FilterChip
@@ -364,7 +366,11 @@ fun ThemeSettingsScreen(
                 // 标题也在这个滚动容器里，所以顶部只让出状态栏高度。
                 // 之前是 overlayTopBarHeight()，那是给固定浮层让位 —— 那层就是白条。
                 .padding(top = scrollTitleTopPadding())
-                .padding(horizontal = Sp.gutter),
+                .padding(horizontal = Sp.gutter)
+                // 平板/大屏限宽：手机上 contentWidthLimit() 是**完全无操作**，
+                // 不引入任何额外布局层；只在 ≥600dp 时把内容收窄并居中，
+                // 避免设置项被拉成一整屏那么宽（行长过长读不下去）。
+                .contentWidthLimit(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // 标题作为滚动内容的第一项
@@ -374,7 +380,8 @@ fun ThemeSettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(Sp.item))
-            GroupedSection(title = "主色调") {
+            GroupedSection(title = "外观与主题") {
+                GroupSubHeading("主色调")
                 // 色轮在面板里居中:面板的 Column 默认左对齐,而色轮是圆形控件,
                 // 左对齐会显得歪。这里显式给一个整宽居中的容器。
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -466,8 +473,8 @@ fun ThemeSettingsScreen(
                     )
                 }
             }
-            GroupGap()
-            GroupedSection(title = "深色模式") {
+            GroupSubHeading("深色模式")
+            Column(Modifier.fillMaxWidth()) {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     ThemeMode.entries.forEachIndexed { index, mode ->
                         SegmentedButton(
@@ -489,8 +496,8 @@ fun ThemeSettingsScreen(
                     }
                 }
             }
-            GroupGap()
-            GroupedSection(title = "外观") {
+            GroupSubHeading("界面与字体")
+            Column(Modifier.fillMaxWidth()) {
                 // ============================================================
                 // 液态玻璃（用户要求：设置页做开关）
                 // ============================================================
@@ -669,7 +676,8 @@ fun ThemeSettingsScreen(
                 }
             }
             GroupGap()
-            GroupedSection(title = "内容与剧透") {
+            GroupedSection(title = "内容与显示") {
+                GroupSubHeading("剧透与列表")
                 // 剧透闸门:三档。这是本应用最核心的"防剧透"开关,
                 // 作用在详情页简介与攻略条目上,不是简单隐藏,而是按级别截断
                 Text(
@@ -792,9 +800,40 @@ fun ThemeSettingsScreen(
                             )
                         }
                 }
+                Spacer(Modifier.height(Sp.item))
+                // ---- 首页显示区块（原「内容」组） ----
+                Text(
+                    "首页显示区块",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.align(Alignment.Start),
+                )
+                Spacer(Modifier.height(4.dp))
+                HomeSectionSwitch("近期发售", uiSettings.showHomeDaily) {
+                    scope.launch { settings.setShowHomeDaily(it) }
+                }
+                // 以下四项同样使用**客观描述**而不是主观推荐语。
+                //
+                // 原因见 HomeScreen.kt 里「近期发售」那段注释：
+                // 「热门」「猜你喜欢」这类词会让应用从"中立检索工具"
+                // 变成"主动引导用户去取内容"，在法律判断上不利。
+                // 而「社区关注」「随机看看」描述的是数据来源或展示方式，
+                // 是客观事实，不构成应用对内容的推荐。
+                HomeSectionSwitch("评分较高的经典", uiSettings.showHomeHot) {
+                    scope.launch { settings.setShowHomeHot(it) }
+                }
+                HomeSectionSwitch("随机看看", uiSettings.showHomeForYou) {
+                    scope.launch { settings.setShowHomeForYou(it) }
+                }
+                HomeSectionSwitch("最新发行", uiSettings.showHomeLatest) {
+                    scope.launch { settings.setShowHomeLatest(it) }
+                }
+                HomeSectionSwitch("最近浏览", uiSettings.showHomeRecent) {
+                    scope.launch { settings.setShowHomeRecent(it) }
+                }
             }
             GroupGap()
-            GroupedSection(title = "网络代理") {
+            GroupedSection(title = "网络 · 代理与下载") {
+                GroupSubHeading("代理")
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -848,20 +887,163 @@ fun ThemeSettingsScreen(
                     }
                 }
             }
+            GroupSubHeading("下载与存储")
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("已收藏游戏", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "${favorites.size} 部",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("完成下载", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "$doneCount 个",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("图片缓存", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            cacheSizeText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = ::clearCache) { Text("清除") }
+                }
+                Spacer(Modifier.height(12.dp))
+                // ============================================================
+                // ★ 修：这一行是「超长路径 + 最多两个 TextButton」
+                // ============================================================
+                //
+                // `dirLabel` 的取值来自 `DownloadDir.label` —— 如果是用户自选的
+                // SAF 目录，它是类似
+                // `content://com.android.externalstorage.documents/tree/primary%3AGames`
+                // 这种长串（60~80 字符）。而这里原来是
+                // ```
+                // Column(weight(1f)) { Text("下载目录"); Text("当前:$it") }   // ← 没有 maxLines
+                // if (dirLabel.isNotBlank()) TextButton("恢复默认")
+                // TextButton("选择文件夹")
+                // ```
+                // 没有 `maxLines` → 长 URI 会折成 4~5 行，整行被撑高，
+                // 两个按钮垂直居中浮在中间。更糟的是折行后的 URI 会把
+                // 右侧按钮挤到几乎贴边（Row 压缩非 weight 子项）。
+                //
+                // 修：给路径 `maxLines = 2 + Ellipsis`（路径结尾才是关键，
+                // 但 Ellipsis 截尾比折 5 行可读性高得多），
+                // 并把两个按钮放进 FlowRow 让窄屏自动换行。
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("下载目录", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            dirLabel.takeIf { it.isNotBlank() }?.let { "当前:$it" }
+                                ?: "未选择(默认系统下载文件夹)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                        // ============================================================
+                        // 目录状态提示
+                        // ============================================================
+                        //
+                        // ## 为什么需要显示状态
+                        // 用户选完目录后，可能发生两件他不知道的事：
+                        // 1. 系统撤销了授权 / 文件夹被删了 → 下载静默失败
+                        // 2. 选的是第三方文件管理器（MT 等）的目录 →
+                        //    引擎解不出真实路径，游戏不会解压到这里
+                        //
+                        // 两种情况用户都不会收到任何提示，只会觉得
+                        // 「功能坏了」。所以把状态直接显示出来。
+                        if (dirLabel.isNotBlank()) {
+                            val usable = remember(dirLabel) {
+                                runCatching { DownloadDir.isUsable(context) }.getOrDefault(false)
+                            }
+                            val engineReadable = remember(dirLabel) {
+                                runCatching { DownloadDir.engineReadable }.getOrDefault(false)
+                            }
+                            Text(
+                                when {
+                                    !usable ->
+                                        "⚠ 这个文件夹已不可访问（被删除或授权失效），" +
+                                            "下载会改存到系统下载目录。请重新选择"
+                                    !engineReadable ->
+                                        "⚠ 这个文件夹拿不到真实路径，" +
+                                            "解压出的游戏会存到应用私有目录（仍可在游戏库启动）"
+                                    else -> "✓ 可用 · 下载和解压都会保存到这里"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (usable && engineReadable) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                },
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
+                    }
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (dirLabel.isNotBlank()) {
+                            TextButton(
+                                onClick = {
+                                    DownloadDir.update(null)
+                                    dirLabel = ""
+                                    scope.launch { settings.setDownloadUri("") }
+                                },
+                            ) { Text("恢复默认", maxLines = 1, softWrap = false) }
+                        }
+                        TextButton(onClick = { dirLauncher.launch(null) }) {
+                            Text("选择文件夹", maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("检查更新", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "当前 ${BuildConfig.VERSION_NAME} · 从 GitHub Releases 更新",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = ::checkUpdate, enabled = !checkingUpdate) {
+                        Text(if (checkingUpdate) "检查中…" else "检查更新")
+                    }
+                }
+            }
             GroupGap()
-
-            // ============================================================
-            // 网盘账号
-            // ============================================================
-            //
-            // ## 为什么这个必须放在设置里
-            // 用户原话：
-            // > 设置里面需要这几个网盘的登录方式，
-            // > 在设置登录了在查找资源那里就不用重新登录了
-            //
-            // 所以登录态是全局的、持久的、加密存的。
-            // 用户在设置里登录一次，之后资源搜索、详情页、下载全都复用它。
-            GroupedSection(title = "网盘账号") {
+            GroupedSection(title = "账号与服务") {
+                GroupSubHeading("网盘登录")
                 Text(
                     "夸克 / UC / 天翼 / 百度 / 迅雷 把下载链接放在登录之后，所以要登录一次。" +
                         "123 / 阿里 / 蓝奏 不需要登录。",
@@ -945,12 +1127,8 @@ fun ThemeSettingsScreen(
                     color = MaterialTheme.colorScheme.outline,
                 )
             }
-            GroupGap()
-
-            // ============================================================
-            // 外部服务（网盘解析 + NextMoe 密钥）
-            // ============================================================
-            GroupedSection(title = "外部服务") {
+            GroupSubHeading("外部服务")
+            Column(Modifier.fillMaxWidth()) {
                 // ---- 网盘解析服务 ----
                 Text("网盘解析服务（可选）", style = MaterialTheme.typography.bodyLarge)
                 Text(
@@ -1105,69 +1283,170 @@ fun ThemeSettingsScreen(
                     ) { Text("保存") }
                 }
             }
-            GroupGap()
-            GroupedSection(title = "内容") {
+            GroupSubHeading("云同步")
+            Column(Modifier.fillMaxWidth()) {
+                // GitHub:设备码登录,数据存私有 Gist
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("显示限制级(NSFW)内容", style = MaterialTheme.typography.bodyLarge)
+                        Text("GitHub 同步", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            if (nsfwAgeOk) {
-                                "已通过年龄确认，限制级作品会带 R18 标记显示。可随时关回"
+                            if (uiSettings.githubUser.isNotBlank()) {
+                                "已登录:${uiSettings.githubUser} · 备份在私有 Gist"
                             } else {
-                                "默认关闭。开启前需确认已满 18 周岁，并了解所在地区的相关规定"
+                                "登录 GitHub,数据自动备份到私有 Gist"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(
-                        // ★ checked 读的是 NsfwPolicy 的合并判据（uiSettings.nsfwAllowed），
-                        // 不是裸的 showNsfw。
-                        //
-                        // 为什么：showNsfw 可能是从别人的备份里带过来的 true，
-                        // 而本机从没确认过成年。此时若 checked 直接读 showNsfw，
-                        // 开关会显示"开"，但内容实际被 canShowNsfw 判为不可显示 ——
-                        // 用户看到开关是开的、内容却不出来，会以为应用坏了。
-                        // 读合并判据则开关状态与实际行为始终一致。
-                        checked = uiSettings.nsfwAllowed,
-                        onCheckedChange = ::onToggleNsfw,
-                    )
+                    if (uiSettings.githubUser.isNotBlank()) {
+                        TextButton(onClick = { showGitLogout = true }) { Text("退出登录") }
+                    } else {
+                        TextButton(onClick = { showGitLogin = true }) { Text("登录") }
+                    }
+                }
+                if (uiSettings.githubUser.isNotBlank()) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("自动同步 GitHub", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "数据变化后自动上传到云端",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = uiSettings.githubSyncEnabled,
+                            onCheckedChange = { scope.launch { settings.setGithubSyncEnabled(it) } },
+                        )
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
-                Text(
-                    "首页显示区块",
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.align(Alignment.Start),
-                )
-                Spacer(Modifier.height(4.dp))
-                HomeSectionSwitch("近期发售", uiSettings.showHomeDaily) {
-                    scope.launch { settings.setShowHomeDaily(it) }
+                // WebDAV:通用网盘协议(坚果云等),备份存到自己的网盘
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("WebDAV 同步", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "通用网盘协议(坚果云等),备份存到自己的网盘",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = uiSettings.webdavEnabled,
+                        onCheckedChange = {
+                            scope.launch {
+                                settings.setWebdav(it, webdavUrl.trim(), webdavUser.trim(), webdavPassword)
+                            }
+                        },
+                    )
                 }
-                // 以下三项同样使用**客观描述**而不是主观推荐语。
-                //
-                // 原因见 HomeScreen.kt 里「近期发售」那段注释：
-                // 「热门」「猜你喜欢」这类词会让应用从"中立检索工具"
-                // 变成"主动引导用户去取内容"，在法律判断上不利。
-                // 而「社区关注」「随机看看」描述的是数据来源或展示方式，
-                // 是客观事实，不构成应用对内容的推荐。
-                HomeSectionSwitch("评分较高的经典", uiSettings.showHomeHot) {
-                    scope.launch { settings.setShowHomeHot(it) }
+                if (uiSettings.webdavEnabled) {
+                    OutlinedTextField(
+                        value = webdavUrl,
+                        onValueChange = { webdavUrl = it; saveWebdavFields() },
+                        label = { Text("服务器地址") },
+                        placeholder = { Text("https://dav.jianguoyun.com/dav/") },
+                        supportingText = { Text("坚果云填这个地址;其他网盘填它的 WebDAV 入口") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = webdavUser,
+                        onValueChange = { webdavUser = it; saveWebdavFields() },
+                        label = { Text("账号") },
+                        placeholder = { Text("坚果云注册邮箱") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = webdavPassword,
+                        onValueChange = { webdavPassword = it; saveWebdavFields() },
+                        label = { Text("密码") },
+                        placeholder = { Text("坚果云「应用密码」,不是登录密码") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(
+                            onClick = {
+                                if (webdavTesting) return@TextButton
+                                webdavTesting = true
+                                scope.launch {
+                                    saveWebdavFields()
+                                    val result = WebDavSync.test(
+                                        webdavUrl.trim(), webdavUser.trim(), webdavPassword,
+                                    )
+                                    Toast.makeText(context, result, Toast.LENGTH_LONG).show()
+                                    webdavTesting = false
+                                }
+                            },
+                            enabled = webdavUrl.isNotBlank() && webdavUser.isNotBlank() && !webdavTesting,
+                        ) { Text(if (webdavTesting) "测试中…" else "测试连接") }
+                    }
                 }
-                HomeSectionSwitch("随机看看", uiSettings.showHomeForYou) {
-                    scope.launch { settings.setShowHomeForYou(it) }
-                }
-                HomeSectionSwitch("最新发行", uiSettings.showHomeLatest) {
-                    scope.launch { settings.setShowHomeLatest(it) }
-                }
-                HomeSectionSwitch("最近浏览", uiSettings.showHomeRecent) {
-                    scope.launch { settings.setShowHomeRecent(it) }
+                Spacer(Modifier.height(12.dp))
+                // 手动同步与状态
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("同步状态", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            syncStatusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
+                    // ============================================================
+                    // ★ 修：这里两个 TextButton 并排且都没有 weight
+                    // ============================================================
+                    //
+                    // 「立即同步」（4 字，约 86dp）+「从云端恢复」（5 字，约 100dp）
+                    // = 186dp。而 `syncStatusText` 在同步过的机器上会变成
+                    // 「上次同步 14:32 · 成功推送 12 项 / 拉取 3 项」这种长句 ——
+                    // 它是 `Column(weight(1f))` 的子项，会被压到 328−186 = 142dp，
+                    // 而当时没有 maxLines，于是折成 3~4 行，
+                    // 整行高度被拉高，两个按钮居中后看起来"漂"在中间。
+                    // 字体放大档下更糟：按钮总宽涨到 ~220dp，左侧只剩 ~108dp，
+                    // 状态说明变成一行两个字，完全读不了。
+                    //
+                    // 修法：给状态说明 `maxLines = 2 + Ellipsis`（它在等信息，不需要全文），
+                    // 并给两个按钮 `softWrap = false` 保证按钮文字不被压成竖排。
+                    // 这一处不能改成 FlowRow —— 设置页这一行是"状态 + 动作"，
+                    // 换行后按钮会掉到左边状态文字下面，视觉关系会乱。
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                Toast.makeText(context, SyncManager.syncNow(), Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        enabled = !syncStatus.syncing,
+                    ) { Text(if (syncStatus.syncing) "同步中…" else "立即同步", maxLines = 1, softWrap = false) }
+                    TextButton(
+                        onClick = { pullConfirm = true },
+                        enabled = !syncStatus.syncing,
+                    ) { Text("从云端恢复", maxLines = 1, softWrap = false) }
                 }
             }
             GroupGap()
-            GroupedSection(title = "Galgame 模拟器") {
+            GroupedSection(title = "模拟器与权限") {
                 // ============================================================
                 // 「所有文件访问」权限（Android 11+ 必需）
                 // ============================================================
@@ -1336,323 +1615,7 @@ fun ThemeSettingsScreen(
                 }
             }
             GroupGap()
-            GroupedSection(title = "数据与存储") {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("已收藏游戏", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "${favorites.size} 部",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("完成下载", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "$doneCount 个",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("图片缓存", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            cacheSizeText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    TextButton(onClick = ::clearCache) { Text("清除") }
-                }
-                Spacer(Modifier.height(12.dp))
-                // ============================================================
-                // ★ 修：这一行是「超长路径 + 最多两个 TextButton」
-                // ============================================================
-                //
-                // `dirLabel` 的取值来自 `DownloadDir.label` —— 如果是用户自选的
-                // SAF 目录，它是类似
-                // `content://com.android.externalstorage.documents/tree/primary%3AGames`
-                // 这种长串（60~80 字符）。而这里原来是
-                // ```
-                // Column(weight(1f)) { Text("下载目录"); Text("当前:$it") }   // ← 没有 maxLines
-                // if (dirLabel.isNotBlank()) TextButton("恢复默认")
-                // TextButton("选择文件夹")
-                // ```
-                // 没有 `maxLines` → 长 URI 会折成 4~5 行，整行被撑高，
-                // 两个按钮垂直居中浮在中间。更糟的是折行后的 URI 会把
-                // 右侧按钮挤到几乎贴边（Row 压缩非 weight 子项）。
-                //
-                // 修：给路径 `maxLines = 2 + Ellipsis`（路径结尾才是关键，
-                // 但 Ellipsis 截尾比折 5 行可读性高得多），
-                // 并把两个按钮放进 FlowRow 让窄屏自动换行。
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("下载目录", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            dirLabel.takeIf { it.isNotBlank() }?.let { "当前:$it" }
-                                ?: "未选择(默认系统下载文件夹)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        )
-                        // ============================================================
-                        // 目录状态提示
-                        // ============================================================
-                        //
-                        // ## 为什么需要显示状态
-                        // 用户选完目录后，可能发生两件他不知道的事：
-                        // 1. 系统撤销了授权 / 文件夹被删了 → 下载静默失败
-                        // 2. 选的是第三方文件管理器（MT 等）的目录 →
-                        //    引擎解不出真实路径，游戏不会解压到这里
-                        //
-                        // 两种情况用户都不会收到任何提示，只会觉得
-                        // 「功能坏了」。所以把状态直接显示出来。
-                        if (dirLabel.isNotBlank()) {
-                            val usable = remember(dirLabel) {
-                                runCatching { DownloadDir.isUsable(context) }.getOrDefault(false)
-                            }
-                            val engineReadable = remember(dirLabel) {
-                                runCatching { DownloadDir.engineReadable }.getOrDefault(false)
-                            }
-                            Text(
-                                when {
-                                    !usable ->
-                                        "⚠ 这个文件夹已不可访问（被删除或授权失效），" +
-                                            "下载会改存到系统下载目录。请重新选择"
-                                    !engineReadable ->
-                                        "⚠ 这个文件夹拿不到真实路径，" +
-                                            "解压出的游戏会存到应用私有目录（仍可在游戏库启动）"
-                                    else -> "✓ 可用 · 下载和解压都会保存到这里"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (usable && engineReadable) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.error
-                                },
-                                modifier = Modifier.padding(top = 2.dp),
-                            )
-                        }
-                    }
-                    androidx.compose.foundation.layout.FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (dirLabel.isNotBlank()) {
-                            TextButton(
-                                onClick = {
-                                    DownloadDir.update(null)
-                                    dirLabel = ""
-                                    scope.launch { settings.setDownloadUri("") }
-                                },
-                            ) { Text("恢复默认", maxLines = 1, softWrap = false) }
-                        }
-                        TextButton(onClick = { dirLauncher.launch(null) }) {
-                            Text("选择文件夹", maxLines = 1, softWrap = false)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("检查更新", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "当前 ${BuildConfig.VERSION_NAME} · 从 GitHub Releases 更新",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    TextButton(onClick = ::checkUpdate, enabled = !checkingUpdate) {
-                        Text(if (checkingUpdate) "检查中…" else "检查更新")
-                    }
-                }
-            }
-            GroupGap()
-            GroupedSection(title = "云同步") {
-                // GitHub:设备码登录,数据存私有 Gist
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("GitHub 同步", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            if (uiSettings.githubUser.isNotBlank()) {
-                                "已登录:${uiSettings.githubUser} · 备份在私有 Gist"
-                            } else {
-                                "登录 GitHub,数据自动备份到私有 Gist"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (uiSettings.githubUser.isNotBlank()) {
-                        TextButton(onClick = { showGitLogout = true }) { Text("退出登录") }
-                    } else {
-                        TextButton(onClick = { showGitLogin = true }) { Text("登录") }
-                    }
-                }
-                if (uiSettings.githubUser.isNotBlank()) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("自动同步 GitHub", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "数据变化后自动上传到云端",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = uiSettings.githubSyncEnabled,
-                            onCheckedChange = { scope.launch { settings.setGithubSyncEnabled(it) } },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                // WebDAV:通用网盘协议(坚果云等),备份存到自己的网盘
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("WebDAV 同步", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "通用网盘协议(坚果云等),备份存到自己的网盘",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = uiSettings.webdavEnabled,
-                        onCheckedChange = {
-                            scope.launch {
-                                settings.setWebdav(it, webdavUrl.trim(), webdavUser.trim(), webdavPassword)
-                            }
-                        },
-                    )
-                }
-                if (uiSettings.webdavEnabled) {
-                    OutlinedTextField(
-                        value = webdavUrl,
-                        onValueChange = { webdavUrl = it; saveWebdavFields() },
-                        label = { Text("服务器地址") },
-                        placeholder = { Text("https://dav.jianguoyun.com/dav/") },
-                        supportingText = { Text("坚果云填这个地址;其他网盘填它的 WebDAV 入口") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = webdavUser,
-                        onValueChange = { webdavUser = it; saveWebdavFields() },
-                        label = { Text("账号") },
-                        placeholder = { Text("坚果云注册邮箱") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = webdavPassword,
-                        onValueChange = { webdavPassword = it; saveWebdavFields() },
-                        label = { Text("密码") },
-                        placeholder = { Text("坚果云「应用密码」,不是登录密码") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        TextButton(
-                            onClick = {
-                                if (webdavTesting) return@TextButton
-                                webdavTesting = true
-                                scope.launch {
-                                    saveWebdavFields()
-                                    val result = WebDavSync.test(
-                                        webdavUrl.trim(), webdavUser.trim(), webdavPassword,
-                                    )
-                                    Toast.makeText(context, result, Toast.LENGTH_LONG).show()
-                                    webdavTesting = false
-                                }
-                            },
-                            enabled = webdavUrl.isNotBlank() && webdavUser.isNotBlank() && !webdavTesting,
-                        ) { Text(if (webdavTesting) "测试中…" else "测试连接") }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                // 手动同步与状态
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("同步状态", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            syncStatusText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        )
-                    }
-                    // ============================================================
-                    // ★ 修：这里两个 TextButton 并排且都没有 weight
-                    // ============================================================
-                    //
-                    // 「立即同步」（4 字，约 86dp）+「从云端恢复」（5 字，约 100dp）
-                    // = 186dp。而 `syncStatusText` 在同步过的机器上会变成
-                    // 「上次同步 14:32 · 成功推送 12 项 / 拉取 3 项」这种长句 ——
-                    // 它是 `Column(weight(1f))` 的子项，会被压到 328−186 = 142dp，
-                    // 而当时没有 maxLines，于是折成 3~4 行，
-                    // 整行高度被拉高，两个按钮居中后看起来"漂"在中间。
-                    // 字体放大档下更糟：按钮总宽涨到 ~220dp，左侧只剩 ~108dp，
-                    // 状态说明变成一行两个字，完全读不了。
-                    //
-                    // 修法：给状态说明 `maxLines = 2 + Ellipsis`（它在等信息，不需要全文），
-                    // 并给两个按钮 `softWrap = false` 保证按钮文字不被压成竖排。
-                    // 这一处不能改成 FlowRow —— 设置页这一行是"状态 + 动作"，
-                    // 换行后按钮会掉到左边状态文字下面，视觉关系会乱。
-                    TextButton(
-                        onClick = {
-                            scope.launch {
-                                Toast.makeText(context, SyncManager.syncNow(), Toast.LENGTH_LONG).show()
-                            }
-                        },
-                        enabled = !syncStatus.syncing,
-                    ) { Text(if (syncStatus.syncing) "同步中…" else "立即同步", maxLines = 1, softWrap = false) }
-                    TextButton(
-                        onClick = { pullConfirm = true },
-                        enabled = !syncStatus.syncing,
-                    ) { Text("从云端恢复", maxLines = 1, softWrap = false) }
-                }
-            }
-            GroupGap()
-            GroupedSection(title = "关于") {
+            GroupedSection(title = "关于与法律") {
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2037,10 +2000,50 @@ private const val PRIVACY_TEXT =
         "云同步(可选):只有你主动开启后,备份数据(收藏、历史、下载记录、设置)才会发送到你自己的 GitHub 私有 Gist 或 WebDAV 网盘。GitHub 令牌与网盘密码只保存在本机,不会写入任何备份文件。手动导出的备份文件同样不含任何密码。\n\n" +
         "如在设置中启用了网络代理,应用的全部网络请求将按你的配置转发。"
 
+/**
+ * 分组内的**小标题**：在一个 `GroupedSection` 里再切出子区块。
+ *
+ * ## 为什么需要它（而不是嵌套 GroupedSection）
+ * 设置页原本是 12 个同权重的 `GroupedSection` 一路平铺：外观三组、内容两组、
+ * 网络两组、账号三组、模拟器、关于。12 个平级卡片等于没有层级，
+ * 用户扫下来只看到一条长带子，找不到「外观在哪、账号在哪」——
+ * 这就是「排版有点乱」最直接的来源。
+ *
+ * 现在收敛成 6 个组，组内用本组件切子区块，形成
+ * **组（`AppText.meta` / 次要色 / 卡片外）> 子区块（`AppText.section` / 主色 / 卡片内）> 设置行**
+ * 三级，一眼分得清。
+ *
+ * ## 为什么是"把组头换成小标题"而不是"把一个组搬进另一个组"
+ * 后者要精确数清花括号配平，少一个 `}` 就会连环报
+ * `Expecting a top level declaration`，而且错位不落在改动处、会漂到文件末尾。
+ * 这里的做法是**三行换一行**：
+ * ```
+ *             }            ← 上一组的闭合
+ *             GroupGap()
+ *            GroupedSection(title = "深色模式") {   ← 下一组的开头
+ * ```
+ * 换成
+ * ```
+ *             }            ← 上一组的闭合保留
+ *             GroupSubHeading("深色模式")
+ * ```
+ * 净减少一个 `{`、一个 `}`，**配平不变**，且闭合括号一个都不用动。
+ */
+@Composable
+private fun GroupSubHeading(text: String) {
+    Text(
+        text,
+        style = AppText.section,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = Sp.section, bottom = Sp.base),
+    )
+}
+
 /** 首页区块开关行:一行一个区块,Switch 控制显示/隐藏 */
 @Composable
-private fun HomeSectionSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
+private fun HomeSectionSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {    Row(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),

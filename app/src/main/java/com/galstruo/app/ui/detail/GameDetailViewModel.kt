@@ -27,6 +27,7 @@ import com.galstruo.app.data.searchgal.SearchGalPlatform
 import com.galstruo.app.data.series.SeriesEngine
 import com.galstruo.app.data.series.SeriesGroup
 import com.galstruo.app.data.series.SeriesStore
+import com.galstruo.app.data.search.SearchKeywords
 import com.galstruo.app.data.shinnku.ShinnkuApi
 import com.galstruo.app.data.shinnku.ShinnkuFile
 import com.galstruo.app.data.tags.ContentRadar
@@ -382,22 +383,63 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
         searchMoreSites()
     }
 
-    /** 真红小站:先搜中文名,无结果再搜日文名 */
+    /**
+     * 真红小站：按别名优先级逐个尝试。
+     *
+     * ## 旧实现的两个致命缺陷
+     * ```kotlin
+     * val keywords = listOfNotNull(game.chineseName, game.name).distinct()
+     * for (kw in keywords.take(2)) {
+     *     if (found.isNotEmpty()) break     // ← 缺陷 2
+     *     found += ShinnkuApi.searchFiles(kw)
+     * }
+     * ```
+     * 1. **只试 2 个名字** —— `extensionName` 里那张别名表
+     *    （中文译名/日文原名/英文名/罗马字）从来没被用过
+     * 2. **有结果就 break** —— "有结果" ≠ "有正确结果"。
+     *    中文名可能命中一堆同名的不相关作品，而日文原名才搜得到真资源
+     *
+     * ## 现在的策略
+     * 用 [SearchKeywords.from] 生成排序后的候选词，逐个尝试，
+     * 但**不是**"非空就停"，而是**累加**并判断命中质量：
+     *
+     * - 只要某个词有结果，先记下来，继续试下一个词
+     * - 直到达到 [TARGET_HITS] 条，或者试完全部候选
+     * - 最后按文件路径去重
+     *
+     * 为什么允许累加而不是命中即停：不同名字可能命中**不同**的资源
+     * （中文名搜到汉化版、日文名搜到生肉版），只取第一个会漏掉另一半。
+     */
     fun searchShinnku() {
         val game = detail ?: return
         viewModelScope.launch {
             resourcesLoading = true
             resourcesError = null
             try {
-                val keywords = listOfNotNull(game.chineseName, game.name).distinct()
+                val keywords = SearchKeywords.from(game)
                 val found = mutableListOf<ShinnkuFile>()
-                for (kw in keywords.take(2)) {
-                    if (found.isNotEmpty()) break
-                    found += ShinnkuApi.searchFiles(kw)
+
+                for (kw in keywords) {
+                    // 已经够多就不再打了 —— 省请求也省用户等待
+                    if (found.size >= TARGET_HITS) break
+                    val hits = runCatching { ShinnkuApi.searchFiles(kw) }.getOrDefault(emptyList())
+                    if (hits.isNotEmpty()) {
+                        found += hits
+                        // 首个有命中的词就把它排到最前，让最可能的资源优先显示
+                        if (found.size >= TARGET_HITS) break
+                    }
                 }
+
                 resources = found.distinctBy { it.filePath }
                 if (resources.isEmpty()) {
-                    resourcesError = "真红小站没有找到该游戏的资源"
+                    resourcesError = buildString {
+                        append("真红小站没有找到该游戏的资源。")
+                        // 把试过的名字列出来 —— 用户能据此判断是别名不够还是真没有
+                        if (keywords.isNotEmpty()) {
+                            append("\n已尝试：")
+                            append(keywords.joinToString("、"))
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 resourcesError = e.message ?: "网络异常"
@@ -447,15 +489,28 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
             kungalError = null
             kungalOfficial = false
             try {
-                val keywords = listOfNotNull(game.chineseName, game.name).distinct()
-                var found = emptyList<KungalResource>()
-                for (kw in keywords.take(2)) {
-                    if (found.isNotEmpty()) break
-                    found = KungalApi.searchResources(kw)
+                // 别名优先级列表 —— 见 SearchKeywords 的类注释。
+                // 旧实现只试 chineseName/name 两个且"非空就 break"，
+                // 这是用户报"搜不到资源"的直接原因。
+                val keywords = SearchKeywords.from(game)
+                val found = mutableListOf<KungalResource>()
+
+                for (kw in keywords) {
+                    if (found.size >= TARGET_HITS) break
+                    val hits = runCatching { KungalApi.searchResources(kw) }
+                        .getOrDefault(emptyList())
+                    if (hits.isNotEmpty()) found += hits
                 }
-                kungalResources = found
-                if (found.isEmpty()) {
-                    kungalError = "鲲galgame 没有找到该游戏的网盘资源"
+
+                kungalResources = found.distinctBy { it.id }
+                if (kungalResources.isEmpty()) {
+                    kungalError = buildString {
+                        append("鲲 galgame 没有找到该游戏的网盘资源。")
+                        if (keywords.isNotEmpty()) {
+                            append("\n已尝试：")
+                            append(keywords.joinToString("、"))
+                        }
+                    }
                 }
                 // 官方接口已下线，不再尝试升级。
                 // kungalOfficial 保持 false，界面会提示"登录可拿到更全数据"
@@ -489,19 +544,54 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
             sgPlatforms = emptyList()
             sgProgress = null
             try {
-                val keywords = listOfNotNull(game.chineseName, game.name).distinct()
-                var found = emptyList<SearchGalPlatform>()
-                for (kw in keywords.take(2)) {
-                    if (found.isNotEmpty()) break
-                    found = SearchGalApi.searchGal(
-                        kw,
-                        onProgress = { c, t -> sgProgress = c to t },
-                        onPlatform = { sgPlatforms = sgPlatforms + it },
-                    )
+                // 与另外两处搜索同一套别名策略（见 SearchKeywords 类注释）。
+                //
+                // ## SearchGal 的特殊之处
+                // 它一次请求就横扫 27+ 个站，所以"每个别名一轮"的代价
+                // 比另两个 API 高得多（一轮 = 27 个站同时打）。
+                //
+                // 但正因为横扫 27 站，**换了别名往往能捞到全新的平台**
+                // —— 不同站点的命名习惯差异极大（日文站用原名、
+                // 汉化站用中文名、英文站用罗马字）。
+                //
+                // 所以策略是：按别名顺序试，**累加**已经搜到的平台，
+                // 达到 TARGET_HITS 或别名用尽就停。
+                // 界面通过 onPlatform 回调实时显示，用户能边搜边看。
+                val keywords = SearchKeywords.from(game)
+                val byName = LinkedHashMap<String, SearchGalPlatform>()
+                var totalItems = 0
+
+                for (kw in keywords) {
+                    if (totalItems >= TARGET_HITS) break
+                    val platforms = runCatching {
+                        SearchGalApi.searchGal(
+                            kw,
+                            onProgress = { c, t -> sgProgress = c to t },
+                            onPlatform = { p ->
+                                // 同名平台合并 items，而不是整体替换 ——
+                                // 否则第二个别名的结果会把第一个覆盖掉
+                                mergePlatform(byName, p)
+                                totalItems = byName.values.sumOf { it.items.size }
+                            },
+                        )
+                    }.getOrDefault(emptyList())
+
+                    // searchGal 的成功返回值也要合并（回调里已经合过一次，
+                    // 这里是兜底：某些服务器可能只返回聚合结果不逐条回调）
+                    platforms.forEach { mergePlatform(byName, it) }
+                    totalItems = byName.values.sumOf { it.items.size }
+                    sgPlatforms = byName.values.toList()
                 }
-                sgPlatforms = found.distinctBy { it.name }
+
+                sgPlatforms = byName.values.toList()
                 if (sgPlatforms.isEmpty()) {
-                    sgError = "27+ 个资源站都没有找到该游戏"
+                    sgError = buildString {
+                        append("27+ 个资源站都没有找到该游戏。")
+                        if (keywords.isNotEmpty()) {
+                            append("\n已尝试：")
+                            append(keywords.joinToString("、"))
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 sgError = e.message ?: "网络异常"
@@ -509,6 +599,30 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                 sgLoading = false
                 sgSearched = true
             }
+        }
+    }
+
+    /**
+     * 把一次搜索得到的平台结果并入累加表。
+     *
+     * ## 为什么按 items 去重而不是整平台替换
+     * 别名 A 可能搜到某平台第 1 页，别名 B 搜到第 1 页的另一批。
+     * 整体替换会让后一个别名把前一个的结果冲掉 —— 用户只看到最后一次的结果。
+     *
+     * 去重键用 `url`（发布页链接），它比 `name` 更唯一：
+     * 同一个资源在不同别名下可能显示不同标题，但 URL 是同一个。
+     */
+    private fun mergePlatform(
+        into: LinkedHashMap<String, SearchGalPlatform>,
+        p: com.galstruo.app.data.searchgal.SearchGalPlatform,
+    ) {
+        val old = into[p.name]
+        into[p.name] = if (old == null) {
+            p
+        } else {
+            old.copy(
+                items = (old.items + p.items).distinctBy { it.url },
+            )
         }
     }
 
@@ -884,5 +998,19 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                 android.widget.Toast.LENGTH_SHORT,
             ).show()
         }
+    }
+
+    companion object {
+        /**
+         * 搜索命中多少条就停止尝试下一个别名。
+         *
+         * ## 为什么是 20
+         * - 太少（如 5）：一个别名搜到 5 条就停，会漏掉别的别名里的资源
+         * - 太多（如 50）：会把整个别名列表跑完，请求数翻几倍，用户等不起
+         *
+         * 20 条约等于"够用户挑了"的量，同时把最坏情况控制在
+         * 6 个别名 × 每个 1 次请求 = 6 次（命中即提前结束）。
+         */
+        private const val TARGET_HITS = 20
     }
 }

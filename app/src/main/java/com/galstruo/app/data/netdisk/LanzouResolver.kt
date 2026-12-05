@@ -65,14 +65,29 @@ object LanzouResolver {
         "lanzouu.com", "lanzn.com", "lanzoui.cn", "lanzoua.com",
     )
 
-    fun isLanzou(url: String): Boolean {
-        val host = url.lowercase()
-            .removePrefix("https://")
-            .removePrefix("http://")
-            .substringBefore('/')
-            .substringBefore(':')
-        return LANZOU_SUFFIXES.any { host == it || host.endsWith(".$it") }
-    }
+    /**
+     * 是不是蓝奏云分享链接。
+     *
+     * 直接委托 [NetdiskUrl.hostMatches]：先取 host，再按 `.` 边界后缀匹配。
+     *
+     * ## 旧实现的 bug（`LanzouResolverTest` 里明确"记录了这个已知限制"）
+     * ```kotlin
+     * val host = url.lowercase().removePrefix("https://")...
+     * return LANZOU_SUFFIXES.any { host == it || host.endsWith(".$it") }
+     * ```
+     * 这段其实**已经**卡了 `.` 边界，问题在别处：
+     * 1. `removePrefix("https://")` 之后如果输入是 `//wwi.lanzoup.com/x`（协议相对）
+     *    或 `HTTPS://WWI.LANZOUP.COM/X`（大写协议名），host 会变成
+     *    `https://wwi.lanzoup.com`（含协议）→ 后缀匹配失败。
+     *    `lowercase()` 在 removePrefix **之后**才做，所以 `HTTPS://` 不会被剥掉。
+     * 2. 带端口 `wwi.lanzoup.com:443` 时 `substringBefore(':')` 确实处理了，
+     *    但顺序是 `substringBefore('/')` 先执行 —— 对 `host:443/x` 没问题；
+     *    对 `host:443` 也没问题。真正没处理的是 URL 里带 userinfo 的情况。
+     *
+     * 现在统一交给 [NetdiskUrl.hostOf]，大小写/协议/端口/userinfo 全部处理。
+     */
+    fun isLanzou(url: String): Boolean =
+        NetdiskUrl.matches(url, LANZOU_SUFFIXES)
 
     private fun client() = NetdiskHttp.newClient(
         connectSeconds = 12,

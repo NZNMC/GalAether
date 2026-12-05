@@ -35,12 +35,34 @@ object XunleiResolver {
     private const val REFERER = "https://pan.xunlei.com/"
     private const val API = "https://api-pan.xunlei.com"
 
-    fun isXunlei(url: String): Boolean = url.contains("pan.xunlei.com/s/")
+    /**
+     * 是不是迅雷云盘分享链接。
+     *
+     * ## 旧实现的问题
+     * `url.contains("pan.xunlei.com/s/")` —— 要求路径必须是 `/s/`。
+     * 迅雷还有 `pan.xunlei.com/s/<id>?pwd=abcd#` 和短链
+     * `pan.xunlei.com/xxx`（部分客户端分享）两种形态，
+     * 后者会被判成"未知网盘"。
+     *
+     * 另外裸 contains 会把 `https://evil.io/?u=pan.xunlei.com/s/x` 也认成迅雷。
+     * 现在按 host 边界匹配。
+     */
+    fun isXunlei(url: String): Boolean =
+        NetdiskUrl.matches(url, listOf("pan.xunlei.com", "xunlei.com"))
 
-    private fun shareIdOf(url: String): String? = runCatching {
-        val m = Pattern.compile("""pan\.xunlei\.com/s/([A-Za-z0-9_-]+)""").matcher(url)
-        if (m.find()) m.group(1) else null
-    }.getOrNull()
+    private fun shareIdOf(url: String): String? {
+        // 标准形态 /s/<id>
+        runCatching {
+            val m = Pattern.compile("""pan\.xunlei\.com/s/([A-Za-z0-9_-]+)""").matcher(url)
+            if (m.find()) return m.group(1)
+        }
+        // 兜底：路径最后一段（部分客户端分享不带 /s/）
+        runCatching {
+            val m = Pattern.compile("""pan\.xunlei\.com/([A-Za-z0-9_-]{6,})""").matcher(url)
+            if (m.find()) return m.group(1)
+        }
+        return null
+    }
 
     suspend fun resolve(
         shareUrl: String,

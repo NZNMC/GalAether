@@ -13,7 +13,9 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -122,9 +124,63 @@ fun ChannelScreen(
         }
     }
 
+    // ============================================================
+    // 深度数据池 —— 频道页不只用首页那批
+    // ============================================================
+    //
+    // ## 用户报的问题
+    // > 那个全部键，我要的不是显示首页那个小组的那几个galgame，
+    // > 我要的是显示所有的那个分类的galgame
+    //
+    // ## 根因
+    // 上面 `latest` 只来自 `YmgalRepository.latest(30)` ——
+    // 最近 30 天，实测 20~40 部。关掉 NSFW 后再少一半。
+    //
+    // 于是「全部」看到的是「首页那 10 部里符合该分类的 3 部」，
+    // 而不是「月幕上所有符合该分类的作品」。
+    //
+    // ## 解法
+    // 进频道页时额外调用 [ChannelPoolLoader.loadDeeper]，
+    // 按 50 天一段向前扩到约 3 年，把候选池做到 300 条量级。
+    //
+    // 为什么是"扩时间窗"而不是"翻页"：月幕没有按标签分页的接口，
+    // `searchGames(keyword, page)` 是关键词搜索，不是分类浏览。
+    // 这是接口能力决定的。
+    //
+    // ## 为什么是 300 条
+    // 每个频道显示 12 条，但稀有标签（如 HISTORICAL）命中率低，
+    // 需要更大的基数才凑得出结果。
+    var deepPool by remember(channelKey) { mutableStateOf<List<GameItem>>(emptyList()) }
+    var deepLoading by remember(channelKey) { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(channelKey) {
+        // 首页那批已经够多就不再拉 —— 省请求也省用户等待
+        if (latest.size >= 120) return@LaunchedEffect
+        deepLoading = true
+        runCatching {
+            com.galstruo.app.data.home.ChannelPoolLoader.loadDeeper(seed = latest)
+        }.onSuccess { deepPool = it }
+        deepLoading = false
+    }
+
+    // 合并：首页数据 + 深度池（去重，首页的优先因为它带本地库关联）
+    val mergedPool = remember(latest, deepPool) {
+        if (deepPool.isEmpty()) latest
+        else {
+            val seen = latest.map { it.gid }.toSet()
+            latest + deepPool.filterNot { it.gid in seen }
+        }
+    }
+
+    // ★ NSFW 过滤必须作用在**合并后**的池上。
+    // 首页那批已经在 HomeViewModel 里过滤过，但 deepPool 是裸数据，
+    // 不过滤会把限制级内容漏进频道页。
+    val pool = if (uiSettings.nsfwAllowed) mergedPool
+    else mergedPool.filterNot { it.restricted }
+
     // 只算这一个频道。build() 是纯函数，重算成本可忽略。
-    val games = remember(latest, libMap, uiSettings.nsfwAllowed, channelKey) {
-        val all = HomeChannelBuilder.build(latest, libMap, uiSettings.nsfwAllowed)
+    val games = remember(pool, libMap, uiSettings.nsfwAllowed, channelKey) {
+        val all = HomeChannelBuilder.build(pool, libMap, uiSettings.nsfwAllowed)
         all.firstOrNull { it.key == channelKey }
             ?.slides
             ?.flatten()
@@ -134,7 +190,7 @@ fun ChannelScreen(
 
     // 频道计算中（数据还在路上）—— 显示加载而不是"空"。
     // 这个区分很重要：用户看到"加载中"会等，看到"没有内容"会走。
-    val stillLoading = games.isEmpty() && latest.isEmpty()
+    val stillLoading = games.isEmpty() && (latest.isEmpty() || deepLoading)
 
     Box(
         Modifier

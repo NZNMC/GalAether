@@ -60,6 +60,21 @@ object YmgalRepository {
         return fresh
     }
 
+    /**
+     * 按日期区间取作品 —— 供 [com.galstruo.app.data.home.ChannelPoolLoader] 用。
+     *
+     * ## 为什么需要暴露这一层
+     * 频道页要「按分类展示所有作品」，但月幕**没有**按标签分页的接口。
+     * 唯一的办法是扩大时间窗（`gamesBetween` 区间上限 50 天）逐段累加。
+     *
+     * `api` 是 private，所以这里提供一个薄封装。
+     * 加这一层而不是把 `api` 改成 public：保持 Repository 的门面语义，
+     * 调用方不用知道 `YmgalApi` 的存在。
+     *
+     * @return 失败时返回空列表（频道加载不该因一段失败就整体崩掉）
+     */
+    suspend fun gamesInRange(startDate: String, endDate: String): List<GameItem> =
+        runCatching { api.gamesBetween(startDate, endDate) }.getOrDefault(emptyList())
     /** 某个月发行的游戏(自然月最长 31 天,不超过接口 50 天区间限制) */
     suspend fun month(month: YearMonth): List<GameItem> {
         val key = "month_$month"

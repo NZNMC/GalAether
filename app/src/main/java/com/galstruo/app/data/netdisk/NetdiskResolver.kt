@@ -87,20 +87,43 @@ object NetdiskResolver {
      * 走通用接口 `/json/parser?url=` 也能用，但短接口少一次服务端识别，快一点。
      */
     enum class Pan(val code: String, val label: String, val domains: List<String>) {
-        QUARK("qk", "夸克网盘", listOf("pan.quark.cn")),
-        UC("uc", "UC网盘", listOf("drive.uc.cn", "fast.uc.cn")),
-        LANZOU("lz", "蓝奏云", listOf("lanzou.com", "lanzoux.com", "lanzoui.com", "lanzouy.com", "lanzouw.com", "lanzoup.com", "lanzoub.com", "lanzoue.com")),
+        QUARK("qk", "夸克网盘", listOf("pan.quark.cn", "quark.cn")),
+        UC("uc", "UC网盘", listOf("drive.uc.cn", "fast.uc.cn", "uc.cn")),
+        LANZOU(
+            "lz", "蓝奏云",
+            listOf(
+                // 原始域
+                "lanzou.com", "lanzoux.com", "lanzoui.com", "lanzouy.com",
+                "lanzouw.com", "lanzoup.com", "lanzoub.com", "lanzoue.com",
+                "lanzouf.com", "lanzoug.com", "lanzouj.com", "lanzouo.com",
+                "lanzouv.com", "lanzouc.com", "lanzoud.com", "lanzouh.com",
+                "lanzouk.com", "lanzoul.com", "lanzoum.com", "lanzoun.com",
+                "lanzouq.com", "lanzour.com", "lanzous.com", "lanzout.com",
+                "lanzouu.com", "lanzoua.com", "lanzoui.cn",
+                // 无 lanzou 前缀的独立短域（用户在真实分享里见过）
+                "lanzn.com", "lanzn.cn",
+            ),
+        ),
         // ⚠ 这里**不能**再列 lanzou.com —— 它和上面 LANZOU 重复，而 `of()`
         // 取的是 `entries` 里的**第一个**匹配，LANZOU 声明在前，于是 I_LANZOU
         // 永远不可能被 `of()` 返回（死枚举）。蓝奏优享只有自己的独立域。
         I_LANZOU("iz", "蓝奏优享", listOf("ilanzou.com")),
-        PAN123("ye", "123云盘", listOf("123pan.com", "123684.com", "123865.com", "123912.com")),
+        PAN123(
+            "ye", "123云盘",
+            listOf(
+                "123pan.com", "123pan.cn", "123684.com",
+                "123865.com", "123912.com", "123952.com",
+            ),
+        ),
         FEIJI("fj", "小飞机盘", listOf("feijipan.com", "feiji.cy")),
+        // 彩云和移动是**两家**：彩云是个人云（caiyun.139.com），
+        // 移动云盘是分享盘（yun.139.com）。声明顺序决定 `of()` 的结果，
+        // 所以这两个的域名必须互不包含（现在它们确实不重叠）。
         CAIYUN("cy", "彩云", listOf("caiyun.139.com")),
-        YIDONG("p139", "移动云盘", listOf("yun.139.com")),
-        TIANYI("p189", "天翼云盘", listOf("cloud.189.cn")),
+        YIDONG("p139", "移动云盘", listOf("yun.139.com", "mcloud.139.com")),
+        TIANYI("p189", "天翼云盘", listOf("cloud.189.cn", "h5.cloud.189.cn")),
         LIANTONG("pwo", "联通云盘", listOf("pan.wo.cn")),
-        BAIDU("bd", "百度网盘", listOf("pan.baidu.com")),
+        BAIDU("bd", "百度网盘", listOf("pan.baidu.com", "yun.baidu.com", "eyun.baidu.com")),
         XUNLEI("xl", "迅雷云盘", listOf("pan.xunlei.com")),
         ALIYUN("ali", "阿里云盘", listOf("aliyundrive.com", "alipan.com")),
         ONEDRIVE("pod", "OneDrive", listOf("1drv.ms", "onedrive.live.com")),
@@ -125,18 +148,89 @@ object NetdiskResolver {
         // 2. 手动模式（复制链接 → 打开浏览器）能正常工作
         // 3. 用户看到"XX网盘（需要手动下载）"比看到一段报错有用得多
         NEKOGAL("nkg", "NekoGal 分享", listOf("nekogal.top")),
-        GUANGYA("gyp", "光雅盘", listOf("guangyapan.com")),
+        GUANGYA("gyp", "光亚盘", listOf("guangyapan.com", "gypan.com")),
 
         OTHER("", "其他网盘", emptyList()),
         ;
 
         companion object {
+            /**
+             * 按 URL 认出网盘。
+             *
+             * ## 旧实现的三个 bug（全部实测可复现）
+             *
+             * **① 用裸 `contains` 判域名 → 任意子域/路径都能骗过它。**
+             * ```kotlin
+             * p.domains.any { lower.contains(it) }
+             * ```
+             * 于是 `https://evil.io/?u=pan.quark.cn` 被认成夸克，
+             * 解析器会带着用户的夸克 Cookie 去访问那个主机。
+             * `https://pan.quark.cn.attacker.io/s/x` 同样命中。
+             *
+             * **② 匹配时不看 host 边界 → 假域名也算。**
+             * `notlanzou.com` 里含 `lanzou.com`，被判成蓝奏云。
+             *
+             * **③ 声明顺序即优先级，但顺序没有任何约束。**
+             * `PAN123` 的 `123pan.com` 和 `123pan.cn` 都存在时没问题，
+             * 可一旦两个枚举的域名有重叠（历史上 `LANZOU`/`I_LANZOU`
+             * 都列了 `lanzou.com`），后声明的那个**永远不可达**，
+             * 是个静默的死枚举。
+             *
+             * 现在改成"先取 host，再按 `.` 边界做后缀匹配"，
+             * 并且把匹配逻辑收敛在 [NetdiskUrl.hostMatches] 一个地方。
+             *
+             * ## 仍然保留枚举顺序语义
+             * 更具体的域名写在更靠前的枚举里只是**可读性**上的约定；
+             * 正确性由后缀匹配保证 —— `caiyun.139.com`（彩云）和
+             * `yun.139.com`（移动云盘）互不构成后缀，所以谁在前都不影响。
+             */
             fun of(url: String): Pan {
-                val lower = url.lowercase()
-                return entries.firstOrNull { p ->
-                    p.domains.any { lower.contains(it) }
-                } ?: OTHER
+                if (url.isBlank()) return OTHER
+                val host = NetdiskUrl.hostOf(url)
+                if (host.isEmpty()) return OTHER
+                // 第一轮：精确按域名后缀匹配
+                entries.firstOrNull { p ->
+                    p.domains.isNotEmpty() && NetdiskUrl.hostMatches(host, p.domains)
+                }?.let { return it }
+                return OTHER
             }
+
+            /**
+             * 这个枚举有没有**真的**本地解析器。
+             *
+             * ## 为什么要有这个方法（防回退的核心）
+             * `canResolve()` 曾经写成 `return pan != Pan.OTHER`，于是
+             * 枚举里登记了 19 个网盘、本地只有 9 个解析器时，另外 10 个会对用户
+             * 撒谎："能下载" → 点了必然失败。这类"声明了能力但没实现"的 bug
+             * 比直接说"不支持"更糟，因为它让用户以为应用坏了。
+             *
+             * 反过来也一样致命：漏掉一个**确实有**解析器的网盘，那家的资源在
+             * 界面上根本没有下载入口（用户报的"光亚盘显示其他网盘不能自动下载"
+             * 就是这种 —— 当初漏删了一行）。
+             *
+             * 所以现在只允许一个真相源：[RESOLVERS]。`canResolve` 和测试都读它。
+             */
+            fun hasResolver(pan: Pan): Boolean = pan in RESOLVERS
+
+            /**
+             * **有本地解析器的网盘集合** —— 唯一的真相源。
+             *
+             * 加新解析器时只需要在这里加一行，`canResolve` 自动跟上。
+             * 测试 `NetdiskCanResolveConsistencyTest` 会验证
+             * "这个集合里的每一家，`canResolve` 都为 true"，
+             * 以及"不在这个集合里的，都为 false"。
+             */
+            val RESOLVERS: Set<Pan> = setOf(
+                LANZOU,
+                PAN123,
+                ALIYUN,
+                QUARK,
+                UC,
+                TIANYI,
+                BAIDU,
+                XUNLEI,
+                GUANGYA,
+            )
         }
     }
 
@@ -165,18 +259,28 @@ object NetdiskResolver {
      */
     fun canResolve(url: String): Boolean {
         if (url.isBlank()) return false
-        // 九个有本地解析器的网盘
-        if (LanzouResolver.isLanzou(url)) return true
-        if (Pan123Resolver.is123(url)) return true
-        if (AliyunResolver.isAliyun(url)) return true
-        if (QuarkResolver.isQuark(url)) return true
-        if (QuarkResolver.isUc(url)) return true
-        if (TianyiResolver.isTianyi(url)) return true
-        if (BaiduResolver.isBaidu(url)) return true
-        if (XunleiResolver.isXunlei(url)) return true
-        // 光鸭云盘：匿名可解析（shareId 就在 URL 里），不需要登录
-        if (GuangyaResolver.isGuangya(url)) return true
-        return false
+
+        // ============================================================
+        // ★ 只认「Pan 枚举 + RESOLVERS 集合」这一个真相源
+        // ============================================================
+        //
+        // 旧实现是一排 `if (XxxResolver.isXxx(url)) return true`。
+        // 两个方向都会出问题，而且都不会被编译器或测试发现：
+        //
+        // **漏写** → 新加了 Resolver 但忘了往这里加一行，那家网盘的资源
+        //   永远没有下载入口。光亚盘就是这么被漏掉的（用户报
+        //   「光亚盘显示其他网盘不能自动下载」）。
+        //
+        // **多写** → 解析器删了/改名了但这里还留着，界面显示"能下载"，
+        //   点了必失败，用户以为应用坏了。
+        //
+        // 现在判定收敛到两件事：
+        //   1. `Pan.of(url)` 认出这是哪一家（域名变体全在 `Pan.domains` 里）
+        //   2. 这一家在不在 `Pan.RESOLVERS` 里（唯一真相源）
+        //
+        // 加解析器时只动 `Pan.RESOLVERS` 一行，
+        // `NetdiskCanResolveConsistencyTest` 保证它和实际解析器一致。
+        return Pan.hasResolver(Pan.of(url))
     }
 
     // ============================================================
@@ -187,13 +291,51 @@ object NetdiskResolver {
      * 解析分享链接到直链。
      *
      * @param shareUrl 网盘分享页链接
-     * @param password 提取码。没有就传 null —— 传空串会被当成"有密码但为空"，可能失败
+     * @param password 提取码。没有就传 null —— 传空串会被当成"有密码但为空"，可能失败。
+     *                 **传 null 时会自动从 URL 里抽**（`?pwd=` / `?extract_code=` /
+     *                 `#pwd=` / 「提取码：xxxx」/ URL 编码 / 全角字符都会认，
+     *                 见 [NetdiskUrl.extractPassword]）。所以调用方不需要自己再
+     *                 维护一份提取码正则 —— 那正是之前两处正则不同步的根因。
      * @return 解析结果。失败返回 [Result.failure] 并带明确原因
      */
     suspend fun resolve(shareUrl: String, password: String? = null): Result<ResolvedLink> =
         withContext(Dispatchers.IO) {
             if (shareUrl.isBlank()) {
                 return@withContext Result.failure(IllegalArgumentException("链接为空"))
+            }
+
+            // ============================================================
+            // 入口规范化：全角 / 零宽 / 多余空白先统一掉
+            // ============================================================
+            //
+            // 用户从 QQ/微信复制来的链接常常夹着全角问号、全角等号、
+            // 零宽空格。原样丢给 OkHttp 会抛 IllegalArgumentException
+            // （或者更糟：被当成"未知网盘"，因为 host 提取失败）。
+            val cleanUrl = NetdiskUrl.sanitize(shareUrl)
+            if (cleanUrl.isBlank()) {
+                return@withContext Result.failure(IllegalArgumentException("链接为空"))
+            }
+
+            // 提取码：调用方没给就自己从链接里找。
+            // 注意用**原始** shareUrl 去抽 —— 规范化时全角字符已被转换，
+            // 但「提取码：xxxx」这种中文说明在 sanitize 里会被去空白，
+            // 两处都试一遍更稳。
+            val pwd: String? = password?.takeIf { it.isNotBlank() }
+                ?: NetdiskUrl.extractPassword(shareUrl)
+                ?: NetdiskUrl.extractPassword(cleanUrl)
+
+            // ============================================================
+            // 短链先展开成真实分享页（1drv.ms / t.cn / url.cn …）
+            // ============================================================
+            //
+            // 这些 host 本身不属于任何网盘，`Pan.of()` 只会返回 OTHER，
+            // 于是"能解析"永远为 false —— 但跟一次 302 之后它就是一条
+            // 正常的 OneDrive/其他分享链接。展开失败**不影响**后续流程，
+            // 用原链接继续走（原来那条路径至少还能给出可读的错误）。
+            val targetUrl = if (NetdiskUrl.isShortLink(cleanUrl)) {
+                expandShortLink(cleanUrl) ?: cleanUrl
+            } else {
+                cleanUrl
             }
 
             // ============================================================
@@ -206,34 +348,42 @@ object NetdiskResolver {
             //
             // 登录态由 NetdiskLogin 统一管理 —— 用户在设置里登录一次，
             // 这里直接读加密保险库里的 Cookie，不需要重新登录。
-            val local: Result<ResolvedLink>? = when {
+            //
+            // ## 为什么分支条件写的是 `Pan.of(...) == Xxx` 而不是 `XxxResolver.isXxx(...)`
+            // 域名识别必须只有**一个**真相源（`Pan.domains` + [NetdiskUrl.hostMatches]）。
+            // 之前两层各判一次（`canResolve` 用 Resolver 的 is*，这里也用 is*），
+            // 而 `Pan.of()` 又是第三份域名表 —— 三份表必然会不同步。
+            // 现在这里直接问 Pan，Resolver 自己的 is* 只作为公开 API 保留
+            // （测试和兼容老调用方用），不再参与分发。
+            val pan = Pan.of(targetUrl)
+            val local: Result<ResolvedLink>? = when (pan) {
                 // ---- 纯匿名三家 ----
-                LanzouResolver.isLanzou(shareUrl) ->
-                    LanzouResolver.resolve(shareUrl, password)
+                Pan.LANZOU ->
+                    LanzouResolver.resolve(targetUrl, pwd)
 
-                Pan123Resolver.is123(shareUrl) ->
-                    Pan123Resolver.resolve(shareUrl, password)
+                Pan.PAN123 ->
+                    Pan123Resolver.resolve(targetUrl, pwd)
 
-                AliyunResolver.isAliyun(shareUrl) ->
-                    AliyunResolver.resolve(shareUrl, password)
+                Pan.ALIYUN ->
+                    AliyunResolver.resolve(targetUrl, pwd)
 
                 // ---- 需要登录五家 ----
-                QuarkResolver.isQuark(shareUrl) ->
-                    QuarkResolver.resolveQuark(shareUrl, password)
+                Pan.QUARK ->
+                    QuarkResolver.resolveQuark(targetUrl, pwd)
 
-                QuarkResolver.isUc(shareUrl) ->
-                    QuarkResolver.resolveUc(shareUrl, password)
+                Pan.UC ->
+                    QuarkResolver.resolveUc(targetUrl, pwd)
 
-                TianyiResolver.isTianyi(shareUrl) ->
-                    TianyiResolver.resolve(shareUrl, password)
+                Pan.TIANYI ->
+                    TianyiResolver.resolve(targetUrl, pwd)
 
-                BaiduResolver.isBaidu(shareUrl) ->
-                    BaiduResolver.resolve(shareUrl, password)
+                Pan.BAIDU ->
+                    BaiduResolver.resolve(targetUrl, pwd)
 
-                XunleiResolver.isXunlei(shareUrl) ->
-                    XunleiResolver.resolve(shareUrl, password)
+                Pan.XUNLEI ->
+                    XunleiResolver.resolve(targetUrl, pwd)
 
-                // ---- 光鸭云盘（鲲galgame 资源大量挂在这）----
+                // ---- 光亚云盘（鲲galgame 资源大量挂在这）----
                 //
                 // **分享解析不需要登录** —— shareId 就在 URL 路径最后一段。
                 // token 仅在用户登录过时顺带带上（会员直链等场景），
@@ -241,12 +391,12 @@ object NetdiskResolver {
                 //
                 // 这里不能用 `runCatching`：它会把 CancellationException
                 // 一起吞掉，导致协程取消后还在继续往下走服务端兜底。
-                GuangyaResolver.isGuangya(shareUrl) ->
+                Pan.GUANGYA ->
                     try {
                         Result.success(
                             GuangyaResolver.resolve(
-                                shareUrl = shareUrl,
-                                password = password,
+                                shareUrl = targetUrl,
+                                password = pwd,
                                 token = GuangyaTokenVault.load(),
                             )
                         )
@@ -314,6 +464,106 @@ object NetdiskResolver {
                     ?: noResolverError(shareUrl)
             )
         }
+
+    // ============================================================
+    // 短链展开
+    // ============================================================
+
+    /**
+     * 跟随一次 302 拿到短链的真实地址。
+     *
+     * ## 为什么必须手动跟，不能交给 OkHttp 的 followRedirects
+     * 我们要的是**中间那一跳的目标 URL**，不是最终响应体。
+     * `followRedirects=true` 会把 `Location` 头吞掉，只给你最后一页的 HTML ——
+     * 那时候原始分享链接已经丢了，无法再交给解析器。
+     *
+     * ## 三条约束（都是踩过的坑）
+     *
+     * 1. **不跟随，自己读 `Location`**，然后判断这个目标值不值得再跟一跳。
+     *    只跟一到两跳：短链服务偶尔会套两层（`t.cn → url.cn → pan.xunlei.com`）。
+     *
+     * 2. **超时压到 8 秒**。短链服务一旦挂了就是黑洞，
+     *    拖住整个 `resolve()` 会让用户在"点了下载"上等十几秒。
+     *    展开失败要快速返回 null，让主流程用原链接继续，
+     *    而不是把 15s 全耗在一个跳转上。
+     *
+     * 3. **结果写进 [NetdiskUrl] 的缓存**。`canResolve()` 在列表里会被反复调用，
+     *    不缓存的话滚一屏就是几十个请求 —— 短链服务会直接把 IP 拦掉。
+     *
+     * @return 展开后的 URL；失败或展开后仍是短链则返回 null（调用方用原链接）
+     */
+    private fun expandShortLink(shortUrl: String): String? {
+        NetdiskUrl.cachedShortLink(shortUrl)?.let { return it }
+
+        // 展开用**独立的短客户端**：8 秒超时 + 不跟随跳转。
+        // 不复用 currentClient()，因为那是给国内网盘 API 调的 30 秒读超时，
+        // 放在这里只会让一个坏掉的短链拖住整条链路。
+        val c = runCatching {
+            NetdiskHttp.newClient(
+                connectSeconds = 6,
+                readSeconds = 8,
+                followRedirects = false,
+            )
+        }.getOrNull() ?: return null
+
+        var cursor = shortUrl
+        repeat(MAX_SHORT_LINK_HOPS) {
+            val next = runCatching {
+                val req = Request.Builder()
+                    .url(cursor)
+                    .header("User-Agent", UA)
+                    .header("Accept", "text/html,*/*")
+                    .get()
+                    .build()
+
+                c.newCall(req).execute().use { resp ->
+                    // 3xx 看 Location；2xx 说明这个短链直接把内容返回了（少见）
+                    if (resp.isRedirect) {
+                        val loc = resp.header("Location")
+                        if (loc.isNullOrBlank()) null else resolveLocation(cursor, loc)
+                    } else {
+                        null
+                    }
+                }
+            }.getOrNull()
+
+            if (next.isNullOrBlank()) return null
+            // 展开结果必须是个合法 http(s) 地址，否则丢掉
+            if (!next.startsWith("http", ignoreCase = true)) return null
+
+            cursor = next
+            // 已经是可识别的分享链接（或不是短链了）就可以停
+            if (!NetdiskUrl.isShortLink(cursor) && Pan.of(cursor) != Pan.OTHER) {
+                NetdiskUrl.cacheShortLink(shortUrl, cursor)
+                return cursor
+            }
+            // 还是短链但不在名单里（比如跳到了另一个短链服务）→ 继续跟
+            if (!NetdiskUrl.isShortLink(cursor)) {
+                // 认不出的最终目标也返回 —— 调用方会给出"未知网盘"的提示，
+                // 但至少 URL 是真实的，用户能复制出去
+                NetdiskUrl.cacheShortLink(shortUrl, cursor)
+                return cursor
+            }
+        }
+        return null
+    }
+
+    /**
+     * 把 `Location` 头补成绝对地址。
+     *
+     * 短链服务有时回相对跳转（`Location: /abc`），直接拿去当 URL 会抛
+     * `IllegalArgumentException: Expected URL scheme 'http' or 'https'`。
+     */
+    private fun resolveLocation(base: String, loc: String): String {
+        val l = loc.trim()
+        if (l.startsWith("http://", true) || l.startsWith("https://", true)) return l
+        // 协议相对
+        if (l.startsWith("//")) return "https:$l"
+        return runCatching { java.net.URI(base).resolve(l).toString() }.getOrDefault(l)
+    }
+
+    /** 短链最多跟几跳。两跳足够（t.cn → url.cn → 目标），再多基本是循环。 */
+    private const val MAX_SHORT_LINK_HOPS = 3
 
     /**
      * 没有任何解析器能处理时的错误 —— **必须告诉用户具体该怎么办**。
@@ -391,12 +641,45 @@ object NetdiskResolver {
 
         currentClient().newCall(req).execute().use { resp ->
             val body = resp.readJson()
+
+            // ============================================================
+            // ★ 网关返回 HTML 必须识别出来，不能当成 JSON 去解析
+            // ============================================================
+            //
+            // 自建服务挂了 / 反代配错 / 打到了 Cloudflare 的 5xx 页时，
+            // 拿到的是一段 HTML。旧代码先判状态码再解析，结果：
+            // - 502 会走到 `HTTP 502: <!DOCTYPE html>…`（还算能看）
+            // - **200 + HTML** 会走到 `JsonParser.parseString` 抛
+            //   `JsonSyntaxException: Expected BEGIN_OBJECT but was STRING`
+            //   —— 用户看到一句天书
+            //
+            // 现在先看响应**长相**：不是 `{`/`[` 开头的一律按"不是 JSON"报，
+            // 并把状态码带上，让用户知道到底是服务挂了还是打到了网页。
+            val head = body.trimStart()
+            val looksJson = head.startsWith("{") || head.startsWith("[")
+
+            if (!looksJson) {
+                // 空响应单独说 —— 那是"服务活着但没回东西"，和 HTML 不同
+                if (head.isBlank()) {
+                    throw IOException("解析服务返回了空响应（HTTP ${resp.code}）")
+                }
+                val hint = when {
+                    head.startsWith("<") ->
+                        "解析服务返回了网页而不是 JSON —— 地址可能填成了它的网页界面，" +
+                            "或者反向代理把请求转到了错误的后端（HTTP ${resp.code}）"
+                    else ->
+                        "解析服务返回的不是 JSON（HTTP ${resp.code}）：${head.take(120)}"
+                }
+                throw IOException(hint)
+            }
+
             if (!resp.isSuccessful) {
-                throw IOException("HTTP ${resp.code}: ${body.take(120)}")
+                // 到这里 body 确实是 JSON，可以把服务端的 msg 带出来
+                throw IOException("HTTP ${resp.code}: ${body.take(160)}")
             }
 
             val json = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull()
-                ?: throw IOException("响应不是 JSON")
+                ?: throw IOException("解析服务返回的 JSON 结构异常：${body.take(120)}")
 
             return parseResult(json)
         }

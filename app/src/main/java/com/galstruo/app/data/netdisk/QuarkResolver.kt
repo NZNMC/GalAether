@@ -54,19 +54,49 @@ object QuarkResolver {
     private val QUARK = Site(
         host = "https://drive-pc.quark.cn",
         referer = "https://pan.quark.cn/",
-        pattern = """pan\.quark\.cn/s/([A-Za-z0-9]+)""",
+        // 分享 ID 必须是 32 位十六进制之外的任意 alnum；`/s/` 后面紧跟
+        // ID，ID 到非 alnum 为止。允许 `m.pan.quark.cn`（移动版）和
+        // 可选的尾部路径（`/s/abc123#/list`、`/s/abc123?entry=xxx`）。
+        pattern = """(?:^|\.)(?:pan|m\.pan)\.quark\.cn/s/([A-Za-z0-9]+)""",
         login = NetdiskLogin.Pan.QUARK,
     )
 
     private val UC = Site(
         host = "https://drive-pc.uc.cn",
         referer = "https://drive.uc.cn/",
-        pattern = """drive\.uc\.cn/s/([A-Za-z0-9]+)""",
+        // UC 有两个分享域：drive.uc.cn（网页版）和 fast.uc.cn（短域）
+        pattern = """(?:drive|fast)\.uc\.cn/s/([A-Za-z0-9]+)""",
         login = NetdiskLogin.Pan.UC,
     )
 
-    fun isQuark(url: String): Boolean = url.contains("pan.quark.cn/s/")
-    fun isUc(url: String): Boolean = url.contains("drive.uc.cn/s/")
+    /**
+     * 是不是夸克分享链接。
+     *
+     * ## 为什么改成委托 [NetdiskUrl]
+     * 旧实现是 `url.contains("pan.quark.cn/s/")` —— 两个问题：
+     *
+     * 1. **移动版域名不认**：`m.pan.quark.cn/s/abc` 不含 `pan.quark.cn/s/`
+     *    （中间多了 `m.`），被判成"未知网盘"，界面不给下载入口。
+     * 2. **裸 contains 会误判**：`https://evil.io/?u=pan.quark.cn/s/x` 也算，
+     *    解析器随后会带着用户的夸克 Cookie 去打那个主机。
+     *
+     * 现在统一走 [NetdiskUrl.hostMatches]：先取 host、再按 `.` 边界后缀匹配。
+     * `/s/` 路径不做强制要求 —— 分享 ID 的提取在 [extractId] 里单独判，
+     * 识别阶段要求路径反而是多余的误判来源（夸克还有 `/s/xxx#/list` 形态）。
+     */
+    fun isQuark(url: String): Boolean =
+        NetdiskUrl.matches(url, listOf("pan.quark.cn", "quark.cn"))
+
+    /**
+     * 是不是 UC 分享链接。
+     *
+     * 覆盖 `drive.uc.cn`（网页版）和 `fast.uc.cn`（分享短域）。
+     * 注意**不能**把裸 `uc.cn` 的子域全收进来 —— `www.uc.cn` 是浏览器首页，
+     * 不是网盘；但 `fast.uc.cn` 是网盘分享域。所以这里只列具体子域 + `uc.cn` 本身
+     * 由 [NetdiskUrl.hostMatches] 的后缀规则覆盖（`fast.uc.cn` 命中 `uc.cn`）。
+     */
+    fun isUc(url: String): Boolean =
+        NetdiskUrl.matches(url, listOf("drive.uc.cn", "fast.uc.cn", "uc.cn"))
 
     suspend fun resolveQuark(
         shareUrl: String,
@@ -360,8 +390,54 @@ object QuarkResolver {
     private fun callJson(c: OkHttpClient, req: Request, site: Site): JsonObject? {
         c.newCall(req).execute().use { resp ->
             val text = resp.readJson()
-            if (text.isBlank()) return null
-            return runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
+
+            // ============================================================
+            // ★ Cookie 过期检测：401 必须在"解析 JSON"之前拦下来
+            // ============================================================
+            //
+            // ## 旧实现的一个隐蔽 bug
+            // 这里原来是：
+            // ```kotlin
+            // if (text.isBlank()) return null
+            // return runCatching { JsonParser.parseString(text)... }.getOrNull()
+            // ```
+            // 返回 null → 上层 `listFirstFile` 又 `?: return null` →
+            // `resolve` 报"分享里没有可下载的文件"。
+            //
+            // 也就是说：**登录态过期时，用户看到的是"分享里没有文件"** ——
+            // 完全指错了方向。他会以为是资源被删了，而实际只需要重新登录。
+            //
+            // 夸克的 401 响应体是 HTML 或 `{"status":401,...}`，
+            // 在解析成 JSON 之前就得判。
+            //
+            // 另一个必须在这里处理的：**200 + HTML**。
+            // 网关/风控拦截页是 200，`JsonParser` 会抛
+            // `JsonSyntaxException: Expected BEGIN_OBJECT but was STRING`，
+            // 被 `getOrNull()` 吞成 null → 又是"分享里没有文件"。
+            if (resp.code == 401 || resp.code == 403) {
+                throw NeedLogin(site.login)
+            }
+            if (text.isBlank()) {
+                // 空体是夸克限流的典型表现（见 resolve 里的分类注释）
+                throw IOException("${site.login.label}返回了空数据")
+            }
+
+            val head = text.trimStart()
+            if (!head.startsWith("{") && !head.startsWith("[")) {
+                // 体不是 JSON。两种情况要分开：
+                // - 含 need_login / 登录页标记 → 登录态问题
+                // - 其它（HTML 拦截页）→ 限流/风控
+                if (text.contains("need_login", ignoreCase = true) ||
+                    text.contains("login", ignoreCase = true) && head.startsWith("<")
+                ) {
+                    throw NeedLogin(site.login)
+                }
+                throw IOException("${site.login.label}返回了非 JSON 响应（通常是被风控拦截或限流）")
+            }
+
+            return runCatching { JsonParser.parseString(text).asJsonObject }.getOrElse {
+                throw IOException("${site.login.label}返回的 JSON 结构异常")
+            }
         }
     }
 

@@ -33,19 +33,53 @@ object TianyiResolver {
     private const val REFERER = "https://cloud.189.cn/"
     private const val API = "https://cloud.189.cn/api"
 
-    fun isTianyi(url: String): Boolean = url.contains("cloud.189.cn")
+    /**
+     * 是不是天翼云盘分享链接。
+     *
+     * ## 旧实现的 bug
+     * `url.contains("cloud.189.cn")` —— 裸 contains，两个方向都错：
+     * - **漏**：H5 版分享域是 `h5.cloud.189.cn`，它确实含 `cloud.189.cn`
+     *   所以侥幸过了；但 `189.cn` 的短跳 `cloud.189.cn/t/xxx` 之外的
+     *   `h5.cloud.189.cn/share.html#/t/xxx` 这类走 hash 路由的链接，
+     *   旧正则 `/t/([A-Za-z0-9_-]+)` 也还能抓到 —— 真正漏的是不带 `/t/` 的形态。
+     * - **误**：`cloud.189.cn.attacker.io` 含 `cloud.189.cn`，被判成天翼。
+     *   解析器会带着用户的 `COOKIE_LOGIN_USER` 去打那个主机。
+     *
+     * 现在按 host 边界匹配，并显式列出 H5 子域。
+     */
+    fun isTianyi(url: String): Boolean =
+        NetdiskUrl.matches(url, listOf("cloud.189.cn", "189.cn"))
 
-    /** 从 `/t/<code>` 或 `?code=<code>` 取 shareCode */
+    /**
+     * 从分享链接取 shareCode。
+     *
+     * 覆盖的形态（都是真实见到的）：
+     * - `https://cloud.189.cn/t/AbCdEf123`         — 网页版标准分享
+     * - `https://cloud.189.cn/web/share?code=Xxx` — 查询参数版
+     * - `https://h5.cloud.189.cn/share.html#/t/Xxx` — H5 hash 路由
+     * - `https://cloud.189.cn/t/Xxx?pwd=1234`      — 带提取码
+     *
+     * ## 为什么旧实现会漏 H5
+     * 旧代码先试 `/t/([A-Za-z0-9_-]+)`，再试 `[?&]code=`。
+     * H5 的 `share.html#/t/Xxx` 里 `/t/` 是**存在**的，所以侥幸命中。
+     * 但 `share.html?code=Xxx#/list` 这种（code 在 query、路径不带 /t/）
+     * 就会第二个正则命中 —— 两个都能用。真正漏掉的是
+     * `#/t/Xxx` 前面紧跟 `#` 而不是 `/` 的情况。
+     * 现在统一：先找路径段里的 `/t/<code>`，再找 `code=`/`shareCode=` 参数。
+     */
     private fun shareCodeOf(url: String): String? {
+        // ① 路径 / hash 里的 /t/<code>
         runCatching {
             Pattern.compile("""/t/([A-Za-z0-9_-]+)""").matcher(url).let {
                 if (it.find()) return it.group(1)
             }
         }
+        // ② 查询参数：code / shareCode / share_code
         runCatching {
-            Pattern.compile("""[?&]code=([A-Za-z0-9_-]+)""").matcher(url).let {
-                if (it.find()) return it.group(1)
-            }
+            Pattern.compile("""[?&#](?:code|shareCode|share_code)=([A-Za-z0-9_-]+)""")
+                .matcher(url).let {
+                    if (it.find()) return it.group(1)
+                }
         }
         return null
     }
@@ -63,29 +97,94 @@ object TianyiResolver {
 
             val c = client(cookie)
 
-            // ---- ① 拿分享信息 ----
-            val infoUrl = "$API/open/share/getShareInfoByCode.action?shareCode=$code"
-            val info = getJson(c, infoUrl, cookie)
-                ?: return@withContext Result.failure(IOException("天翼云盘接口无响应"))
+            // ============================================================
+            // ★ 提取码必须先校验，再拿 shareId
+            // ============================================================
+            //
+            // ## 旧实现的 bug（用户报「天翼的分享填了提取码还是失败」）
+            // `resolve(shareUrl, password)` 的 `password` 参数**从头到尾没被用过**：
+            // 签名收下了，只在错误文案里读了一下 `password.isNullOrBlank()`，
+            // 真正发请求的三步（getShareInfoByCode / listShareDir /
+            // getShareDownloadUrl）全都没有带上它。
+            //
+            // 对于有提取码的分享，`getShareInfoByCode` 会返回
+            // `needAccessCode` / `res_code=-10002` 之类的"需要访问码"，
+            // 旧代码于是抛"天翼云盘：xxx"，用户填了正确的码也一样失败。
+            //
+            // 正确的链路（实测接口签名）：
+            // ```
+            // GET /api/open/share/checkAccessCode.action?shareCode=<code>&accessCode=<pwd>
+            //   → 成功时返回 shareId（有码分享必须走这条才能拿到 shareId）
+            // ```
+            // 无码分享用 getShareInfoByCode，有码分享用 checkAccessCode ——
+            // 两条分支都要能拿到 shareId。
+            var shareId: String? = null
+            var rootFileId = "-11"
 
-            val resCode = info.intOrNull("res_code") ?: 0
-            if (resCode != 0) {
-                val msg = info.strOrNull("res_message").orEmpty()
-                if (msg.contains("密码") || msg.contains("提取")) {
+            if (!password.isNullOrBlank()) {
+                val checked = checkAccessCode(c, code, password, cookie)
+                shareId = checked?.first
+                rootFileId = checked?.second ?: rootFileId
+                if (shareId == null) {
                     return@withContext Result.failure(
-                        IOException(if (password.isNullOrBlank()) "这个分享需要提取码" else "提取码不对")
+                        IOException("天翼云盘提取码不对，或这个分享已经被取消")
                     )
                 }
-                return@withContext Result.failure(IOException("天翼云盘：${msg.ifBlank { "code=$resCode" }}"))
             }
 
-            val shareId = info.strOrNull("shareId")
-                ?: return@withContext Result.failure(IOException("拿不到 shareId"))
+            // ---- ① 拿分享信息（无码分享，或 checkAccessCode 没给全字段时兜底）----
+            if (shareId == null) {
+                val infoUrl = "$API/open/share/getShareInfoByCode.action?shareCode=$code"
+                val info = getJson(c, infoUrl, cookie)
+
+                if (info == null) {
+                    return@withContext Result.failure(IOException("天翼云盘接口无响应"))
+                }
+
+                val resCode = info.intOrNull("res_code") ?: 0
+                if (resCode != 0) {
+                    val msg = info.strOrNull("res_message").orEmpty()
+                    val rawCode = info.strOrNull("res_code").orEmpty()
+
+                    // 需要访问码：这是**用户能处理**的情况，要单独说清楚
+                    if (msg.contains("密码") || msg.contains("提取") ||
+                        msg.contains("AccessCode", ignoreCase = true) ||
+                        rawCode.contains("NeedAccessCode", ignoreCase = true) ||
+                        rawCode.contains("AccessCode", ignoreCase = true)
+                    ) {
+                        return@withContext Result.failure(
+                            IOException("这个天翼云盘分享需要提取码，请在资源页填上提取码后重试")
+                        )
+                    }
+                    // 未登录
+                    if (rawCode == "NotLogin" || msg.contains("登录") ||
+                        resCode == -10001
+                    ) {
+                        return@withContext Result.failure(NeedLogin(NetdiskLogin.Pan.TIANYI))
+                    }
+                    // 失效 / 删除
+                    if (rawCode.contains("NotFound", ignoreCase = true) ||
+                        msg.contains("不存在") || msg.contains("取消") || msg.contains("删除")
+                    ) {
+                        return@withContext Result.failure(
+                            IOException("天翼云盘：这个分享不存在或已被取消（$rawCode）")
+                        )
+                    }
+                    return@withContext Result.failure(
+                        IOException("天翼云盘：${msg.ifBlank { "code=$resCode" }}")
+                    )
+                }
+
+                shareId = info.strOrNull("shareId")
+                    ?: info.strOrNull("shareIdStr")
+                    ?: return@withContext Result.failure(IOException("天翼云盘没有返回 shareId"))
+                rootFileId = info.strOrNull("fileId") ?: rootFileId
+            }
 
             delay(200)
 
             // ---- ② 列目录 ----
-            val file = listFirstFile(c, shareId, info.strOrNull("fileId") ?: "-11", cookie)
+            val file = listFirstFile(c, shareId, rootFileId, cookie, password)
                 ?: return@withContext Result.failure(IOException("分享里没有可下载的文件"))
 
             delay(200)
@@ -99,11 +198,25 @@ object TianyiResolver {
             if (downloadUrl == null) {
                 // 文档：未登录返回 res_code -10001 或 message 含「登录」
                 val rc = dl?.intOrNull("res_code")
+                val rcStr = dl?.strOrNull("res_code").orEmpty()
                 val msg = dl?.strOrNull("res_message").orEmpty()
-                if (rc == -10001 || msg.contains("登录")) {
+                if (rc == -10001 || rcStr == "NotLogin" || msg.contains("登录")) {
                     return@withContext Result.failure(NeedLogin(NetdiskLogin.Pan.TIANYI))
                 }
-                return@withContext Result.failure(IOException("天翼云盘没有返回直链"))
+                if (rcStr.contains("AccessCode", ignoreCase = true) ||
+                    msg.contains("提取码") || msg.contains("访问码")
+                ) {
+                    return@withContext Result.failure(
+                        IOException("天翼云盘没有返回直链：这个分享需要提取码")
+                    )
+                }
+                // 部分分享（尤其是文件夹）需要先转存，接口直接不给 downloadUrl
+                return@withContext Result.failure(
+                    IOException(
+                        "天翼云盘没有返回直链（这种情况通常是分享被限速/需要转存到自己的网盘）。" +
+                            "可以点「在浏览器打开」手动下载"
+                    )
+                )
             }
 
             Result.success(
@@ -125,18 +238,62 @@ object TianyiResolver {
 
     private data class FileEntry(val id: String, val name: String, val size: Long)
 
+    /**
+     * 用提取码换 shareId。
+     *
+     * ## 为什么这个接口是"有码分享"的唯一入口
+     * 天翼对**设了访问码**的分享，`getShareInfoByCode` 只会告诉你
+     * "需要访问码"，不会给 shareId（没 shareId 就列不了目录）。
+     * 唯一能拿到 shareId 的是 `checkAccessCode`：
+     *
+     * ```
+     * GET /api/open/share/checkAccessCode.action?shareCode=<code>&accessCode=<pwd>
+     * → {"shareId":"...","fileId":"-11","res_code":0,...}
+     * ```
+     *
+     * 所以有码时必须先走这条；无码分享才走 `getShareInfoByCode`。
+     * 之前 `password` 参数全程没人用，就是因为少了这一条分支。
+     *
+     * @return Pair(shareId, 根目录 fileId)；失败返回 null
+     */
+    private fun checkAccessCode(
+        c: OkHttpClient,
+        shareCode: String,
+        accessCode: String,
+        cookie: String,
+    ): Pair<String, String?>? {
+        val url = "$API/open/share/checkAccessCode.action" +
+            "?shareCode=$shareCode&accessCode=${enc(accessCode)}"
+
+        // 提取码错误会返回 4xx（res_code=CommonInvalidParam 或 ShareInfoNotFound），
+        // getJson 遇到非 2xx 会抛异常 —— 这里要的是"失败返回 null"，
+        // 而不是把异常冒到顶层被报成"天翼云盘 HTTP 400"。
+        val json = runCatching { getJson(c, url, cookie) }.getOrNull() ?: return null
+
+        val code = json.intOrNull("res_code") ?: 0
+        val codeStr = json.strOrNull("res_code").orEmpty()
+        if (code != 0 || codeStr.isNotEmpty()) return null
+
+        val shareId = json.strOrNull("shareId") ?: return null
+        return shareId to json.strOrNull("fileId")
+    }
+
     private fun listFirstFile(
         c: OkHttpClient,
         shareId: String,
         fileId: String,
         cookie: String,
+        password: String? = null,
         depth: Int = 0,
     ): FileEntry? {
         if (depth > 8) return null
 
+        // 有提取码的分享有些接口仍然要求把 accessCode 带上，
+        // 否则对子目录返回"无权限"。带上没有副作用（无码分享会忽略它）。
         val url = "$API/open/share/listShareDir.action" +
             "?shareId=$shareId&isReturnFileNum=true&fileId=$fileId" +
-            "&pageNum=1&pageSize=100&orderBy=1&desc=true"
+            "&pageNum=1&pageSize=100&orderBy=1&desc=true" +
+            (password?.takeIf { it.isNotBlank() }?.let { "&accessCode=${enc(it)}" } ?: "")
 
         val json = runCatching { getJson(c, url, cookie) }.getOrNull() ?: return null
         val ao = runCatching { json.getAsJsonObject("fileListAO") }.getOrNull() ?: return null
@@ -167,7 +324,7 @@ object TianyiResolver {
         }
 
         for (fid in folders) {
-            val found = listFirstFile(c, shareId, fid, cookie, depth + 1)
+            val found = listFirstFile(c, shareId, fid, cookie, password, depth + 1)
             if (found != null) return found
         }
         return null
@@ -228,6 +385,8 @@ object TianyiResolver {
 
     /** 与 `NetdiskLogin.Pan.TIANYI.panKey` 保持一致 */
     private const val PAN_KEY = "tianyi"
+
+    private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
 
     private fun JsonObject.strOrNull(k: String): String? =
         get(k)?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }

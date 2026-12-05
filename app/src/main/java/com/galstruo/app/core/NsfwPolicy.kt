@@ -143,7 +143,7 @@ object NsfwPolicy {
      *   详情页遮罩 + 一次性提示。告知文本见
      *   `ThemeSettingsScreen` 的 `NSFW_CONFIRM_TEXT`。
      */
-    const val CONFIRM_VERSION: Int = 1
+    const val CONFIRM_VERSION: Int = 2
 
     /**
      * 用户是否已经确认过**当前版本**的年龄告知。

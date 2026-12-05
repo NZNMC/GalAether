@@ -285,25 +285,67 @@ object NetdiskLogin {
      *
      * 返回 null 表示这个链接不需要登录（123 / 阿里 / 蓝奏 / 未知）。
      *
-     * ## 光鸭为什么也在里面
-     * 光鸭的**分享解析**是匿名的，所以严格说它不是"必须登录"的盘。
+     * ## 光亚为什么也在里面
+     * 光亚的**分享解析**是匿名的，所以严格说它不是"必须登录"的盘。
      * 但这里仍然要能认出来，有两个实际用途：
-     * 1. 光鸭的会员/超限直链需要登录 token —— `isLoggedIn` 要能查它
+     * 1. 光亚的会员/超限直链需要登录 token —— `isLoggedIn` 要能查它
      * 2. 设置页"已登录网盘"列表要能正确显示它
      *
-     * 之前这里没有光鸭分支，导致 `panOfUrl("https://www.guangyapan.com/s/x")`
-     * 返回 null —— 任何"按 URL 找网盘"的逻辑都会漏掉光鸭。
+     * 之前这里没有光亚分支，导致 `panOfUrl("https://www.guangyapan.com/s/x")`
+     * 返回 null —— 任何"按 URL 找网盘"的逻辑都会漏掉光亚。
+     *
+     * ## 旧实现的一堆 bug（现已全部修掉）
+     * ```kotlin
+     * val u = url.lowercase()
+     * u.contains("pan.quark.cn") -> ...
+     * u.contains("drive.uc.cn") || u.contains("uc.cn/s/") -> ...
+     * ```
+     * 1. **裸 contains** → `https://evil.io/?u=pan.quark.cn` 被判成夸克，
+     *    UI 弹夸克登录框，用户莫名其妙。
+     * 2. **`m.pan.quark.cn` 认不到**：`m.pan.quark.cn` **确实**含
+     *    `pan.quark.cn`，所以侥幸能过；但 `fast.uc.cn` 不含 `drive.uc.cn`，
+     *    只靠 `uc.cn/s/` 兜住，而 `fast.uc.cn/s/xxx` 有 `/s/` 所以也侥幸过。
+     *    真正漏的是 `eyun.baidu.com`（企业盘）—— 三个百度域名只列了两个。
+     * 3. **两套枚举各写一份域名表** → 必然不同步。
+     *
+     * 现在只做一件事：问 [NetdiskResolver.Pan.of]（那是域名识别的唯一真相源），
+     * 再把结果映射到本枚举的 panKey。
      */
-    fun panOfUrl(url: String): Pan? {
-        val u = url.lowercase()
-        return when {
-            u.contains("pan.quark.cn") -> Pan.QUARK
-            u.contains("drive.uc.cn") || u.contains("uc.cn/s/") -> Pan.UC
-            u.contains("cloud.189.cn") -> Pan.TIANYI
-            u.contains("pan.baidu.com") || u.contains("yun.baidu.com") -> Pan.BAIDU
-            u.contains("pan.xunlei.com") -> Pan.XUNLEI
-            u.contains("guangyapan.com") || u.contains("gypan.com") -> Pan.GUANGYA
-            else -> null
-        }
+    fun panOfUrl(url: String): Pan? = panOf(NetdiskResolver.Pan.of(url))
+
+    /**
+     * 把 [NetdiskResolver.Pan] 映射成本枚举。
+     *
+     * 两个枚举的职责不同，不能合并：
+     * - [NetdiskResolver.Pan] 描述"这是哪个网盘的链接"（含不需要登录的）
+     * - [NetdiskLogin.Pan] 描述"这个网盘怎么登录"（只有需要登录的）
+     *
+     * 但它们**必须**对同一批域名给出一致结论。之前是两份独立的手写表，
+     * 结果 `eyun.baidu.com` 只有前者认识。现在后者从前者派生。
+     */
+    fun panOf(pan: NetdiskResolver.Pan): Pan? = when (pan) {
+        NetdiskResolver.Pan.QUARK -> Pan.QUARK
+        NetdiskResolver.Pan.UC -> Pan.UC
+        NetdiskResolver.Pan.TIANYI -> Pan.TIANYI
+        NetdiskResolver.Pan.BAIDU -> Pan.BAIDU
+        NetdiskResolver.Pan.XUNLEI -> Pan.XUNLEI
+        NetdiskResolver.Pan.GUANGYA -> Pan.GUANGYA
+        // 以下网盘**不需要**登录（或者还没有解析器），所以没有本枚举的对应项。
+        // 显式列出来而不是写 else -> null，是为了将来加 Pan 时编译器会提醒。
+        NetdiskResolver.Pan.LANZOU,
+        NetdiskResolver.Pan.PAN123,
+        NetdiskResolver.Pan.ALIYUN,
+        NetdiskResolver.Pan.I_LANZOU,
+        NetdiskResolver.Pan.FEIJI,
+        NetdiskResolver.Pan.CAIYUN,
+        NetdiskResolver.Pan.YIDONG,
+        NetdiskResolver.Pan.LIANTONG,
+        NetdiskResolver.Pan.ONEDRIVE,
+        NetdiskResolver.Pan.GDRIVE,
+        NetdiskResolver.Pan.CTFILE,
+        NetdiskResolver.Pan.MEGA,
+        NetdiskResolver.Pan.NEKOGAL,
+        NetdiskResolver.Pan.OTHER,
+        -> null
     }
 }

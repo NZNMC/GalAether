@@ -93,10 +93,21 @@ object GuangyaResolver {
     /** 光鸭的分享域名。`gypan.com` 是它的短域名。 */
     private val HOSTS = listOf("guangyapan.com", "gypan.com")
 
-    fun isGuangya(url: String): Boolean {
-        val lower = url.lowercase()
-        return HOSTS.any { lower.contains(it) }
-    }
+    /**
+     * 是不是光亚云盘分享链接。
+     *
+     * 覆盖 `www.guangyapan.com` / `share.guangyapan.com`（分享子域）/
+     * `guangyapan.com` / `gypan.com`（短域）。
+     *
+     * ## 旧实现的 bug
+     * ```kotlin
+     * HOSTS.any { lower.contains(it) }
+     * ```
+     * 裸 contains —— `evil.io/?u=guangyapan.com` 会被认成光亚，
+     * `guangyapan.com.attacker.io` 同样命中。
+     * 现在按 host 边界匹配（[NetdiskUrl.hostMatches]）。
+     */
+    fun isGuangya(url: String): Boolean = NetdiskUrl.matches(url, HOSTS)
 
     private fun client() = NetdiskHttp.newClient(
         connectSeconds = 15,

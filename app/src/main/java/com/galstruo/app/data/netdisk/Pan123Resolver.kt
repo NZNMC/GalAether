@@ -36,26 +36,58 @@ object Pan123Resolver {
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
 
+    /**
+     * 123 云盘的分享域名。
+     *
+     * 123 为了规避风控注册了一串"看起来无关"的备用域，
+     * 用户在资源站见到的 `123684.com` / `123865.com` / `123912.com`
+     * 全都是它。这里全部登记，匹配交给 [NetdiskUrl.hostMatches]。
+     */
     private val HOSTS = listOf(
-        "www.123pan.com", "123pan.cn", "www.123684.com",
-        "www.123865.com", "www.123912.com",
+        "www.123pan.com", "123pan.com", "123pan.cn", "www.123pan.cn",
+        "www.123684.com", "123684.com",
+        "www.123865.com", "123865.com",
+        "www.123912.com", "123912.com",
+        "www.123952.com", "123952.com",
     )
 
-    fun is123(url: String): Boolean {
-        val u = url.lowercase()
-        return HOSTS.any { u.contains(it) } || u.contains("123pan.com/s/")
-    }
+    /**
+     * 去掉 `www.` 之后的"基础域名"集合 —— 给 [NetdiskUrl.hostMatches] 用。
+     *
+     * ## 为什么不能直接把 HOSTS 交给 hostMatches
+     * `hostMatches` 的规则是 `host == suffix || host.endsWith(".$suffix")`。
+     * 传 `www.123pan.com` 进去，则 `share.www.123pan.com` 才能命中，
+     * 而 `123pan.com` 本身反而**不**命中。所以这里要传不带 `www.` 的形式。
+     */
+    private val SUFFIXES = HOSTS.map { it.removePrefix("www.") }.distinct()
+
+    /**
+     * 是不是 123 云盘分享链接。
+     *
+     * ## 旧实现的两个 bug
+     * ```kotlin
+     * HOSTS.any { u.contains(it) } || u.contains("123pan.com/s/")
+     * ```
+     * 1. **裸 contains**：`https://evil.io/?u=123pan.com` 会被认成 123，
+     *    解析器随后把用户请求打到那个主机。
+     * 2. **漏了 `123pan.cn`**：在 HOSTS 里有 `123pan.cn`，
+     *    但 `1 23pan.cn` 这种中间被插空格的链接（从网页复制时常见）
+     *    自然不会被认出来 —— 这不是 contains 的错，是没做规范化。
+     *    现在统一走 host 匹配，规范化在 `NetdiskUrl.sanitize` 里做。
+     */
+    fun is123(url: String): Boolean = NetdiskUrl.matches(url, SUFFIXES)
 
     /**
      * 从分享链接提取 shareKey。
      *
-     * 文档给的正则：
-     * `(?:www\.)?(?:123pan\.(?:com|cn)|123684\.com|123865\.com|123912\.com)/s/([A-Za-z0-9_-]+)`
+     * 文档给的正则只列了 4 个域名，`123952.com` 和 `123pan.cn` 会漏。
+     * 现在用域名集合拼正则，加新域时只改一处。
      */
-    private fun shareKeyOf(url: String): String? = matchOne(
-        url,
-        """(?:www\.)?(?:123pan\.(?:com|cn)|123684\.com|123865\.com|123912\.com)/s/([A-Za-z0-9_-]+)"""
-    )
+    private fun shareKeyOf(url: String): String? {
+        val hostAlt = SUFFIXES.joinToString("|") { Regex.escape(it) }
+        val pattern = """(?:www\.)?(?:$hostAlt)/s/([A-Za-z0-9_-]+)"""
+        return matchOne(url, pattern)
+    }
 
     /**
      * 从分享链接推断该用哪个 API 主机。

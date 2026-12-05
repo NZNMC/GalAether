@@ -42,15 +42,47 @@ object AliyunResolver {
     /** 文档：每次调用间隔 ≥ 350ms */
     private const val THROTTLE_MS = 360L
 
-    fun isAliyun(url: String): Boolean {
-        val u = url.lowercase()
-        return u.contains("aliyundrive.com/s/") || u.contains("alipan.com/s/")
-    }
+    /**
+     * 是不是阿里云盘分享链接。
+     *
+     * ## 必须覆盖的域名（阿里 2023 年从 aliyundrive 改名 alipan）
+     * - `www.aliyundrive.com/s/<id>`   — 老域名，存量资源最多
+     * - `www.alipan.com/s/<id>`        — 新域名
+     * - `alipan.com/s/<id>`            — 不带 www
+     * - `www.alipan.com/s/<id>?pwd=x`  — 带提取码
+     *
+     * ## 旧实现的两个 bug
+     * ```kotlin
+     * u.contains("aliyundrive.com/s/") || u.contains("alipan.com/s/")
+     * ```
+     * 1. **要求必须带 `/s/`**：阿里还有 `/drive/file/resource/xxx` 这种
+     *    "资源库"分享形态（不含 `/s/`），被判成未知网盘。
+     * 2. **裸 contains 会误判**：`evil.io/?u=alipan.com/s/x` 也算。
+     *
+     * 现在识别只按 host 判，路径结构交给 [shareIdOf]。
+     */
+    fun isAliyun(url: String): Boolean =
+        NetdiskUrl.matches(url, listOf("aliyundrive.com", "alipan.com"))
 
-    private fun shareIdOf(url: String): String? = runCatching {
-        val m = Pattern.compile("""(?:aliyundrive|alipan)\.com/s/([A-Za-z0-9_-]+)""").matcher(url)
-        if (m.find()) m.group(1) else null
-    }.getOrNull()
+    /**
+     * 取 share_id。
+     *
+     * 覆盖 `/s/<id>`、`/drive/file/resource/<id>`，以及把 share_id
+     * 放在查询参数里的形态（`?share_id=xxx`）。
+     */
+    private fun shareIdOf(url: String): String? {
+        runCatching {
+            val m = Pattern.compile(
+                """(?:aliyundrive|alipan)\.com/(?:s|drive/file/resource)/([A-Za-z0-9_-]+)"""
+            ).matcher(url)
+            if (m.find()) return m.group(1)
+        }
+        runCatching {
+            val m = Pattern.compile("""[?&]share_id=([A-Za-z0-9_-]+)""").matcher(url)
+            if (m.find()) return m.group(1)
+        }
+        return null
+    }
 
     private fun client() = NetdiskHttp.newClient(
         connectSeconds = 12,

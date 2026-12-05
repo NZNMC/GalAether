@@ -326,6 +326,42 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                     0.dp
                 }
 
+                // ============================================================
+                // ★ 左侧留白只给「会绘制侧栏」的路由
+                // ============================================================
+                //
+                // ## 用户报的问题
+                // > 平板模式在一些页面最左侧空白
+                //
+                // 注意「**一些**」这个词 —— tab 页正常，其余全中。
+                //
+                // ## 根因
+                // `tabletRailWidth` 原本**无条件**加到 NavHost 的 modifier 上，
+                // 但左侧导航栏只在 `if (currentRoute in bottomRoutes)` 里渲染
+                // （见下面 L800+ 的 TabletNavRail 分支）。
+                //
+                // `bottomRoutes` = home / discover / downloads / library / profile
+                // 只有这 5 个。所以凡是非 tab 页 ——
+                // 分类浏览 / 收藏 / 数据统计 / 搜索 / 历史 / 详情 / 会社 /
+                // 频道 / 登录 / 设置 / 开发者 / 法律 ——
+                // 左边都会凭空多出 88dp（600–840dp）或 200dp（≥840dp）
+                // 的**纯空白**，而那块区域什么都没有画。
+                //
+                // ## 修法
+                // 把左内边距收窄到「确实有侧栏」的情况下。
+                //
+                // 为什么不是「让所有页面都画侧栏」：
+                // 侧栏是主导航（5 个 tab），非 tab 页是**从 tab 页进去的**，
+                // 它们在侧栏上没有对应项。在设置页/详情页画一个没有选中态的
+                // 主导航，会让用户以为自己还在首页。
+                //
+                // ## currentRoute 可能为 null
+                // 首帧或导航未就绪时 `backStack?.destination?.route` 是 null。
+                // 这时按「有侧栏」处理 —— 因为 startDestination 是 home，
+                // 首帧几乎总是 home，给 0 会让首页闪一下再跳。
+                val railActive = currentRoute == null || currentRoute in bottomRoutes
+                val effectiveRailWidth = if (railActive) tabletRailWidth else 0.dp
+
                 // 液态玻璃：把真实页面内容录进图层
                 // （glassBackdrop 在更外层的 Box 前创建，导航栏也要用它）
                 //
@@ -336,7 +372,7 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                 val navModifier: Modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(start = tabletRailWidth)
+                    .padding(start = effectiveRailWidth)
                     .let { base ->
                         if (gb != null) {
                             base.layerBackdrop(gb)

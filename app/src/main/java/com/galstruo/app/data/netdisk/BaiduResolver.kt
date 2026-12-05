@@ -48,20 +48,68 @@ object BaiduResolver {
 
     private const val REFERER = "https://pan.baidu.com/"
 
-    fun isBaidu(url: String): Boolean {
-        val u = url.lowercase()
-        return u.contains("pan.baidu.com/s/") ||
-            u.contains("yun.baidu.com/s/") ||
-            u.contains("pan.baidu.com/share/init")
-    }
+    /**
+     * 是不是百度网盘分享链接。
+     *
+     * ## 为什么必须覆盖三个域名
+     * 百度有三套分享域名，用户拿到的链接哪种都可能：
+     * - `pan.baidu.com/s/xxx`  — 主力
+     * - `yun.baidu.com/s/xxx`  — 老域名，资源站里存量很大
+     * - `eyun.baidu.com/xxx`   — **企业盘**，旧实现漏了它，
+     *   于是企业盘分享被判成"未知网盘"，界面不给下载入口
+     *
+     * 另外还要认 `pan.baidu.com/share/init?surl=xxx`（提取码校验页）
+     * 和 `/s/1xxxx#list/path=%2F`（带路径的分享）。
+     */
+    fun isBaidu(url: String): Boolean =
+        NetdiskUrl.matches(
+            url,
+            listOf("pan.baidu.com", "yun.baidu.com", "eyun.baidu.com", "baidu.com"),
+        )
 
-    /** 从链接取 surl */
-    private fun surlOf(url: String): String? = runCatching {
-        val m = Pattern.compile(
-            """(?:pan|yun)\.baidu\.com/(?:s/|share/init\?(?:surl|shorturl)=)([A-Za-z0-9_-]+)"""
-        ).matcher(url)
-        if (m.find()) m.group(1) else null
-    }.getOrNull()
+    /**
+     * 从链接取 surl。
+     *
+     * 覆盖的形态：
+     * - `pan.baidu.com/s/1AbCdEf`                   — 标准
+     * - `pan.baidu.com/s/1AbCdEf#list/path=%2F`     — 带路径
+     * - `pan.baidu.com/share/init?surl=1AbCdEf`     — 提取码校验页
+     * - `pan.baidu.com/share/init?shorturl=1AbCdEf` — 旧参数名
+     * - `eyun.baidu.com/xxx`                        — 企业盘（无 surl 结构）
+     *
+     * ## 旧实现的 bug
+     * 正则 `(?:pan|yun)\.baidu\.com/(?:s/|share/init\?(?:surl|shorturl)=)([A-Za-z0-9_-]+)`
+     * 有两个问题：
+     * 1. **不认 `eyun.baidu.com`** —— 企业盘链接必然报"不是有效的百度网盘分享链接"
+     * 2. `surl` 后面如果还有别的参数（`?surl=1Abc&pwd=1234`），
+     *    `[A-Za-z0-9_-]+` 会正确地停在 `&` 上，这点没问题；
+     *    但 `#list/path=` 这种方案下，`/s/1Abc#list` 里的 `#` 会让
+     *    正则停在 `1Abc` —— 也对。真正漏的是企业盘。
+     */
+    private fun surlOf(url: String): String? {
+        // ① /s/<surl>
+        runCatching {
+            val m = Pattern.compile(
+                """(?:pan|yun|eyun)\.baidu\.com/s/([A-Za-z0-9_-]+)"""
+            ).matcher(url)
+            if (m.find()) return m.group(1)
+        }
+        // ② /share/init?surl=|shorturl=
+        runCatching {
+            val m = Pattern.compile(
+                """(?:pan|yun|eyun)\.baidu\.com/share/init\?(?:surl|shorturl)=([A-Za-z0-9_-]+)"""
+            ).matcher(url)
+            if (m.find()) return m.group(1)
+        }
+        // ③ 企业盘 eyun.baidu.com/<xxx>（路径最后一段就是 surl）
+        runCatching {
+            val m = Pattern.compile(
+                """eyun\.baidu\.com/([A-Za-z0-9_-]{4,})"""
+            ).matcher(url)
+            if (m.find()) return m.group(1)
+        }
+        return null
+    }
 
     suspend fun resolve(
         shareUrl: String,
@@ -90,11 +138,37 @@ object BaiduResolver {
             // 否则要走 verify
 
             // ---- ② 校验提取码 ----
-            // 页面含 "请输入提取码" 或 HTML 里没有 list 才是需要的
+            //
+            // ============================================================
+            // ★ 旧判断几乎恒为 true —— 是个"无码分享也会被判成需要提取码"的 bug
+            // ============================================================
+            //
+            // 旧代码：
+            // ```kotlin
+            // val needPwd = html.contains("请输入提取码") ||
+            //     html.contains("input type=\"text\" id=\"accessCode\"") ||
+            //     html.contains("verify")
+            // ```
+            //
+            // 第三条 `html.contains("verify")` 是致命的：百度的分享页 HTML 里
+            // `verify` 这个子串**到处都是** ——
+            //   - `/share/verify?...`（接口地址，任何分享页的 JS 里都有）
+            //   - `verifySmsCode` / `verifyCodeCallback`（函数名）
+            //   - CDN 路径里的 hash 段
+            //
+            // 结果：**每一条**百度分享都被判成"需要提取码"。
+            // 于是无码分享在 `password == null` 时直接失败并报
+            // 「这个分享需要提取码」—— 用户去看分享页，根本没有提取码框。
+            //
+            // 现在只认**表单本身**的标记。百度的提取码页有这几个特征：
+            // - 文案「请输入提取码」/「请输入密码」
+            // - `<input ... id="accessCode">`
+            // - 表单 action 指向 `/share/verify`
+            // - 页面里带 `verifyPageType` / `initAccessCode`
+            //
+            // 判据全部要求"是 DOM 结构而不是任意子串"。
             var cookie = userCookie.orEmpty()
-            val needPwd = html.contains("请输入提取码") ||
-                html.contains("input type=\"text\" id=\"accessCode\"") ||
-                html.contains("verify")
+            val needPwd = looksLikeBaiduPasswordPage(html)
 
             if (needPwd && !password.isNullOrBlank()) {
                 val randsk = verify(c, surl, password)
@@ -302,6 +376,37 @@ object BaiduResolver {
         val m = Pattern.compile(p).matcher(text)
         if (m.find()) m.group(1) else null
     }.getOrNull()
+
+    /**
+     * 这个百度分享页是不是"要求输入提取码"的页面。
+     *
+     * ## 为什么不能只 `contains("verify")`
+     * 见调用处的注释 —— 那个子串在**每一个**分享页里都存在（接口地址、
+     * JS 函数名都带它），会让所有分享都被判成需要提取码。
+     *
+     * ## 判据
+     * 只认 DOM 结构或明确文案，任一条命中即可：
+     * 1. 文案「请输入提取码」/「请输入密码」（提取码页的标题）
+     * 2. `<input ... id="accessCode"` 或 `id="accessCode"`（输入框本身）
+     * 3. 表单提交到 `/share/verify`（`action="/share/verify"` 或 `url:"/share/verify"`）
+     * 4. `verifyPageType` / `initAccessCode` 这类提取码页独有的 JS 变量
+     *
+     * 反例（必须**不**命中）：普通分享页里出现的 `/share/verify` 接口路径
+     * 只以 `"/share/verify?` 的形式出现在通用 JS 里，不带 `action=` / `url:`，
+     * 所以第 3 条要求带引号或 action 前缀。
+     */
+    private fun looksLikeBaiduPasswordPage(html: String): Boolean {
+        if (html.isBlank()) return false
+        return html.contains("请输入提取码") ||
+            html.contains("请输入密码") ||
+            html.contains("id=\"accessCode\"") ||
+            html.contains("id='accessCode'") ||
+            html.contains("verifyPageType") ||
+            html.contains("initAccessCode") ||
+            // 表单提交目标（必须是 action= 或 url: 形态，不是裸路径）
+            Regex("""(?:action\s*=\s*["']?|url\s*:\s*["'])/share/verify""")
+                .containsMatchIn(html)
+    }
 
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
 

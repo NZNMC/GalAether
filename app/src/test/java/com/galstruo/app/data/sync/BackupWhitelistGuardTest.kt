@@ -523,9 +523,20 @@ class BackupWhitelistGuardTest {
      */
     @Test
     fun `导入备份后本机年龄确认记录不会被清零`() {
+        // ★ 版本号必须用当前常量，不能写死 1。
+        //
+        // 这条测试初版把版本写成 1，后来 NsfwPolicy.CONFIRM_VERSION 从 1
+        // 升到 2（免责声明第七节重写为完整年龄门禁条款），于是最后那句
+        // `merged.nsfwAllowed` 的断言炸了 —— 但那**不是 bug**：
+        // 版本 1 的确认记录对版本 2 的告知本来就该失效，用户需要重新确认。
+        //
+        // 测试要守的是「**本机记录不被备份清零**」，不是「版本号永远是 1」。
+        // 所以这里取当前常量作为"本机已确认过"的状态。
+        val currentVersion = com.galstruo.app.core.NsfwPolicy.CONFIRM_VERSION
+
         val local = UiSettings(
             nsfwAgeConfirmedAt = 1_756_111_222_333L,
-            nsfwAgeConfirmVersion = 1,
+            nsfwAgeConfirmVersion = currentVersion,
             showNsfw = true,
         )
         // 备份里这两个字段是默认值 0 —— 因为它们不在白名单里，
@@ -550,7 +561,7 @@ class BackupWhitelistGuardTest {
         )
         assertEquals(
             "导入备份后确认版本号被清零",
-            1,
+            currentVersion,
             merged.nsfwAgeConfirmVersion,
         )
         assertTrue(
