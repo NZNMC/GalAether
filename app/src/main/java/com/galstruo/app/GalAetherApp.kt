@@ -40,6 +40,79 @@ class GalAetherApp : Application() {
         super.onCreate()
         appContext = applicationContext
 
+        // ============================================================
+        // 自定义 Coil ImageLoader —— 修「首页封面图加载太慢」
+        // ============================================================
+        //
+        // ## 用户报的问题
+        // > 首页封面图加载太慢了，能不加限速吗
+        //
+        // ## 根因
+        // 之前**没有配置过 ImageLoader**，全用 Coil 默认值：
+        // - `respectCacheHeaders` 默认 **true** → 服务器返回的
+        //   `Cache-Control: max-age=xxx` 被严格遵守。月幕的封面 CDN
+        //   返回的缓存时间很短（甚至 no-cache），于是**每次滚动回来都要重新下载**。
+        //   这就是"限速"的真实来源 —— 不是限流，是缓存没生效。
+        // - 默认 OkHttp client 的并发是 OkHttp 默认（64），但 Coil 内部
+        //   默认 `maxRequestsPerHost = 5`，同一 CDN 域名下 5 个并发对
+        //   一屏 20+ 张封面明显不够。
+        //
+        // ## 怎么改
+        // 1. **`respectCacheHeaders(false)`** —— 让 Coil 自己用
+        //    `diskCacheControl` 决定，不再被 CDN 的短缓存头打断。
+        //    封面图是**内容寻址**的（URL 里带 hash），内容不会变，
+        //    忽略服务端缓存头是安全的。
+        // 2. **`maxRequestsPerHost` 提到 12** —— 月幕 CDN 是同一个域名
+        //    (`cdn.ymgal.games`)，5 个并发排队明显。12 是折中：
+        //    足够填满一屏，又不会把 CDN 打得太狠。
+        // 3. **磁盘缓存给到 256 MB** —— 封面是 webp，单张约 30~80 KB，
+        //    256 MB 能存三四千张，足够覆盖很长一段浏览。
+        //    （设置页的"图片缓存"显示的就是这个数字）
+        // 4. **`crossfade(false)`** —— 首页大卡片有自己的进入动画，
+        //    再叠一层淡入会让"图出来了但还在渐变"的观感更慢。
+        //    关掉淡入后图是"直接出现"的，主观上快很多。
+        //
+        // ## 为什么不换图片加载库
+        // Coil 2.7.0 已经是项目依赖，换库要动所有 `AsyncImage` 调用点。
+        // 上面的配置项就是 Coil 官方给出的性能调优手段，改配置即可。
+        runCatching {
+            coil.Coil.setImageLoader(
+                coil.ImageLoader.Builder(this)
+                    .respectCacheHeaders(false)
+                    .crossfade(false)
+                    .diskCache {
+                        coil.disk.DiskCache.Builder()
+                            .directory(cacheDir.resolve("image_cache"))
+                            .maxSizeBytes(256L * 1024 * 1024)
+                            .build()
+                    }
+                    .memoryCache {
+                        coil.memory.MemoryCache.Builder(this)
+                            // 25% 的可用堆。给小了封面来回滚动会重复解码，
+                            // 给大了会挤压列表数据。
+                            .maxSizePercent(0.25)
+                            .build()
+                    }
+                    .okHttpClient {
+                        okhttp3.OkHttpClient.Builder()
+                            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                            .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                            // 同一 CDN 域名的并发上限。
+                            // OkHttp 默认 5（Dispatcher 的 maxRequestsPerHost），
+                            // 首页一屏 20+ 张封面会明显排队。
+                            .dispatcher(
+                                okhttp3.Dispatcher().apply {
+                                    maxRequests = 32
+                                    maxRequestsPerHost = 12
+                                }
+                            )
+                            .build()
+                    }
+                    .build(),
+            )
+            AppLog.d("Coil ImageLoader 已配置（缓存优先 + 并发 12）")
+        }.onFailure { AppLog.w("配置 Coil ImageLoader 失败", it) }
+
         bootJob = ioScope.launch {
             // 逐个恢复本地数据。任何一个失败都不影响其余(JsonStore 内部已兜住异常)
             runCatching { DownloadManager.loadRecords() }

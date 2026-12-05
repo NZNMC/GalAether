@@ -147,23 +147,48 @@ fun HomeScreen(
     // NSFW 关闭时让 VM 用 8 年窗口重新加载（见 HomeViewModel.refresh 的注释），
     // 用更大的原始池抵消 75% 的折损。
     //
-    // ## 为什么记住上次状态而不是每次 LaunchedEffect 都刷
-    // 3 年 → 8 年是几十个网络请求。用户来回拨开关时不该每次都重拉 ——
-    // 只有**状态真的变了**才重载。
-    var lastNsfwForPool by remember { mutableStateOf<Boolean?>(null) }
+    // ============================================================
+    // 数据加载：状态全部存在 VM 里，不靠 Compose 的 remember
+    // ============================================================
+    //
+    // ## 用户报的问题
+    // > 首页的分类会重复加载，从另一个页面切回来，那个gal就刷新一次
+    //
+    // ## 根因
+    // 之前这里用的是「Compose 局部状态 + LaunchedEffect 依赖」：
+    // ```kotlin
+    // var lastNsfwForPool by remember { mutableStateOf<Boolean?>(null) }
+    // LaunchedEffect(uiSettings.nsfwAllowed) { ... }
+    // ```
+    // `remember` 的生命周期是**这个 composable 在组合树里存在的时间**。
+    // 从首页跳到别的页面时导航会销毁 HomeScreen 的组合，
+    // `remember` 全部丢失；切回来时是**全新的组合**，于是：
+    // - `lastNsfwForPool` 变回 null → 又被当作"首次" → 触发 refresh
+    // - 三个 `LaunchedEffect` 全部重新执行 → rollDaily / loadNextMoe 再跑一遍
+    // 而 `HomeViewModel` 是 activity 级的（`viewModel()`），数据其实还在 ——
+    // 所以表现出来就是"数据本来有，但又重新加载了一次"，列表闪一下。
+    //
+    // ## 修法
+    // 判断依据从「Compose 记得什么」改成「VM 里已经加载过什么」——
+    // VM 不会随页面销毁，它的状态才是真正的"是否已加载"。
+    //
+    // 这样切回来时这三个 effect 虽然还会执行，但每个都会立刻命中
+    // 已经加载过的判断然后 return，**不会触发任何网络请求**。
     LaunchedEffect(uiSettings.nsfwAllowed) {
-        if (lastNsfwForPool != uiSettings.nsfwAllowed) {
-            val first = lastNsfwForPool == null
-            lastNsfwForPool = uiSettings.nsfwAllowed
-            // 首次由 init 的 refresh() 负责；但那次用的是默认 true，
-            // 如果用户装好就是关着 NSFW 的，必须补一次按 8 年窗口的加载。
-            if (!first || !uiSettings.nsfwAllowed) {
-                homeViewModel.refresh(uiSettings.nsfwAllowed)
-            }
+        // 首次进入：poolWindowFor 为 null 表示还没按任何窗口加载过。
+        // init 里的 refresh() 用默认 true（3 年窗口），如果用户是关着
+        // NSFW 的，那次窗口不对，必须补一次 8 年的。
+        val loadedFor = homeViewModel.poolWindowFor
+        if (loadedFor == null || loadedFor != uiSettings.nsfwAllowed) {
+            homeViewModel.refresh(uiSettings.nsfwAllowed)
         }
     }
 
-    LaunchedEffect(uiSettings.nsfwAllowed) { homeViewModel.rollDaily(uiSettings.nsfwAllowed) }
+    LaunchedEffect(uiSettings.nsfwAllowed) {
+        // rollDaily 内部已有「已加载则不重复请求」的判断（见它的 KDoc），
+        // 但那个判断是按 nsfw 状态记的 —— 页面重建后仍然有效，因为它在 VM 里。
+        homeViewModel.rollDaily(uiSettings.nsfwAllowed)
+    }
 
     val library by LibraryStore.entries.collectAsStateWithLifecycle()
     val kungalUser by KungalAuth.user.collectAsStateWithLifecycle()

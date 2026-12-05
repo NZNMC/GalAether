@@ -41,6 +41,28 @@ class HomeViewModel : ViewModel() {
     var forYou by mutableStateOf<List<GameItem>>(emptyList())
         private set
 
+    /**
+     * 当前数据池是按哪个 NSFW 状态加载的。null = 还没加载过。
+     *
+     * ## 为什么需要这个字段
+     * 修「从另一个页面切回来，那个 gal 就刷新一次」：
+     *
+     * 首页的判断原本写在 Compose 里（`remember { mutableStateOf(...) }`）。
+     * 但 `remember` 随 composable 的销毁而丢失 —— 从首页跳到详情页时
+     * 导航销毁了 HomeScreen 的组合，切回来是全新组合，`remember` 归零，
+     * 于是又被当成"首次加载"，重复发请求、列表闪一下。
+     *
+     * 而这个 ViewModel 是 activity 级的（`viewModel()`），**不会随页面销毁**。
+     * 所以「是否已加载」的记录必须放在这里，才是真的持久。
+     *
+     * 值语义：
+     * - `null` → 从没加载过（只有 init 的 refresh 之前是这个值）
+     * - `true` → 当前池是按「开启 NSFW」的窗口（3 年）加载的
+     * - `false` → 按「关闭 NSFW」的窗口（8 年）加载的
+     */
+    var poolWindowFor: Boolean? = null
+        private set
+
     var loading by mutableStateOf(false)
         private set
     var dailyLoading by mutableStateOf(false)
@@ -346,6 +368,9 @@ class HomeViewModel : ViewModel() {
                 // ★ 关键：第一阶段的池子一到就解除 loading。
                 // 后面的补全不再让用户等。
                 loading = false
+                // 记录这次是按哪个 NSFW 状态加载的 ——
+                // 首页据此判断切回来时要不要重新拉（见 poolWindowFor 的注释）
+                poolWindowFor = nsfwAllowed
                 // 让"今日推荐"能立刻基于这批数据跑起来
                 pendingRoll?.let { nsfw ->
                     pendingRoll = null
