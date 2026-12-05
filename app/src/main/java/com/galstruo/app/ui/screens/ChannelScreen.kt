@@ -120,7 +120,9 @@ fun ChannelScreen(
     // 拉到之后再算这个频道。
     androidx.compose.runtime.LaunchedEffect(Unit) {
         if (homeViewModel.latest.isEmpty() && !homeViewModel.loading) {
-            homeViewModel.refresh()
+            // 传当前 NSFW 状态：关闭时用 8 年窗口，否则频道页也会因为
+            // 池子只有 1/4 而显得空（与首页同一个根因）。
+            homeViewModel.refresh(uiSettings.nsfwAllowed)
         }
     }
 

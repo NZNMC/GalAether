@@ -62,6 +62,8 @@ import com.galstruo.app.ui.components.NsfwFirstEncounterNotice
 import com.galstruo.app.ui.components.overscrollBounce
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 /**
  * 首页。
@@ -126,6 +128,40 @@ fun HomeScreen(
     // 直接用它过滤等于门禁在首页就失效了。
     val latest = if (uiSettings.nsfwAllowed) homeViewModel.latest
     else homeViewModel.latest.filterNot { it.restricted }
+
+    // ============================================================
+    // 数据池窗口必须跟着 NSFW 开关走
+    // ============================================================
+    //
+    // ## 用户报的问题
+    // > 首页关闭 nsfw 作品就没剩几个了
+    //
+    // ## 根因
+    // `HomeViewModel.init { refresh() }` 用的是默认参数（nsfwAllowed = true），
+    // 也就是固定按 3 年窗口加载。而实测月幕**限制级占 75%**
+    // （4 个 50 天区间共 87 条，其中 66 条 restricted），
+    // 于是首页这行 `filterNot { it.restricted }` 一执行，池子只剩 1/4。
+    // 再按 19 个频道去分，每个频道就剩几条。
+    //
+    // ## 修法
+    // NSFW 关闭时让 VM 用 8 年窗口重新加载（见 HomeViewModel.refresh 的注释），
+    // 用更大的原始池抵消 75% 的折损。
+    //
+    // ## 为什么记住上次状态而不是每次 LaunchedEffect 都刷
+    // 3 年 → 8 年是几十个网络请求。用户来回拨开关时不该每次都重拉 ——
+    // 只有**状态真的变了**才重载。
+    var lastNsfwForPool by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(uiSettings.nsfwAllowed) {
+        if (lastNsfwForPool != uiSettings.nsfwAllowed) {
+            val first = lastNsfwForPool == null
+            lastNsfwForPool = uiSettings.nsfwAllowed
+            // 首次由 init 的 refresh() 负责；但那次用的是默认 true，
+            // 如果用户装好就是关着 NSFW 的，必须补一次按 8 年窗口的加载。
+            if (!first || !uiSettings.nsfwAllowed) {
+                homeViewModel.refresh(uiSettings.nsfwAllowed)
+            }
+        }
+    }
 
     LaunchedEffect(uiSettings.nsfwAllowed) { homeViewModel.rollDaily(uiSettings.nsfwAllowed) }
 

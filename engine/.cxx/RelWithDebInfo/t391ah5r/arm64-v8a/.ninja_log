@@ -23,3 +23,13 @@
 3458	3617	8177481940259273	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/libkrkrsdl3_graphics_bridge.so	2793e167ee47a5a8
 241	5586	8177481959811169	CMakeFiles/artemis_loader.dir/artemis_official_graphics.cpp.o	d108cefc4e063af3
 5586	5733	8177481961434023	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/libartemis_loader.so	bb3715386492685b
+104	6094	8181553274960641	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/librfvp_bridge.so	1c0e837cf649dc65
+112	6097	8181553275001054	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/libethornell_bridge.so	753fa874be497810
+60	6099	8181553274607887	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/libkrkrsdl3_graphics_bridge.so	2793e167ee47a5a8
+68	6126	8181553275289647	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/libartemis_audio_bridge.so	b64cb72d685537b0
+123	6155	8181553275723748	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/libcmvs_loader.so	d7e65dc7e15a1ced
+86	6161	8181553276102912	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/libgames_bridge.so	1490730dcc7ab485
+48	6182	8181553276234161	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/libkrkr_bridge_v2.so	55bbca9f717cd020
+134	6190	8181553276420753	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/libgraphics_timer.so	85c2d2b18fc08b9b
+77	6191	8181553276193461	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/libartemis_loader.so	bb3715386492685b
+95	6198	8181553276441397	D:/galstruo/engine/build/intermediates/cxx/RelWithDebInfo/t391ah5r/obj/arm64-v8a/libsiglus_bridge.so	9cfba78962bbf305
