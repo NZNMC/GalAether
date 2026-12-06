@@ -53,13 +53,33 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 @Composable
 fun GlassLightField(
     modifier: Modifier = Modifier,
-    lightTheme: Boolean = androidx.compose.foundation.isSystemInDarkTheme().not(),
+    lightTheme: Boolean = !com.galstruo.app.ui.theme.LocalAppDarkTheme.current,
 ) {
-    // 三团光斑的配色。刻意用低饱和：
-    // 饱和度高的光斑透过模糊后会变成脏色块，而不是"光"。
-    val c1 = if (lightTheme) Color(0xFFD8E4FF) else Color(0xFF1B2A4A)
-    val c2 = if (lightTheme) Color(0xFFFFE3EC) else Color(0xFF3A1F35)
-    val c3 = if (lightTheme) Color(0xFFE2F5E9) else Color(0xFF16302C)
+    // ============================================================
+    // 配色：光斑必须是「接近背景的微亮」，不是「一块颜色」
+    // ============================================================
+    //
+    // ## 浅色
+    // 页面底是纯白，光斑用低饱和的浅蓝/浅粉/浅绿。它们比背景**暗一点点**，
+    // 所以看起来像"纸上的柔和阴影色块"—— 玻璃抓过去模糊后就是一层有色彩的雾。
+    //
+    // ## 深色（问题 7 的一部分）
+    // 之前深色用的是 0xFF1B2A4A / 0xFF3A1F35 / 0xFF16302C，alpha 0.65~0.75。
+    // 那是**中等明度的彩色**，压在 #0A0B0C 的页面底上会显得：
+    // - 一大片可见的蓝/紫/绿雾（像壁纸没加载完）
+    // - 底部导航栏那片区域被这团雾染成彩色 → 玻璃底栏发色、发脏
+    //
+    // 用户说"深色模式下的液态玻璃底栏观感有问题"，这是第二个成因
+    // （第一个是 `isSystemInDarkTheme()` 用错，见 LiquidBottomTabs）。
+    //
+    // 现在深色光斑压到"只比背景亮几阶"：
+    // - 颜色本身更暗（0xFF12161F 这类）
+    // - alpha 降到 0.42~0.55
+    // 玻璃抓过去依然有明暗梯度（足够产生折射层次），但**直观看不出颜色**——
+    // 这正是真实玻璃在暗环境下的表现：你能感觉到那里有玻璃，但说不出它是什么色。
+    val c1 = if (lightTheme) Color(0xFFD8E4FF) else Color(0xFF121A2E)
+    val c2 = if (lightTheme) Color(0xFFFFE3EC) else Color(0xFF241428)
+    val c3 = if (lightTheme) Color(0xFFE2F5E9) else Color(0xFF0E1E1B)
 
     Box(
         modifier.drawBehind {
@@ -87,7 +107,7 @@ private fun DrawScope.drawLightSpots(
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                c1.copy(alpha = if (lightTheme) 0.90f else 0.75f),
+                c1.copy(alpha = if (lightTheme) 0.90f else 0.55f),
                 c1.copy(alpha = 0f),
             ),
             center = Offset(w * 0.22f, h * 0.18f),
@@ -101,7 +121,7 @@ private fun DrawScope.drawLightSpots(
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                c2.copy(alpha = if (lightTheme) 0.80f else 0.65f),
+                c2.copy(alpha = if (lightTheme) 0.80f else 0.45f),
                 c2.copy(alpha = 0f),
             ),
             center = Offset(w * 0.92f, h * 0.46f),
@@ -115,10 +135,14 @@ private fun DrawScope.drawLightSpots(
     //
     // 这团最重要：底部导航栏就浮在这里。如果底部是均匀的纯色，
     // 玻璃滑过去毫无变化 —— 这一团让玻璃在底部也能显出流动感。
+    //
+    // 深色下这团的 alpha 特意比另两团**更低**（0.42）：
+    // 它正好在底栏正下方，alpha 高了会把胶囊染成一块绿雾，
+    // 而那恰恰是用户抱怨的"观感有问题"。
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                c3.copy(alpha = if (lightTheme) 0.85f else 0.70f),
+                c3.copy(alpha = if (lightTheme) 0.85f else 0.42f),
                 c3.copy(alpha = 0f),
             ),
             center = Offset(w * 0.30f, h * 0.97f),
@@ -132,12 +156,16 @@ private fun DrawScope.drawLightSpots(
     //
     // 光斑本身是局部的圆，没有全局方向。加这一层之后，
     // 玻璃在不同高度会呈现不同的明度 —— 这是"厚度"的暗示。
+    //
+    // 深色下底部那个 0.18 的黑影要降到 0.12：
+    // 页面底已经是 #0A0B0C，再压一层黑会让底栏所在区域变成纯黑，
+    // 玻璃的容器色（0x121212 @ 0.72）反而比背景亮 —— 看着像贴上去的补丁。
     drawRect(
         brush = Brush.verticalGradient(
             colors = listOf(
-                Color.White.copy(alpha = if (lightTheme) 0.22f else 0.05f),
+                Color.White.copy(alpha = if (lightTheme) 0.22f else 0.045f),
                 Color.Transparent,
-                Color.Black.copy(alpha = if (lightTheme) 0.03f else 0.18f),
+                Color.Black.copy(alpha = if (lightTheme) 0.03f else 0.12f),
             ),
         )
     )

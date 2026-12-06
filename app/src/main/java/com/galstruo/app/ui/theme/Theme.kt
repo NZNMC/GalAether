@@ -55,6 +55,33 @@ private val AppShapes = Shapes(
 )
 
 /**
+ * 「当前是不是深色主题」的唯一真相源。
+ *
+ * ## 为什么不能用 `isSystemInDarkTheme()`
+ * App 的 `themeMode` 有三个值：`LIGHT` / `DARK` / `SYSTEM`（见 `MainActivity`）。
+ * 用户可以**在浅色系统上强制深色**，也可以在深色系统上强制浅色。
+ * 那时 `isSystemInDarkTheme()` 返回的是**系统**的值，不是**正在渲染**的值。
+ *
+ * ## 这个错误造成了什么
+ * 用户报：「深色模式下的液态玻璃底栏观感有问题」。
+ *
+ * 根因就在这：`LiquidBottomTabs` 用 `isSystemInDarkTheme()` 选配色。
+ * 用户在浅色系统上手动切深色 → 页面全黑，但玻璃仍走浅色分支
+ * → `containerColor = Color(0xFFFAFAFA).copy(0.4f)`（40% 的白）
+ * 压在全黑内容上 → 一块**发灰发脏的半透明白**。
+ * 那不是玻璃，是磨砂塑料，而且是最难看的那种。
+ *
+ * 反过来也一样：深色系统上强制浅色 → 玻璃走深色分支 → 白色页面上糊一块黑灰。
+ *
+ * ## 用法
+ * `GalStoreTheme` 在内部 `provide` 它，任何需要判断明暗的地方读这个，
+ * **不要**再调 `isSystemInDarkTheme()`。用 `staticCompositionLocalOf` 是因为
+ * 这个值在一次组合生命周期内不会变（换主题会重建整棵树），
+ * 静态版本读到变化时全量重组而不是细粒度失效 —— 对主题这种全局量是正确代价。
+ */
+val LocalAppDarkTheme = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/**
  * iOS 的中性灰阶。
  *
  * 为什么要单独定一套:Material 3 的 background/surface 是从种子色经 HCT 推导出来的,
@@ -177,7 +204,14 @@ fun GalStoreTheme(
         colorScheme = iosify(base, darkTheme),
         typography = Typography,
         shapes = AppShapes,
-        content = content,
+        content = {
+            // 把「实际渲染的明暗」广播下去 —— 玻璃组件读它，
+            // 而不是读 isSystemInDarkTheme()（后者在强制主题下是错的）
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalAppDarkTheme provides darkTheme,
+                content = content,
+            )
+        },
     )
 }
 
