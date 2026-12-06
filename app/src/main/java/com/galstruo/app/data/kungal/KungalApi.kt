@@ -16,7 +16,28 @@ import java.util.concurrent.TimeUnit
 import com.galstruo.app.core.readJson
 import com.galstruo.app.core.ThirdPartyThrottle
 
-/** 鲲galgame 的一个网盘资源(来自资源搜索页或官方接口) */
+/**
+ * 鲲galgame 的一个网盘资源(来自资源搜索页或官方接口)
+ *
+ * ## 引擎 / 平台标注（问题 6）
+ * 用户要求：
+ * > 资源页的下载的网盘分类（鲲galgame）没有标注游戏是哪个版本的，例如 krkr pc ons 等
+ *
+ * 这些**不是从标题里猜的**。鲲galgame 的搜索页 `__NUXT_DATA__` 载荷里
+ * 每个资源对象都带三个结构化字段（2026-12 实测，50 条全部命中）：
+ *
+ * ```
+ * resource_platforms : "win" | "and" | "ios"
+ * resource_runtimes  : "native-win" | "native-and" | "native-ios"
+ *                      | "winlator" | "kirikiroid2" | "tyranor"
+ *                      | "tyranor-next" | "emulator"
+ * resource_type      : "game" | "collection"
+ * ```
+ *
+ * 所以 [platforms] / [runtimes] 存的是**上游原值**，不在这里翻译成中文 ——
+ * 翻译归 [com.galstruo.app.data.kungal.EngineTagParser]，它会同时处理
+ * "载荷没有运行时字段"的老资源（退回按标题正则识别）。
+ */
 data class KungalResource(
     val id: Long,
     val title: String,
@@ -31,6 +52,23 @@ data class KungalResource(
     val official: Boolean = false,
     /** 是否为限制级(NSFW)作品(来自搜索页载荷的 is_nsfw;官方接口资源无此标记,默认 false) */
     val nsfw: Boolean = false,
+    /**
+     * 上游平台原值：`win` / `and` / `ios`。
+     *
+     * 空表示上游没给（官方接口资源就是这样），此时由解析器退回看 [title]。
+     */
+    val platforms: List<String> = emptyList(),
+    /**
+     * 上游运行时原值：`native-win` / `native-and` / `kirikiroid2` /
+     * `tyranor` / `tyranor-next` / `winlator` / `emulator` / `native-ios`。
+     *
+     * 这比 [platforms] 更精确 —— `and` 只说"能跑在安卓上"，
+     * 而 `kirikiroid2` 说明是"用 krkr 模拟器跑"，[platforms] 里那部
+     * 标着 `and` 的游戏可能是安卓直装包，也可能只是 krkr 包。
+     */
+    val runtimes: List<String> = emptyList(),
+    /** 上游类型原值：`game`（单体）或 `collection`（合集） */
+    val resourceType: String = "",
 )
 
 /**
@@ -131,6 +169,8 @@ object KungalApi {
     private fun parseSearch(html: String): List<KungalResource> {
         // 渲染出的卡片上没有 NSFW 标记,但页面载荷里有每个作品的 is_nsfw,先解析成对照表
         val nsfwMap = parseNsfwMap(html)
+        // 引擎/平台标注同理:卡片 HTML 里没有,载荷里有结构化字段
+        val metaMap = parseResourceMeta(html)
         val result = mutableListOf<KungalResource>()
         val marker = "<a href=\"/galgame/resource/"
         var idx = html.indexOf(marker)
@@ -143,11 +183,105 @@ object KungalApi {
             val title = Regex("""<h3[^>]*>([^<]{1,150})</h3>""").find(chunk)?.groupValues?.get(1)?.trim()
             val size = Regex("""([0-9.]+ ?[KMG]?B)(?:<!--|</span>)""").find(chunk)?.groupValues?.get(1)
             if (id != null && !title.isNullOrBlank()) {
-                result += KungalResource(id, title, size.orEmpty(), nsfw = nsfwMap[id] ?: false)
+                val meta = metaMap[id]
+                result += KungalResource(
+                    id = id,
+                    title = title,
+                    size = size.orEmpty(),
+                    nsfw = nsfwMap[id] ?: false,
+                    // 引擎标注（问题 6）：平台/运行时/类型都来自载荷，不是从标题猜的
+                    platforms = meta?.platforms ?: emptyList(),
+                    runtimes = meta?.runtimes ?: emptyList(),
+                    resourceType = meta?.type.orEmpty(),
+                )
             }
             idx = chunkEnd
         }
         return result.distinctBy { it.id }
+    }
+
+    /** 载荷里一个资源的平台/运行时元信息 */
+    private data class ResourceMeta(
+        val platforms: List<String> = emptyList(),
+        val runtimes: List<String> = emptyList(),
+        val type: String = "",
+    )
+
+    /**
+     * 从搜索页 `__NUXT_DATA__` 载荷里提取「资源 id → 平台/运行时」对照表。
+     *
+     * ## 为什么单独解一次 payload，而不是并进 [parseNsfwMap]
+     * 两者遍历的是同一批对象，但**失败模式不同**：`is_nsfw` 挂在 `work` 子对象上，
+     * 平台/运行时挂在资源对象自身。合成一个函数会让"其中一个字段缺失时
+     * 另一条信息也一起丢"—— 那正是最不该发生的（缺 NSFW 标记只是少个角标，
+     * 缺引擎标注就是用户报的那个 bug 本身）。
+     *
+     * ## devalue 索引化载荷怎么读
+     * Nuxt 的 `__NUXT_DATA__` 不是普通 JSON —— 它是一个**扁平数组**，
+     * 每个对象里的值可能是数组下标（指向真正的值）。所以每次取值都要
+     * 递归 deref，而且要防环（用次数上限而不是图搜索，因为正常载荷不会成环）。
+     *
+     * 实测（2026-12，关键词「猫」第 1 页，50 条资源全部命中）：
+     * ```
+     * resource_platforms → ["win"] 或 ["win","and","ios"]
+     * resource_runtimes  → ["native-win"] 或 ["native-win","kirikiroid2","tyranor",…]
+     * resource_type      → "game" / "collection"
+     * ```
+     */
+    private fun parseResourceMeta(html: String): Map<Long, ResourceMeta> {
+        val m = Regex("""<script[^>]*id="__NUXT_DATA__"[^>]*>([\s\S]*?)</script>""").find(html)
+            ?: return emptyMap()
+        val arr = runCatching { JsonParser.parseString(m.groupValues[1]).asJsonArray }.getOrNull()
+            ?: return emptyMap()
+
+        val map = mutableMapOf<Long, ResourceMeta>()
+
+        /** devalue 下标解引用：把可能是 int 的值换成数组里真正的值 */
+        fun deref(el: JsonElement?): JsonElement? {
+            var cur = el
+            var hops = 0
+            while (cur != null && cur.isJsonPrimitive &&
+                cur.asJsonPrimitive.isNumber && hops < 8
+            ) {
+                val i = cur.asInt
+                if (i < 0 || i >= arr.size()) return null
+                cur = arr.get(i)
+                hops++
+            }
+            return cur
+        }
+
+        /** 把可能是 [值] 或 [下标] 或 [下标…] 的字段统一解成字符串列表 */
+        fun strings(el: JsonElement?): List<String> {
+            val d = deref(el) ?: return emptyList()
+            if (d.isJsonArray) {
+                return d.asJsonArray.mapNotNull { item ->
+                    deref(item)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+                }
+            }
+            if (d.isJsonPrimitive && d.asJsonPrimitive.isString) return listOf(d.asString)
+            return emptyList()
+        }
+
+        for (el in arr) {
+            if (!el.isJsonObject) continue
+            val o = el.asJsonObject
+            // 只认资源对象：它有 resource_runtimes 或 resource_platforms
+            if (o.get("resource_runtimes") == null && o.get("resource_platforms") == null) continue
+
+            val rid = deref(o.get("id"))
+                ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                ?.asString?.toLongOrNull() ?: continue
+
+            map[rid] = ResourceMeta(
+                platforms = strings(o.get("resource_platforms")),
+                runtimes = strings(o.get("resource_runtimes")),
+                type = deref(o.get("resource_type"))
+                    ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                    ?.asString.orEmpty(),
+            )
+        }
+        return map
     }
 
     /**

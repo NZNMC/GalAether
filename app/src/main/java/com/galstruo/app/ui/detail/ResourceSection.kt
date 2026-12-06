@@ -234,7 +234,7 @@ fun ResourceSection(
                     onViewLinks = { linksFor = it },
                     onOpenNetdiskLogin = onOpenNetdiskLogin,
                 )
-            else -> SearchGalTab(vm)
+            else -> SearchGalTab(vm, onOpenNetdiskLogin = onOpenNetdiskLogin)
         }
 
         // ---- 附属资源清单 ----
@@ -496,56 +496,24 @@ private fun KungalTab(
             }
 
             vm.netdiskError?.takeIf { it.isNotBlank() }?.let { err ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(Radius.poster))
-                        .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f))
-                        .padding(horizontal = Sp.item, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        err,
-                        style = AppText.metaTiny,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        "知道了",
-                        style = AppText.metaTiny,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier
-                            .springClickable(pressScale = 0.9f) { vm.clearNetdiskMessage() }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
+                NetdiskSimpleBar(
+                    text = err,
+                    actionLabel = "知道了",
+                    container = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                    content = MaterialTheme.colorScheme.onErrorContainer,
+                    onAction = { vm.clearNetdiskMessage() },
+                )
                 Spacer(Modifier.height(Sp.base))
             }
 
             vm.netdiskMessage?.takeIf { it.isNotBlank() }?.let { msg ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(Radius.poster))
-                        .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
-                        .padding(horizontal = Sp.item, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        msg,
-                        style = AppText.metaTiny,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        "看下载",
-                        style = AppText.metaTiny,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier
-                            .springClickable(pressScale = 0.9f) { vm.clearNetdiskMessage() }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
+                NetdiskSimpleBar(
+                    text = msg,
+                    actionLabel = "看下载",
+                    container = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                    content = MaterialTheme.colorScheme.onSecondaryContainer,
+                    onAction = { vm.clearNetdiskMessage() },
+                )
                 Spacer(Modifier.height(Sp.base))
             }
 
@@ -638,6 +606,43 @@ private fun KungalRow(
                 Spacer(Modifier.width(Sp.tight))
                 if (res.official) {
                     Badge("官方", BadgeTone.Tertiary)
+                    Spacer(Modifier.width(Sp.tight))
+                }
+                // ============================================================
+                // ★ 引擎 / 平台标注（问题 6）
+                // ============================================================
+                //
+                // 用户要求：
+                // > 资源页的下载的网盘分类（鲲galgame）没有标注游戏是哪个版本的，
+                // > 例如 krkr pc ons 等
+                //
+                // 数据来自 [EngineTagParser]：优先用鲲galgame 载荷里的结构化字段
+                // （resource_runtimes / resource_platforms），字段缺失时退回标题正则。
+                //
+                // ## 为什么用两种色调
+                // 「PC / 安卓直装」= 原生包，点开就能装；
+                // 「KRKR / TY / ONS / Winlator」= 模拟器包，还要在 App 里配引擎。
+                // 这个区别决定了用户**现在能不能玩**，所以视觉上必须分开：
+                // 原生用 Neutral（安静），模拟器用 Primary（提示"这条要多走一步"）。
+                //
+                // ## 为什么最多放 2 个标签
+                // 这一行里已经有「kungal」+ 可能的「官方」+ 大小文字，
+                // 再加 3 个引擎标签会把资源标题挤成每行 4~5 个字（见下方按钮区注释）。
+                // 实测一条资源最多 5 个 runtime，但真正需要用户知道的不会超过 2 个
+                // —— 一个平台 + 一个引擎。剩下的信息在他的下载决策里价值很低。
+                val engineTags = remember(res.id) {
+                    com.galstruo.app.data.kungal.EngineTagParser.tagsOf(res)
+                }
+                engineTags.take(2).forEach { tag ->
+                    Badge(
+                        tag.text,
+                        if (tag.isEmulator) BadgeTone.Primary else BadgeTone.Neutral,
+                    )
+                    Spacer(Modifier.width(Sp.tight))
+                }
+                // 合集标记：合子里有多个游戏，体积和内容都不是"一个作品"
+                if (com.galstruo.app.data.kungal.EngineTagParser.isCollection(res)) {
+                    Badge("合集", BadgeTone.Tertiary)
                     Spacer(Modifier.width(Sp.tight))
                 }
                 if (res.size.isNotBlank()) {
