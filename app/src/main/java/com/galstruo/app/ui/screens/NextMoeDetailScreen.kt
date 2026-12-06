@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -154,6 +155,20 @@ fun NextMoeDetailScreen(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    /**
+     * 下载任务表 —— 资源区靠它显示进度/已完成状态。
+     *
+     * 与月幕页 `GameDetailScreen` 完全同一数据源（`DownloadManager.tasks`
+     * 是全局 StateFlow），所以：
+     * - 在月幕页开始的下载，在这里能看到进度
+     * - 在这里开始的下载，回月幕页也能看到
+     *
+     * 用 `collectAsStateWithLifecycle` 而不是 `collectAsState`：
+     * 页面退到后台时自动停止收集，避免不必要的重组。
+     */
+    val downloadTasks by
+        com.galstruo.app.data.download.DownloadManager.tasks.collectAsStateWithLifecycle()
 
     // ---- 页内解锁（与月幕页 GameDetailScreen 完全同一套流程）----
     var showInlineNsfwConfirm by remember { mutableStateOf(false) }
@@ -366,7 +381,24 @@ fun NextMoeDetailScreen(
                         Column(Modifier.padding(top = Sp.section)) {
                             ResourceSection(
                                 vm = host,
-                                tasks = emptyMap(),
+                                // ============================================================
+                                // ★ 必须传真实的下载任务表（排查发现的 bug）
+                                // ============================================================
+                                //
+                                // 上一版这里写的是 `tasks = emptyMap()`。后果：
+                                // NextMoe 页的直链/网盘资源能下载（三条路都通了），
+                                // 但**下载进度条永远不显示** ——
+                                // 因为 `ShinnkuRow` 靠 `tasks[id]` 查当前任务，
+                                // 传空表就永远查不到，按钮永远停在「下载」。
+                                //
+                                // 表现是：点了下载 → 有 Toast「开始下载」→
+                                // 按钮不变、没有进度、没有「已完成」 →
+                                // 用户以为没下成，实际文件已经在下了。
+                                //
+                                // 与月幕页同一数据源（`DownloadManager.tasks` 是全局的），
+                                // 所以两页进度一致、互相可见。
+                                tasks = downloadTasks,
+
                                 onOpenNetdiskLogin = { panKey ->
                                     onOpenNetdiskLogin(panKey)
                                 },

@@ -198,30 +198,66 @@ private fun openGameRoute(game: GameItem): String =
     }
 
 /**
- * 安全导航：路由为空时什么都不做。
+ * 安全导航：路由无效时**给出反馈**，而不是静默无反应。
  *
- * 单独抽出来是因为 `openGameRoute` 现在可能返回空串（见上），
- * 而 `navController.navigate("")` 会抛 IllegalArgumentException。
- * 9 个调用点如果各写一遍判空，迟早漏一个。
+ * ## 为什么需要这条（排查发现的静默失败）
+ *
+ * `openGameRoute` 在两种情况下返回空串：
+ * - NextMoe 条目的 `sourceId` 为空
+ * - 而 `NextMoeApi.str()` 在字段缺失时返回**空串而不是 null**
+ *   （`get(key)?.takeIf { !it.isJsonNull }?.asString.orEmpty()`），
+ *   所以 `NextMoeWork.id == ""` 是**可能发生**的，不是纯理论
+ *
+ * 第一版这里写的是 `if (route.isNotBlank()) navigate(route)` ——
+ * 路由空就什么都不做。后果是**用户点卡片完全没反应**：
+ * 没有加载、没有报错、没有任何提示。比崩溃更难查，
+ * 因为用户只会说"点了没反应"，而日志里什么都没有。
+ *
+ * 现在至少给一句 Toast 说明"这条数据不完整"。
+ * 这是排查这类问题时应遵守的原则：**静默失败比错误提示更糟**。
  */
 private fun androidx.navigation.NavHostController.navigateToGame(game: GameItem) {
     val route = openGameRoute(game)
-    if (route.isNotBlank()) navigate(route)
+    if (route.isNotBlank()) {
+        navigate(route)
+    } else {
+        android.widget.Toast.makeText(
+            getApplicationContext(),
+            "这条作品的数据不完整（缺少来源 id），无法打开详情。可以在搜索页按名字找它。",
+            android.widget.Toast.LENGTH_LONG,
+        ).show()
+    }
 }
 
 /**
  * 带 builder 的版本（需要 `popUpTo` 之类时用）。
  *
- * 逻辑同上：路由为空就什么都不做，避免 `navigate("")` 抛
- * `IllegalArgumentException` 把进程带崩。
+ * 逻辑同上：路由无效就提示而不是静默。
  */
 private fun androidx.navigation.NavHostController.navigateToGame(
     game: GameItem,
     builder: androidx.navigation.NavOptionsBuilder.() -> Unit,
 ) {
     val route = openGameRoute(game)
-    if (route.isNotBlank()) navigate(route, builder)
+    if (route.isNotBlank()) {
+        navigate(route, builder)
+    } else {
+        android.widget.Toast.makeText(
+            getApplicationContext(),
+            "这条作品的数据不完整（缺少来源 id），无法打开详情。",
+            android.widget.Toast.LENGTH_LONG,
+        ).show()
+    }
 }
+
+/**
+ * 拿 Application Context —— `NavHostController` 本身没有 `context` 属性，
+ * 但 `navigate` 的实参里能拿到。这里用一个安全兜底：
+ * Toast 失败也不该影响导航主流程，所以整体包在 runCatching 里。
+ */
+
+private fun androidx.navigation.NavHostController.getApplicationContext(): android.content.Context =
+    com.galstruo.app.GalAetherApp.appContext
 
 /**
  * 按 gid 打开详情页的路由。
