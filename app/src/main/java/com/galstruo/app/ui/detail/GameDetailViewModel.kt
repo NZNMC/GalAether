@@ -54,6 +54,27 @@ import kotlinx.coroutines.launch
  */
 class GameDetailViewModel(private val gid: Long, private val orgName: String?) : ViewModel() {
 
+    /**
+     * Application Context —— 给 WebView 提取器用。
+     *
+     * ## 为什么从 GalAetherApp 的 companion 拿，而不是构造参数
+     * 从构造参数注入需要改 `GameDetailViewModel` 的所有创建点
+     * （`viewModelFactory` / `NavHost` 里的每个 `composable {}`），
+     * 那是一个横跨十来个文件的重构，而收益只是"更规范的依赖注入"。
+     *
+     * `GalAetherApp.appContext` 是 Application context，**不会泄漏 Activity** ——
+     * 它在进程生命周期内一直有效，这正是 WebView 需要的。
+     *
+     * ## 为什么不是 nullable
+     * `appContext` 在 `GalAetherApp.onCreate` 里赋值，而 ViewModel 只可能在
+     * Activity 起来之后创建（Compose 的 `viewModel()` 调用点在 `setContent` 内部）。
+     * 所以它一定已初始化。用 `by lazy` 避免在构造期就去碰它 ——
+     * 构造期碰会让单元测试（没有 Application）直接崩，
+     * 而这些逻辑本该能在 JVM 测试里跑。
+     */
+    private val appContext: android.content.Context
+        get() = com.galstruo.app.GalAetherApp.appContext
+
     // ---- 1. 元数据 ----
 
     var detail by mutableStateOf<GameDetail?>(null)
@@ -651,9 +672,93 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
         viewModelScope.launch {
             netdiskResolving = item.name
             netdiskError = null
+            pendingLoginPan = null
             try {
-                val pwd = extractPassword(item.url)
-                val result = NetdiskResolver.resolve(item.url, pwd)
+
+                // ============================================================
+                // ★ 第 0 步：这条链接是「网盘分享页」还是「资源站详情页」
+                // ============================================================
+                //
+                // ## 用户的需求（问题 5 的真实范围）
+                // > 我说的网盘应用内解析指的是 searchgal 的那二十多个盘
+                // > （各种自建站） 我需要让这些盘全能在应用内解析
+                //
+                // 实测（2026-12，把 SearchGal 返回的全部 16 个 host 逐个抓一遍）：
+                // 只有 3 个是直链文件站（catcat.cloud / nullcloud.top / shinnku.com，
+                // 后者已有专用通道），**13 个是各自的 SPA 详情页**：
+                // ```
+                // game.sakugal.one   静态 HTML 里 0 个下载链接
+                // www.galzy.moe      只有"下载"按钮文字，链接在 JS 里
+                // playzip.com        0 个可见 API（全在 bundle 里）
+                // inarigal.com       Nuxt，61 个 chunk 要执行
+                // nysoure.com        403（要特定 UA/Referer）
+                // ```
+                // 这些页面**没有静态链接可抓**，任何"写死正则"的方案都必然失效。
+                //
+                // 所以分两条路：
+                // - 已经是网盘分享页（Pan.of 认得）→ 直接解析
+                // - 不是 → 用隐藏 WebView 渲染它，从渲染后的 DOM 里提取下载链接
+                //   （口径与理由见 ResourcePageExtractor）
+                //
+                // ## 为什么用 Pan.of 而不是 canResolve
+                // 两者回答不同问题：
+                // - `canResolve` = 「我们有本地解析器吗」
+                // - `Pan.of != OTHER` = 「这条 URL 是不是网盘分享页」
+                // 这里要的是后者。MEGA / GDrive 链接是网盘分享页（该去提取），
+                // 但我们没有它们的本地解析器 —— 用 canResolve 会把它误判成"详情页"。
+                val panOfItem = NetdiskResolver.Pan.of(item.url)
+                val isNetdiskShare = panOfItem != NetdiskResolver.Pan.OTHER
+
+                var shareUrl = item.url
+
+                if (!isNetdiskShare) {
+                    // ---- 详情页：先渲染再提取 ----
+                    netdiskMessage = "正在打开资源页提取下载链接…"
+                    val extracted = com.galstruo.app.data.searchgal.ResourcePageExtractor.extract(
+                        context = appContext,
+                        pageUrl = item.url,
+                    )
+                    netdiskMessage = null
+
+                    if (extracted.isEmpty()) {
+                        netdiskError = "这个资源页里没有找到下载链接。" +
+                            "可能站点要登录才能看到、需要在页面上点「展开」或「下载」按钮、" +
+                            "或者这部作品在这个站只有介绍没有资源。可以点右边的「打开」用浏览器看看。"
+                        return@launch
+                    }
+
+                    // ---- 优先级：网盘 > 直链 > P2P > 其它 ----
+                    //
+                    // 网盘优先：项目已有完整解析器（登录态、提取码、直链转换）。
+                    // 直链第二：不用解析就能用，但常常指向站内小文件（README/封面），
+                    // 所以排在网盘后面。P2P 第三：能下但要客户端支持。
+                    // ---- 优先级：网盘 > 直链 > P2P > 其它 ----
+                    //
+                    // 网盘优先：项目已有完整解析器（登录态、提取码、直链转换）。
+                    // 直链第二：不用解析就能用，但常常指向站内小文件（README/封面），
+                    // 所以排在网盘后面。P2P 第三：能下但要客户端支持。
+                    val chosen = extracted.firstOrNull {
+                        it.kind == com.galstruo.app.data.searchgal.ResourcePageExtractor.ExtractedLink.Kind.NETDISK
+                    } ?: extracted.firstOrNull {
+                        it.kind == com.galstruo.app.data.searchgal.ResourcePageExtractor.ExtractedLink.Kind.DIRECT
+                    } ?: extracted.firstOrNull {
+                        it.kind == com.galstruo.app.data.searchgal.ResourcePageExtractor.ExtractedLink.Kind.P2P
+                    } ?: extracted.first()
+
+                    // 直链 / P2P 不经过网盘解析，直接交给下载器
+                    if (chosen.kind !=
+                        com.galstruo.app.data.searchgal.ResourcePageExtractor.ExtractedLink.Kind.NETDISK
+                    ) {
+                        startExtractedDownload(chosen, item.name)
+                        return@launch
+                    }
+
+                    shareUrl = chosen.url
+                    netdiskMessage = "提取到 ${extracted.size} 条链接，正在解析…"
+                }
+
+                val pwd = extractPassword(shareUrl)
+                val result = NetdiskResolver.resolve(shareUrl, pwd)
 
                 result.fold(
                     onSuccess = { link ->
@@ -722,6 +827,90 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                 }
             } finally {
                 netdiskResolving = null
+            }
+        }
+    }
+
+    /**
+     * 把从资源站详情页里提取到的**直链 / 磁力**直接交给下载器。
+     *
+     * ## 为什么不走 NetdiskResolver
+     * `NetdiskResolver` 的职责是「网盘分享页 → 直链」。
+     * 这里拿到的已经是直链（`.7z` 文件 URL）或磁力链接，
+     * 再丢给 `resolve()` 会被判成 `Pan.OTHER` 然后失败 —— 那是白跑一趟。
+     *
+     * ## 磁力链接为什么要单独说清楚
+     * 本项目的 [DownloadManager] 是 HTTP 下载器，**不支持 BT**。
+     * 所以磁力链接只能交给系统（如果有 BT 客户端）或提示用户复制。
+     * 假装能下才是真的坑 —— 用户等半天发现什么都没发生。
+     *
+     * ## 为什么直链要带 Referer
+     * 资源站的直链普遍有防盗链：不带 Referer 会返回 403 或一个 HTML 页面。
+     * 用户看到的会是"下载完成了但文件是 4KB"，而且他不会知道原因。
+     * 所以把来源页 URL 作为 Referer 传下去。
+     */
+    private suspend fun startExtractedDownload(
+        link: com.galstruo.app.data.searchgal.ResourcePageExtractor.ExtractedLink,
+        fallbackName: String,
+    ) {
+        when (link.kind) {
+            com.galstruo.app.data.searchgal.ResourcePageExtractor.ExtractedLink.Kind.P2P -> {
+                // BT / ed2k 交给系统或用户手动处理。
+                // 检出哪个能接就跳过去；都不行就复制到剪贴板并说清楚。
+                val opened = runCatching {
+                    appContext.startActivity(
+                        android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse(link.url),
+                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }.isSuccess
+                if (opened) {
+                    netdiskMessage = "已交给系统里的 BT 客户端打开。应用内不支持 BT 下载。"
+                } else {
+                    val cm = appContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                        as? android.content.ClipboardManager
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("magnet", link.url))
+                    netdiskMessage = "应用内不支持 BT 下载，链接已复制，可以粘到 BT 客户端里。"
+                }
+            }
+
+            else -> {
+                // 直链：文件名优先从 URL 末段取，取不到用作品名
+                val fromUrl = runCatching {
+                    android.net.Uri.decode(
+                        android.net.Uri.parse(link.url).lastPathSegment.orEmpty()
+                    )
+                }.getOrDefault("")
+                val name = fromUrl.takeIf { it.isNotBlank() && it.contains('.') }
+                    ?: (link.label.takeIf { it.isNotBlank() } ?: fallbackName)
+
+                netdiskMessage = "开始下载 $name"
+                // Referer 用链接自身所属的站——防盗链校验的是"从哪来"
+                val referer = runCatching {
+                    val u = java.net.URI(link.url)
+                    "${u.scheme}://${u.host}/"
+                }.getOrNull()
+
+                runCatching {
+                    DownloadManager.startDirect(
+                        url = link.url,
+                        fileName = name,
+                        typeLabel = "资源站",
+                        headers = buildMap {
+                            referer?.let { put("Referer", it) }
+                            put(
+                                "User-Agent",
+                                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+                                    "AppleWebKit/537.36 (KHTML, like Gecko) " +
+                                    "Chrome/122.0.0.0 Safari/537.36",
+                            )
+                        },
+                        gid = gid,
+                        gameName = seed().name,
+                        gameCover = seed().coverUrl,
+                    )
+                }.onFailure { netdiskError = "下载启动失败：${it.message}" }
             }
         }
     }

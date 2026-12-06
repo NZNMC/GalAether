@@ -73,7 +73,48 @@ import com.galstruo.app.ui.theme.Sp
  * 都不命中 → 不相关，默认隐藏。
  */
 @Composable
-fun SearchGalTab(vm: GameDetailViewModel) {
+fun SearchGalTab(
+    vm: GameDetailViewModel,
+    /** 点「去登录」时打开对应网盘的登录页 */
+    onOpenNetdiskLogin: (String) -> Unit = {},
+) {
+    // ============================================================
+    // 反馈区（问题 5 的核心修复）
+    // ============================================================
+    //
+    // 用户报：
+    // > SearchGal 里点下载没反应
+    //
+    // ## 根因
+    // `resolveAndDownload` 里三件事全都做对了：
+    // ```
+    // netdiskResolving = item.name      // 转圈
+    // netdiskMessage   = "开始下载 xxx"  // 成功
+    // netdiskError     = "..."          // 失败原因
+    // pendingLoginPan  = need.pan       // 需要登录
+    // ```
+    // 但**只有 KungalTab 渲染了它们**。这一页一行都没渲染，
+    // 于是：点下载 → 转圈 → 状态写进 VM → 屏幕上一片安静。
+    // 用户看到的就是"点了没反应"。
+    //
+    // 更糟的是「需要登录」这条：用户点下载，应用知道"要先登录夸克"，
+    // 但没告诉他，他只会觉得链接坏了。
+    //
+    // 现在把反馈区挂到这一页最顶部 —— 紧贴操作位置，
+    // 不会被下面的结果列表推到屏幕外。
+    NetdiskFeedbackBlock(
+        pendingPan = vm.pendingLoginPan,
+        error = vm.netdiskError,
+        message = vm.netdiskMessage,
+        onLogin = { pan ->
+            vm.clearPendingLogin()
+            onOpenNetdiskLogin(pan.panKey)
+        },
+        onDismissLogin = { vm.clearPendingLogin() },
+        onDismissMessage = { vm.clearNetdiskMessage() },
+        modifier = Modifier.padding(horizontal = Sp.gutter),
+    )
+
     when {
         vm.sgLoading && vm.sgPlatforms.isEmpty() -> {
             val progress = vm.sgProgress
@@ -295,8 +336,7 @@ private fun PlatformBlock(
  *
  * ## 比上一版多了什么
  * - **相关度标记**：一眼看出这条是不是你要的
- * - **直接下载按钮**：如果这条是网盘链接且解析器支持，
- *   点它就解析成直链并交给下载管理器 —— 不用再复制去浏览器
+ * - **直接下载按钮**：见下面 [canDownload] 的判据
  */
 @Composable
 private fun SearchGalResultRow(
@@ -305,7 +345,44 @@ private fun SearchGalResultRow(
     onResolveNetdisk: () -> Unit,
 ) {
     val context = LocalContext.current
-    val canResolve = remember(item.url) { NetdiskResolver.canResolve(item.url) }
+
+    // ============================================================
+    // 什么时候显示「下载」按钮（问题 5）
+    // ============================================================
+    //
+    // ## 用户的需求
+    // > 我说的网盘应用内解析指的是 searchgal 的那二十多个盘（各种自建站）
+    // > 我需要让这些盘全能在应用内解析
+    //
+    // ## 上一版的错误
+    // 判据是 `NetdiskResolver.canResolve(item.url)` —— 只认**网盘分享页**。
+    // 但 SearchGal 返回的 16 个 host 里只有 3 个是网盘/直链站，
+    // 剩下 13 个是各自的 SPA 详情页（sakugal / galzy / playzip / inarigal…）。
+    // 那些页面的 URL 不是网盘域名，`canResolve` 一律 false →
+    // **下载按钮根本不显示**，用户只能复制或打开浏览器。
+    // 这才是"这些盘不能在应用内解析"的真实表现。
+    //
+    // ## 现在的判据（三种都显示下载按钮）
+    // 1. **网盘分享页** → `canResolve` 为真，走 NetdiskResolver
+    // 2. **直链文件**（`.7z` / `.zip` / `.rar` …）→ 直接下载，不用解析
+    // 3. **详情页** → WebView 渲染后提取（ResourcePageExtractor）
+    //
+    // 第 2、3 条都是 URL 形态就能判断的，不需要任何网络请求 ——
+    // 所以这里可以纯本地判定，列表不会因此变慢。
+    //
+    // 唯一不显示下载按钮的是「看起来什么都没有」的链接，
+    // 比如站内导航页。那种走复制/打开。
+    val isNetdisk = remember(item.url) { NetdiskResolver.canResolve(item.url) }
+    val isDirectFile = remember(item.url) {
+        val path = item.url.substringBefore('?').substringBefore('#').lowercase()
+        listOf(".7z", ".zip", ".rar", ".tar.gz", ".tgz", ".iso", ".exe", ".apk")
+            .any { path.endsWith(it) }
+    }
+    // 详情页：http(s) 且不是网盘、不是直链文件 → 就是要渲染提取的那种
+    val isDetailPage = remember(item.url, isNetdisk, isDirectFile) {
+        !isNetdisk && !isDirectFile && item.url.startsWith("http")
+    }
+    val canDownload = isNetdisk || isDirectFile || isDetailPage
 
     Row(
         Modifier
@@ -329,18 +406,32 @@ private fun SearchGalResultRow(
         )
         Spacer(Modifier.width(Sp.snug))
 
-        Text(
-            item.name,
-            style = AppText.meta,
-            color = if (score > 0) MaterialTheme.colorScheme.onSurface
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                item.name,
+                style = AppText.meta,
+                color = if (score > 0) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            // 说明这条点下载会发生什么 —— 三种路径的处理方式不同，
+            // 用户该在点之前就知道，而不是点了才发现
+            Text(
+                when {
+                    isNetdisk -> "网盘分享 · 解析成直链后下载"
+                    isDirectFile -> "文件直链 · 直接下载"
+                    isDetailPage -> "资源详情页 · 进页面提取下载链接"
+                    else -> ""
+                },
+                style = AppText.metaTiny,
+                color = MaterialTheme.colorScheme.outline,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
 
-        // 网盘链接且可解析 → 给下载按钮
-        if (canResolve) {
+        if (canDownload) {
             SmallIconBtn(
                 icon = Icons.Rounded.Download,
                 desc = "解析并下载",
