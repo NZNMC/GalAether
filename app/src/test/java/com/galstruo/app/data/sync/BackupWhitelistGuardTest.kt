@@ -98,6 +98,23 @@ class BackupWhitelistGuardTest {
         // 事实过不来,两条同时满足才显示。
         "nsfwAgeConfirmedAt",
         "nsfwAgeConfirmVersion",
+        // ---- 「所有文件访问」引导状态（本机事实，绝不跨设备）----
+        //
+        // ## 为什么必须排除
+        // `allFilesPrompted` 记录的是"这台设备上已经问过这个权限了"。
+        // 它的存在意义就是**只引导一次**（详见 UiSettings.allFilesPrompted 的注释）——
+        // 判据是"问过没有"而不是"现在有没有授权"，
+        // 否则明确拒绝过的用户每次冷启动都会再弹一次，那是骚扰。
+        //
+        // 如果它能跟着备份走：
+        //   A 手机引导过 → 换新手机 → 恢复备份
+        //   → 新设备 allFilesPrompted = true → **引导永远不出现**
+        //   → 用户从不知道有这个权限 → KRKR/ONS 解压静默降级、引擎扫不到游戏
+        //     → 表现是"解压成功但游戏不在列表里"，谁也想不到是缺权限。
+        //
+        // 与 legalAcceptedAt / nsfwAgeConfirmedAt 同一类：本机事实，排除之外
+        // 还要在 apply() 里回填本机值 —— 见 backfilledByApply。
+        "allFilesPrompted",
     )
 
     /** 枚举型字段 —— 造哨兵值时需要拿同类枚举的另一个常量 */
@@ -204,7 +221,10 @@ class BackupWhitelistGuardTest {
         //                  注意"进备份"从 21 变 22 不是因为这两个字段,
         //                  而是基线已经因为别的字段涨到 22 了;
         //                  这次净增量是 +2 排除、+0 进备份)
-        assertEquals("UiSettings 字段数变了 —— 请确认新字段的归属", 46, all)
+        // - 47 = 22 + 25  (新增 allFilesPrompted，刻意排除 ——
+        //                  「所有文件访问」引导状态是本机事实。
+        //                  进备份数不变（22），排除数 24 → 25）
+        assertEquals("UiSettings 字段数变了 —— 请确认新字段的归属", 47, all)
     }
 
     // ============================================================
@@ -318,6 +338,8 @@ class BackupWhitelistGuardTest {
         "legalAcceptedAt", "legalAcceptedVersion",
         // NSFW 年龄确认状态(本机事实)
         "nsfwAgeConfirmedAt", "nsfwAgeConfirmVersion",
+        // 「所有文件访问」引导状态(本机事实)
+        "allFilesPrompted",
     )
 
     @Test

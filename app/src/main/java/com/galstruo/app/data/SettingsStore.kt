@@ -43,6 +43,30 @@ data class UiSettings(
     val proxyPort: Int = 7890,          // 代理端口
     val downloadUri: String = "",       // 自选下载目录(系统文件夹选择器返回的 uri 字符串)
     val onboardingDone: Boolean = false, // 新手引导是否已完成(首次启动展示一次)
+
+    /**
+     * 是否已经引导过「所有文件访问」授权。
+     *
+     * ## 用户的需求（问题 8）
+     * > 做软件第一次打开自动向系统申请所有文件访问
+     *
+     * ## 为什么需要这个字段而不是每次都判断权限状态
+     * `MANAGE_EXTERNAL_STORAGE` 是一个**可以永远拒绝**的权限
+     * （用户不授权也完全不影响月幕/NextMoe/网盘那些功能，
+     * 只有 KRKR/ONS 解压和引擎扫描 SD 卡需要它）。
+     *
+     * 如果只在启动时判断 `isExternalStorageManager()`，
+     * 那么用户每次冷启动都会看到一个全屏引导页 —— 包括那些
+     * **明确拒绝过**的用户。那是骚扰，而且会让人以为软件坏了。
+     *
+     * 所以「引导过」和「授权了」必须分开记：
+     * - 这个字段 = 用户**看见并处理过**这件事（授权或明确跳过）
+     * - `isExternalStorageManager()` = 当前的实际授权状态
+     *
+     * 引导只出现一次；之后要改去「设置 → 引擎与模拟器 → 所有文件访问」。
+     */
+    val allFilesPrompted: Boolean = false,
+
     val fontSize: FontSize = FontSize.NORMAL,  // 字体大小
     val listStyle: ListStyle = ListStyle.ROW,  // 列表形态
     val animationsEnabled: Boolean = true,     // 界面动画开关
@@ -85,8 +109,21 @@ data class UiSettings(
     val hideLowHealth: Boolean = true,
     /** 是否显示「手机能不能跑」徽章 */
     val showRunnerHint: Boolean = true,
-    /** 首页「继续游玩」卡片 */
-    val showHomeResume: Boolean = true,
+    /**
+     * 首页「继续游玩」卡片。
+     *
+     * ## 为什么默认关闭
+     * 用户原话：「当我在一个资源页选择了我的记录的在玩，这个游戏会出现在首页的最上方，
+     * 不要这样，首页不要看见继续游玩分类」。
+     *
+     * 他的选择是「保留但默认关闭」—— 功能不删（还想要的人能自己开），
+     * 但默认态首页最上方必须是**内容推荐**，不能是「我刚点过的那部作品」
+     * （那等于把首页第一条变成一面镜子，毫无发现感）。
+     *
+     * 老用户不受影响：他们 DataStore 里已存了显式的 true/false，
+     * 改默认值只影响新安装。
+     */
+    val showHomeResume: Boolean = false,
 
     // ---- 平板 / 大屏适配 ----
 
@@ -316,6 +353,7 @@ class SettingsStore(private val context: Context) {
             proxyPort = p[KEY_PROXY_PORT] ?: 7890,
             downloadUri = p[KEY_DOWNLOAD_URI] ?: "",
             onboardingDone = p[KEY_ONBOARDING_DONE] ?: false,
+            allFilesPrompted = p[KEY_ALL_FILES_PROMPTED] ?: false,
             fontSize = enumOr(p[KEY_FONT_SIZE], FontSize.NORMAL),
             // 存量数据兼容:旧版本存的是 "CARD",映射成 ROW(见 ListStyle 注释)
             listStyle = enumOr<ListStyle>(p[KEY_LIST_STYLE], ListStyle.ROW)
@@ -336,7 +374,7 @@ class SettingsStore(private val context: Context) {
             vetoEnabled = p[KEY_VETO_ENABLED] ?: true,
             hideLowHealth = p[KEY_HIDE_LOW_HEALTH] ?: true,
             showRunnerHint = p[KEY_RUNNER_HINT] ?: true,
-            showHomeResume = p[KEY_HOME_RESUME] ?: true,
+            showHomeResume = p[KEY_HOME_RESUME] ?: false,
             tabletMode = p[KEY_TABLET_MODE] ?: false,
             tabletTwoPane = p[KEY_TABLET_TWO_PANE] ?: false,
             glassEnabled = p[KEY_GLASS] ?: false,
@@ -438,6 +476,17 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setOnboardingDone(done: Boolean) {
         context.dataStore.edit { it[KEY_ONBOARDING_DONE] = done }
+    }
+
+    /**
+     * 记下「已经引导过所有文件访问」。
+     *
+     * 无论用户是授权成功还是点了「稍后再说」，都要调用它 ——
+     * 这个字段的语义是"这件事已经问过他了"，不是"他同意了"。
+     * 参见 [UiSettings.allFilesPrompted] 的注释。
+     */
+    suspend fun setAllFilesPrompted(done: Boolean) {
+        context.dataStore.edit { it[KEY_ALL_FILES_PROMPTED] = done }
     }
 
     suspend fun setFontSize(size: FontSize) {
@@ -698,6 +747,16 @@ class SettingsStore(private val context: Context) {
         val KEY_PROXY_PORT = intPreferencesKey("proxy_port")
         val KEY_DOWNLOAD_URI = stringPreferencesKey("download_uri")
         val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+
+    /**
+     * 是否引导过「所有文件访问」。
+     *
+     * **故意不进 `applyAll` / `forBackup` 白名单**：这是本机状态，
+     * 和 `legalAcceptedAt` / `nsfwAgeConfirmedAt` 同一类 ——
+     * 从别人的备份里继承"已经问过了"会让新设备永远看不到引导。
+     * 加进白名单是错的（那等于把本机授权状态跨设备复制）。
+     */
+    val KEY_ALL_FILES_PROMPTED = booleanPreferencesKey("all_files_prompted")
         val KEY_FONT_SIZE = stringPreferencesKey("font_size")
         val KEY_LIST_STYLE = stringPreferencesKey("list_style")
         val KEY_ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")

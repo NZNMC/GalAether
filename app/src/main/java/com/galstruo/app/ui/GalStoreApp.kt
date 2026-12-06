@@ -243,6 +243,92 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
             })
             return@CompositionLocalProvider
         }
+
+        // ============================================================
+        // 首次启动：引导「所有文件访问」授权（问题 8）
+        // ============================================================
+        //
+        // ## 用户原话
+        // > 做软件第一次打开自动向系统申请所有文件访问
+        //
+        // ## 为什么排在引导页之后
+        // 引导页是"介绍这个软件是什么"，权限页是"为什么需要某一项能力"。
+        // 顺序反了的话，用户在还不知道软件干什么的时候就被要一个高危权限 ——
+        // 那种弹窗的正常反应是立刻拒绝。
+        //
+        // ## 为什么要一个自己的页面，而不是直接 startActivity
+        // 冷启动直接跳系统设置页，用户只看到应用闪一下就进了设置，
+        // 完全不知道是谁要的、要来干什么。系统那个页面**不会**（也不能）
+        // 解释"这个应用为什么需要"，那个解释只能由我们自己给。
+        //
+        // ## 为什么只出现一次
+        // 判据是 `allFilesPrompted`（"问过没有"），不是
+        // `isExternalStorageManager()`（"现在有没有授权"）。
+        // 用后者的话，**每一次冷启动**都会弹 —— 包括已经明确拒绝过的用户。
+        // 那不是引导，是骚扰。详见 UiSettings.allFilesPrompted 的注释。
+        //
+        // ## Android 10 及以下直接跳过
+        // 分区存储是 Android 11 引入的。低版本上 `MANAGE_EXTERNAL_STORAGE`
+        // 根本不存在（`Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION`
+        // 这个 action 也是 API 30 才有的常量），跳过去只会崩。
+        if (!uiSettings.allFilesPrompted && android.os.Build.VERSION.SDK_INT >= 30) {
+            val permScope = rememberCoroutineScope()
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+
+            com.galstruo.app.ui.onboarding.AllFilesAccessScreen(
+                onDone = {
+                    // 无论授权成功还是"稍后再说"，都记成"问过了"。
+                    // 语义是"这件事已经告知并处理过"，不是"他同意了"。
+                    permScope.launch { settings.setAllFilesPrompted(true) }
+                },
+                onOpenSettings = {
+                    // 拉起系统的「本应用」授权页。
+                    //
+                    // 用 ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION 而不是
+                    // ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION：
+                    // 后者会跳到**应用列表**，用户还得自己找到我们，
+                    // 一半的人到那里就放弃了。
+                    //
+                    // ## 为什么要包两层 runCatching
+                    // 部分定制 ROM（某些 MIUI / EMUI 版本）把这个 Activity 删了。
+                    // 直接 startActivity 会抛 ActivityNotFoundException，应用闪退。
+                    // 第一层失败退到"所有文件访问总列表"，第二层失败就退到
+                    // 本应用详情页 —— 那一页一定存在，用户还能自己去权限里找。
+                    val opened = runCatching {
+                        ctx.startActivity(
+                            android.content.Intent(
+                                android.provider.Settings
+                                    .ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                android.net.Uri.parse("package:${ctx.packageName}"),
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }.isSuccess
+
+                    if (!opened) {
+                        val fallback = runCatching {
+                            ctx.startActivity(
+                                android.content.Intent(
+                                    android.provider.Settings
+                                        .ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION,
+                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }.isSuccess
+
+                        if (!fallback) {
+                            runCatching {
+                                ctx.startActivity(
+                                    android.content.Intent(
+                                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        android.net.Uri.parse("package:${ctx.packageName}"),
+                                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                    }
+                },
+            )
+            return@CompositionLocalProvider
+        }
         // ============================================================
         // 液态玻璃的 backdrop（必须在这里创建，NavHost 和导航栏都要用）
         // ============================================================

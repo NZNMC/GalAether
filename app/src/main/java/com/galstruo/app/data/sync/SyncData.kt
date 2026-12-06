@@ -286,6 +286,21 @@ object SyncData {
             // 所以这两行不是可选优化,是机制的一部分。
             nsfwAgeConfirmedAt = local.nsfwAgeConfirmedAt,
             nsfwAgeConfirmVersion = local.nsfwAgeConfirmVersion,
+            // ---- 「所有文件访问」引导状态(本机事实,绝不能跟着备份走)----
+            //
+            // 这个字段记录"这台设备上已经问过这个权限了"，存在意义就是
+            // **只引导一次**（判据是"问过没有"而不是"现在有没有授权"，
+            // 详见 UiSettings.allFilesPrompted 的注释）。
+            //
+            // 必须显式回填：
+            // - 备份里没有这个键 → Gson 填 false
+            // - 若不回填，导入一次自己的备份就会把 already-prompted 翻回 false
+            //   → 用户会**再被弹一次**那个全屏引导页
+            // - 反过来，如果 allow 它跟着备份走，新设备会永远看不到引导
+            //   → KRKR/ONS 解压静默降级成私有目录，引擎扫不到游戏
+            //
+            // 两个方向都是坏事，所以这一行和上面两组同性质，不是可选优化。
+            allFilesPrompted = local.allFilesPrompted,
         )
         settings.applyAll(merged)
         return merged
