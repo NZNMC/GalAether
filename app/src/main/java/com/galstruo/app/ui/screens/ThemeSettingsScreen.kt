@@ -821,6 +821,37 @@ fun ThemeSettingsScreen(
                 HomeSectionSwitch("最近浏览", uiSettings.showHomeRecent) {
                     scope.launch { settings.setShowHomeRecent(it) }
                 }
+                // ============================================================
+                // 「继续游玩」（问题 11）
+                // ============================================================
+                //
+                // ## 用户原话
+                // > 不要这样，首页不要看见继续游玩分类
+                //
+                // ## 处理方式：保留功能，默认关闭，但给出开关
+                // 完全删掉是错的 —— 「从上次停的地方接着玩」本身是正当需求。
+                // 用户真正不满的是它**默认占着首页最上面一块**：
+                // 那个位置该给「近期发售」这类发现型内容，
+                // 而「继续游玩」是纯个人向的，新用户那里还经常是空的。
+                //
+                // 所以：
+                // - `UiSettings.showHomeResume` 默认改成 `false`（新装看不到）
+                // - 老用户已存的值不动（他们可能已经设过，不该被覆盖）
+                // - 想用的人在这里打开，位置就在首页顶部
+                //
+                // 放在「首页显示区块」这一组最后：它和上面四个是同一类东西
+                // （首页某一块的显隐），放一起才符合"这个组是干什么的"的直觉。
+                HomeSectionSwitch("继续游玩", uiSettings.showHomeResume) {
+                    scope.launch { settings.setShowHomeResume(it) }
+                }
+                // 说明默认关的原因。不写这句的话，用户会以为这是 bug
+                // （"为什么我看不到继续游玩了"），而他其实只是没开过。
+                Text(
+                    "默认关闭。开启后首页最上方会显示最近在玩的作品，点一下直接回到上次进度。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
+                )
             }
             GroupGap()
             GroupedSection(title = "网络 · 代理与下载") {
