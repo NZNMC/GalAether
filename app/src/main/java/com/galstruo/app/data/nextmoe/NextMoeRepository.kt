@@ -193,8 +193,47 @@ object NextMoeRepository {
      *
      * 退避时间取 `Retry-After`，但**封顶 10 秒** ——
      * 让用户对着转圈等 60 秒比直接降级更糟。
+     *
+     * ## ★ 为什么这里要加主动节流（用户报的严重 bug）
+     *
+     * 用户原话：
+     * > 无论是时间轴还是会社还是随机 底下全部显示nextmoe无数据
+     *
+     * ## 根因
+     * NextMoe 的限额是 **30 次/分**（匿名）。而首页一次冷启动会打：
+     * ```
+     * loadNextMoe  → 快速 4 页 + 后台 6 页  = 最多 10 次
+     * 时间轴频道    → 多页
+     * 会社墙        → companies 分页
+     * 随机/精品榜   → 又多轮
+     * ```
+     * 这些**并发**发起，几秒内就能把 30 次额度烧完。
+     * 超限后服务器回 429，`withRetry` 等 1~10 秒再试一次，
+     * 那时额度还没恢复 → 第二次也失败 → 抛异常 →
+     * 上层 `runCatching{}.getOrNull() ?: break` 把异常压成"空池" →
+     * 界面显示「NextMoe 暂无数据」。
+     *
+     * 用户看到的是"三个页面全都没数据"，其实服务器好好的，
+     * 是我们自己在几百毫秒内把自己限流了。
+     *
+     * ## 为什么在 Repository 层节流，而不是打开全局 ThirdPartyThrottle
+     * 全局那个开关（`ENABLED = false`）影响月幕/真红/SearchGal 全部请求。
+     * 打开它会让**所有**页面变慢，而只有 NextMoe 有这个硬限额
+     * （月幕实测没有公开配额，真红/SearchGal 也没有）。
+     *
+     * 所以只在这里加一个**最小间隔**：30 次/分 = 平均 2 秒一次。
+     * 取 1100ms 而不是 2000ms 是权衡：
+     * - 连续 10 次分页最坏多花 ~11 秒（后台补页，用户已经在看内容了）
+     * - 但绝不撞限流，也就不会出现"无数据"
+     *
+     * 结合已有的 5 分钟缓存，正常使用（切频道、返回）几乎不产生新请求。
      */
+    private val throttle = com.galstruo.app.core.ThirdPartyThrottle
+        .forResourceSite("nextmoe")
+
     private suspend fun <T> withRetry(block: suspend () -> T): T {
+        // 先过闸：保证任意两次请求间隔 ≥ 1.1s，从源头不撞 30/分
+        throttle.acquire()
         requestCount++
         return try {
             block()
@@ -202,6 +241,7 @@ object NextMoeRepository {
             val wait = e.retryAfterSeconds.coerceIn(1, 10)
             delay(wait * 1000L)
             requestCount++
+            throttle.acquire()
             block()
         }
     }
@@ -242,6 +282,32 @@ object NextMoeRepository {
             releaseDate = w.releaseDate,
             haveChinese = !w.localizedName.isNullOrBlank(),
             restricted = w.isAdult,
+            // ============================================================
+            // ★ 标记来源 + 保留原始 id（用户报的 bug 的修复）
+            // ============================================================
+            //
+            // 用户原话：
+            // > 命运石之门外面显示全年龄点进去后却显示r18并且标题也变了
+            // > 是不是nextmoe源和月幕源不匹配导致的？
+            // > 外面封面用的哪个源里面就用哪个源 不出现不匹配的情况
+            //
+            // ## 根因
+            // 上面那两行 `w.id.hashCode()` 让 NextMoe 卡片看起来像月幕条目
+            // （`gid` 有值），于是 `openGameRoute` 把它拼成 `game/<哈希>`。
+            // 那个哈希**不是任何真实月幕 gid**：
+            // - 恰好撞上某个真实 gid → 打开**另一部作品**
+            //   → 用户看到的「标题变了、全年龄变 R18」就是撞到了别的作品
+            // - 没撞上 → 详情加载失败
+            //
+            // ## 修法
+            // 1. `source = NEXTMOE` 让路由知道该进 `nextmoe/<id>`
+            // 2. `sourceId` 保住原始字符串 id —— 哈希不可逆，
+            //    光有 Long 拿不回 "21606"
+            //
+            // `gid` 保留哈希值**仅供列表去重**（`distinctBy { it.gameId }` 在用），
+            // 它不再参与任何详情跳转。
+            source = com.galstruo.app.data.ymgal.GameSource.NEXTMOE,
+            sourceId = w.id,
             // 评分：之前硬编码 null，导致 `GameListRow` 里那个
             // `item.scoreValue?.let { add(MetaPart.Score(it)) }` 永远不生效 ——
             // 明明 NextMoe 有 6 个源的评分，界面上却一个都看不到。

@@ -1,6 +1,36 @@
 package com.galstruo.app.data.ymgal
 
 /**
+ * 数据的来源 —— 决定点击后进哪一个详情页。
+ *
+ * ## 为什么需要这个概念（用户报的 bug）
+ * 用户原话：
+ * > 命运石之门外面显示全年龄点进去后却显示r18并且标题也变了
+ * > **外面封面用的哪个源里面就用哪个源 不出现不匹配的情况**
+ *
+ * 首页/时间轴/会社/随机/精品榜这些列表的数据来自 **NextMoe**
+ * （月幕开放接口没有评分、没有分级明细、没有标签），
+ * 但详情页路由一直只认月幕 `game/<gid>`。
+ *
+ * 结果是：卡片显示 NextMoe 的封面 + 标题 + `all_ages`，
+ * 点进去却拿到月幕某个 gid 对应的作品 —— 名字和分级自然对不上。
+ *
+ * 用户给的原则很明确：**外面哪来的，里面就哪来的**。
+ * 这个枚举就是把那条原则落成代码。
+ */
+enum class GameSource {
+    /** 月幕（ymgal）—— 列表项自带真实 gid，可直接进 `game/<gid>` */
+    YMGAL,
+
+    /**
+     * NextMoe —— 列表项的 id 是字符串，**不是月幕 gid**。
+     *
+     * 点它必须进 `nextmoe/<id>`，绝不能拿它当 gid 去查月幕。
+     */
+    NEXTMOE,
+}
+
+/**
  * 列表/搜索结果条目。
  *
  * 注意接口的**两套 id**:搜索接口用 `id`,发行日期区间与随机接口用 `gid`。
@@ -59,6 +89,50 @@ data class GameItem(
     val restricted: Boolean = false,
     /** 评分(接口返回字符串,如 "7.8";"0" 表示无评分) */
     val score: String? = null,
+    /**
+     * 这条数据**来自哪个源** —— 决定点击后进哪一页。
+     *
+     * ## 为什么必须有这个字段（用户报的 bug）
+     * 用户原话：
+     * > 命运石之门外面显示全年龄点进去后却显示r18并且标题也变了
+     * > 是不是nextmoe源和月幕源不匹配导致的？
+     * > 优先使用月幕 月幕没有的资源再跳nextmoe
+     * > 外面封面用的哪个源里面就用哪个源 不出现不匹配的情况
+     *
+     * ## 根因
+     * 首页卡片来自 **NextMoe**（它给评分、给分级），但 `GalStoreApp.openGameRoute`
+     * 只拼月幕路由 `game/<id>`：
+     * ```
+     * openGameRoute(game) = "game/${game.gameId}?orgName=..."
+     * ```
+     * 而 NextMoe 的 id 是字符串（"4" / "21606"），`toGameItem` 把它
+     * **哈希成 Long** 塞进 `gid`。于是点 NextMoe 卡片进的是
+     * `game/<哈希值>` —— 那不是任何真实的月幕 gid。
+     *
+     * 后果两种，都是用户报的现象：
+     * 1. 哈希值恰好是某个真实 gid → 打开**另一部作品**
+     *    → 「标题变了」「分级变了」（全年龄卡片点进去成了 R18 别的作品）
+     * 2. 哈希值不是任何 gid → 详情加载失败
+     *
+     * ## 修法
+     * 数据从哪个源来，就带着那个源的标记；路由按标记分流，
+     * 不再假设"所有 GameItem 都是月幕的"。
+     *
+     * 见 [com.galstruo.app.data.ymgal.GameSource]。
+     */
+    val source: GameSource = GameSource.YMGAL,
+
+    /**
+     * 源侧原始 id —— 只在 [source] != YMGAL 时有意义。
+     *
+     * ## 为什么需要它（不能靠 Long 哈希反推）
+     * NextMoe 的 id 是**十进制字符串**（实测 4 ~ 21606），
+     * 而 `GameItem.gid` 是 Long。旧代码用 `id.hashCode()` 填 gid，
+     * 那个哈希**不可逆** —— 拿不回来原始 id，也就没法跳对详情页。
+     *
+     * 月幕条目这里恒为 null（它用 `gameId` 就够）。
+     */
+    val sourceId: String? = null,
 ) {
     val gameId: Long get() = if (id != 0L) id else gid
 

@@ -208,10 +208,26 @@ class HomeViewModel : ViewModel() {
                 val FAST_PAGES = 4
                 val FULL_PAGES = 10
 
+                // ============================================================
+                // ★ 记下真实失败原因（用户报的严重 bug）
+                // ============================================================
+                //
+                // 用户原话：
+                // > 无论是时间轴还是会社还是随机 底下全部显示nextmoe无数据
+                //
+                // 旧代码 `runCatching{}.getOrNull() ?: break` 把**任何**异常
+                // 都压成"空池"，最后统一显示「NextMoe 暂无数据」。
+                // 于是限流、DNS 失败、解析错误、真的没数据 —— 四种完全不同的
+                // 情况在界面上长得一模一样，用户没法判断该重试还是该等。
+                //
+                // 现在把第一个真实的异常留下来，池为空时如实显示。
+                var firstError: Throwable? = null
+
                 while (pages < FAST_PAGES) {
                     val page = runCatching {
                         NextMoeRepository.browse(nsfw = showNsfw, limit = 40, cursor = cursor)
-                    }.getOrNull() ?: break
+                    }.onFailure { if (firstError == null) firstError = it }
+                        .getOrNull() ?: break
 
                     pool += page.items
                     cursor = page.nextCursor
@@ -220,7 +236,7 @@ class HomeViewModel : ViewModel() {
                 }
 
                 if (pool.isEmpty()) {
-                    nmError = "NextMoe 暂无数据"
+                    nmError = describeNextMoeFailure(firstError)
                     nmLoaded = true
                     nmLoadedFor = showNsfw
                     return@launch
@@ -436,6 +452,49 @@ class HomeViewModel : ViewModel() {
             }
             loadForYou()
         }
+    }
+
+    /**
+     * 把 NextMoe 拉取失败的原因翻成人话 —— 让用户知道该做什么。
+     *
+     * ## 为什么不能只写「暂无数据」
+     * 用户报：
+     * > 无论是时间轴还是会社还是随机 底下全部显示nextmoe无数据
+     *
+     * 「暂无数据」听起来像"这个站上什么都没有"，但实际原因可能有四种，
+     * 用户的应对完全不同：
+     *
+     * | 真实原因 | 用户该做什么 |
+     * |---|---|
+     * | 限流（429） | 等十几秒再下拉，**不要**反复点重试 |
+     * | 网络不通 | 检查网络/代理 |
+     * | 服务端 5xx | 过一会再来 |
+     * | 真的没有数据 | 换个分类看看 |
+     *
+     * 四种都显示"暂无数据"，用户只会反复点重试 —— 而重试会让限流更严重。
+     *
+     * @param e 第一次失败的异常；null 表示请求成功了但结果为空
+     */
+    private fun describeNextMoeFailure(e: Throwable?): String = when {
+        e == null -> "NextMoe 上暂时没有可显示的作品"
+
+        // 限流是**最可能**的原因（30 次/分），单独给可操作的提示
+        e is com.galstruo.app.data.nextmoe.NextMoeApi.RateLimitedException ->
+            "NextMoe 请求太频繁被限流了（它每分钟只允许 30 次）。" +
+                "等十几秒再下拉刷新就好，不用反复点重试。"
+
+        e.message?.contains("429") == true ->
+            "NextMoe 请求太频繁被限流了。等十几秒再下拉刷新。"
+
+        e is java.net.UnknownHostException || e is java.net.ConnectException ->
+            "连不上 NextMoe。检查一下网络或代理设置。"
+
+        e is java.net.SocketTimeoutException ->
+            "NextMoe 响应超时。网络可能不稳定，稍后再试。"
+
+        e is java.io.IOException -> "网络不好，拿不到 NextMoe 数据：${e.message ?: "连接失败"}"
+
+        else -> "NextMoe 加载失败：${e.message ?: e::class.java.simpleName}"
     }
 
     companion object {

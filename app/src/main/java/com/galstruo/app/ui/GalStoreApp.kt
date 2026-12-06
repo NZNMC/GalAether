@@ -139,8 +139,89 @@ private val navItems = bottomItems.map {
     )
 }
 
+/**
+ * 按数据来源打开详情页 —— **外面哪个源，里面就进哪个源**。
+ *
+ * ## 用户报的 bug 与这条规则的来源
+ * > 命运石之门外面显示全年龄点进去后却显示r18并且标题也变了
+ * > 是不是nextmoe源和月幕源不匹配导致的？
+ * > **外面封面用的哪个源里面就用哪个源** 不出现不匹配的情况
+ * > 优先使用月幕 月幕没有的资源再跳nextmoe
+ *
+ * ## 旧代码的错
+ * ```kotlin
+ * private fun openGameRoute(game: GameItem): String =
+ *     "game/${game.gameId}?orgName=..."
+ * ```
+ * 它假设**所有 `GameItem` 都是月幕的**。但首页/时间轴/会社/随机/精品榜
+ * 的数据全来自 NextMoe（月幕开放接口没有评分、分级明细、标签）。
+ *
+ * NextMoe 的 id 是字符串，`toGameItem` 把它哈希成 Long 塞进 `gid` ——
+ * 于是 `game/<哈希>` 指向一个**不存在的月幕 gid**：
+ * 撞上了就打开另一部作品（标题/分级全变 —— 正是用户报的现象），
+ * 没撞上就加载失败。
+ *
+ * ## 现在的规则（同时满足用户的两句话）
+ *
+ * | 数据来源 | 路由 | 结果 |
+ * |---|---|---|
+ * | 月幕（有真实 gid） | `game/<gid>` | 直接进月幕详情页 |
+ * | NextMoe | `nm/<sourceId>` | **先查月幕**：命中就跳月幕，没有才进 NextMoe 页 |
+ *
+ * 第二条正是用户要的「**优先使用月幕，月幕没有的资源再跳 nextmoe**」——
+ * 而且 `nm/{id}` 这个路由**本来就存在**，它的职责就是
+ * `NextMoeEntryScreen` 做「解析 → 命中则跳月幕 / 未命中进 nmraw」。
+ *
+ * ## 一个必须写下来的教训
+ * 我第一版把 NextMoe 指向了 `nextmoe/<id>` —— 那个路由**根本没注册**。
+ * `NavHost` 遇到未注册路由会抛 `IllegalArgumentException`，
+ * 而且异常发生在主线程导航回调里 → **进程崩溃**。
+ * 这个代码库里之前就出过一模一样的崩溃（`netdiskLogin/{panKey}` 未注册，
+ * 用户报「点去登录就直接退出应用」）。
+ * 所以新增任何路由前必须先确认它已在 NavHost 里注册。
+ */
 private fun openGameRoute(game: GameItem): String =
-    "game/${game.gameId}?orgName=${Uri.encode(game.orgName.orEmpty())}"
+    when (game.source) {
+        com.galstruo.app.data.ymgal.GameSource.NEXTMOE -> {
+            val id = game.sourceId
+            if (id.isNullOrBlank()) {
+                // 没有源侧 id 就没法跳 —— 宁可不动，也不要跳到随机作品
+                ""
+            } else {
+                // ★ 复用已注册的 nm/{id}（解析入口：月幕优先），
+                // 不是新造一个 nextmoe/{id}
+                "nm/${Uri.encode(id)}"
+            }
+        }
+        com.galstruo.app.data.ymgal.GameSource.YMGAL ->
+            "game/${game.gameId}?orgName=${Uri.encode(game.orgName.orEmpty())}"
+    }
+
+/**
+ * 安全导航：路由为空时什么都不做。
+ *
+ * 单独抽出来是因为 `openGameRoute` 现在可能返回空串（见上），
+ * 而 `navController.navigate("")` 会抛 IllegalArgumentException。
+ * 9 个调用点如果各写一遍判空，迟早漏一个。
+ */
+private fun androidx.navigation.NavHostController.navigateToGame(game: GameItem) {
+    val route = openGameRoute(game)
+    if (route.isNotBlank()) navigate(route)
+}
+
+/**
+ * 带 builder 的版本（需要 `popUpTo` 之类时用）。
+ *
+ * 逻辑同上：路由为空就什么都不做，避免 `navigate("")` 抛
+ * `IllegalArgumentException` 把进程带崩。
+ */
+private fun androidx.navigation.NavHostController.navigateToGame(
+    game: GameItem,
+    builder: androidx.navigation.NavOptionsBuilder.() -> Unit,
+) {
+    val route = openGameRoute(game)
+    if (route.isNotBlank()) navigate(route, builder)
+}
 
 /**
  * 按 gid 打开详情页的路由。
@@ -491,7 +572,7 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                     composable("home") {
                         HomeScreen(
                             onOpenSearch = { navController.navigate("search") },
-                            onOpenGame = { navController.navigate(openGameRoute(it)) },
+                            onOpenGame = { navController.navigateToGame(it) },
                             onOpenKungalLogin = { navController.navigate("kungalLogin") },
                             onOpenLibrary = { navController.navigate("library") },
                             onOpenStats = { navController.navigate("stats") },
@@ -614,13 +695,13 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                     }
                     composable("category") {
                         CategoryScreen(
-                            onOpenGame = { navController.navigate(openGameRoute(it)) },
+                            onOpenGame = { navController.navigateToGame(it) },
                             uiSettings = uiSettings,
                         )
                     }
                     composable("favorites") {
                         FavoritesScreen(
-                            onOpenGame = { navController.navigate(openGameRoute(it)) },
+                            onOpenGame = { navController.navigateToGame(it) },
                             uiSettings = uiSettings,
                         )
                     }
@@ -746,7 +827,7 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                                 Uri.decode(it)
                             }.orEmpty().ifBlank { "频道" },
                             onBack = { navController.popBackStack() },
-                            onOpenGame = { navController.navigate(openGameRoute(it)) },
+                            onOpenGame = { navController.navigateToGame(it) },
                             // 会社频道里的条目来自 NextMoe（月幕没有 orgId / 作品数），
                             // 所以走这条独立回调进 NextMoe 详情页
                             onOpenNextMoe = { w ->
@@ -788,8 +869,15 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             onResolved = { g ->
                                 // 用 replace 语义：把自己从栈里换掉，
                                 // 这样在月幕详情页按返回会直接回到上一个列表页，
-                                // 不会又退回这个过渡页再跳一次
-                                navController.navigate(openGameRoute(g)) {
+                                // 不会又退回这个过渡页再跳一次。
+                                //
+                                // 注意这里 `g` 是**真正的月幕条目**（YmgalResourceBridge
+                                // 搜到的），不是 NextMoe 条目 —— 所以它走月幕路由是对的。
+                                // 用 navigateToGame 而不是裸 navigate：
+                                // 万一 g 的 source 被标成了 NEXTMOE（不该发生，但
+                                // 路由空串会让 navigate 抛异常），这里会安静跳过
+                                // 而不是崩。
+                                navController.navigateToGame(g) {
                                     popUpTo("nm/{id}") { inclusive = true }
                                 }
                             },
@@ -810,7 +898,8 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             workId = entry.arguments?.getString("id").orEmpty(),
                             onBack = { navController.popBackStack() },
                             onOpenYmgalGame = { g ->
-                                navController.navigate(openGameRoute(g))
+                                // 用户主动点「去月幕看」—— g 是月幕条目，走月幕路由
+                                navController.navigateToGame(g)
                             },
                             // ★ 显式传 nsfwAllowed，和月幕详情页（GameDetailScreen）
                             // 读 uiSettings.nsfwAllowed 是同一个判据。
@@ -927,7 +1016,7 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                     composable("search") {
                         SearchScreen(
                             onBack = { navController.popBackStack() },
-                            onOpenGame = { navController.navigate(openGameRoute(it)) },
+                            onOpenGame = { navController.navigateToGame(it) },
                             uiSettings = uiSettings,
                         )
                     }
@@ -946,7 +1035,7 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             gid = entry.arguments?.getLong("gid") ?: 0L,
                             orgName = entry.arguments?.getString("orgName"),
                             onBack = { navController.popBackStack() },
-                            onOpenGame = { navController.navigate(openGameRoute(it)) },
+                            onOpenGame = { navController.navigateToGame(it) },
                             uiSettings = uiSettings,
                             // ============================================================
                             // 修「网盘资源点击去登录，应该直接弹应用内登录界面」
