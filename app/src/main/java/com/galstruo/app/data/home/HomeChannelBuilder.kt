@@ -23,6 +23,18 @@ import com.galstruo.app.ui.kit.GameItemTag
  * 每组的构造方式：把频道结果按顺序每 3 个切一段。
  * 这样保证**同一部作品不会在同一页里重复出现**，也保证滑动的粒度一致。
  *
+ * ## 只输出「齐的」组，不输出残组
+ * 用户原话：
+ * > 首页分类只能是数列三个能横向滑动的那种组，但很多组都只有竖着的两个或者竖着的一个
+ *
+ * 所以：
+ * - 条数不足 [SLIDES_PER_GROUP] 的频道**整个不出现**（[MIN_ITEMS_PER_CHANNEL]）
+ * - 尾部凑不满 3 条的残组**直接丢掉**，不并进前一组（并进去就变成 4 条竖排，
+ *   比 2 条更难看）
+ *
+ * 代价是每个频道可能少显示 1~2 部作品。这个代价是可接受的：
+ * 一个 2 条的组会让整块看起来像"没加载出来"，而少两条没人会注意到。
+ *
  * ## 空频道直接不返回
  * 调用方（HomeScreen）拿到空列表就不渲染那一块。
  * **绝不能为了"页面好看"而塞占位内容** —— 那正是用户抱怨的「什么都往上放」。
@@ -32,8 +44,37 @@ object HomeChannelBuilder {
     /** 每组条数。和设计稿一致：3 条竖排 */
     private const val SLIDES_PER_GROUP = 3
 
+    /**
+     * 一个频道至少要凑够这么多条才允许出现在首页。
+     *
+     * ## 为什么是 3（= SLIDES_PER_GROUP）
+     * 用户要的形态是「一组 3 条竖排、能横向滑」。少于 3 条时：
+     * - 1 条 → 一个孤零零的条目卡，看起来像加载失败
+     * - 2 条 → 半空的一列，视觉上"缺一块"
+     * 两种都不是他要的形态，**宁可不显示**。
+     *
+     * 这也顺带治了「点全部只出来一两个」的观感问题：
+     * 只有 1~2 条的频道现在首页就不会出现，用户不会点进一个空频道。
+     */
+    private const val MIN_ITEMS_PER_CHANNEL = SLIDES_PER_GROUP
+
     /** 每个频道最多几组（避免某个频道占满整页） */
     private const val MAX_GROUPS = 4
+
+    /**
+     * 两个频道的内容重合到这个比例，就认为它们「是同一个分类」。
+     *
+     * ## 用户报的问题
+     * > 首页有些重复的分类
+     *
+     * 判据不是频道名像不像，而是**它们选的游戏重不重合** ——
+     * 两个名字完全不同的频道，如果 9 成内容是同一批作品，
+     * 在首页上就是两块一样的列表，用户只会觉得"这软件出 bug 了"。
+     *
+     * 0.9 而不是 0.5：留出安全余量。纯爱和学园日常天然部分重合（纯爱=学园∪日常），
+     * 那是**应该**重合的，不能因为重合就砍掉。只有几乎完全一样才算重复。
+     */
+    private const val DUPLICATE_RATIO = 0.9
 
     /** 一个频道在首页上的完整描述 */
     data class HomeChannel(
@@ -45,6 +86,14 @@ object HomeChannelBuilder {
         val badge: String?,
         /** 已切好的组 */
         val slides: List<List<GameItemData>>,
+        /**
+         * 这个频道选中的作品 gid 集合（去重后的原始集合，不是 slides 展平的）。
+         *
+         * 只给 [build] 内部的「重复频道检测」用，不参与 UI 渲染。
+         * 用它而不是展平 slides，是因为 slides 可能丢掉尾部残组，
+         * 用它比才反映频道的真实选品。
+         */
+        val gids: Set<Long> = emptySet(),
     )
 
     /**
@@ -82,13 +131,16 @@ object HomeChannelBuilder {
             library, gameByGid,
         )
 
-        // 热门经典
-        val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        addIfNotEmpty(
-            out, "classics", "热门经典", "算法",
-            HomeChannels.classics(pool, currentYear = year, count = 12),
-            library, gameByGid,
-        )
+        // ============================================================
+        // 「热门经典」频道已删除（问题 1b：重复分类）
+        // ============================================================
+        //
+        // 它和首页的「精品 galgame」（NextMoe mustPlay，多源评分 ≥7.5 + 满 3 年）
+        // 语义完全重叠，而它的实际判据只是「发售满 10 年」——
+        // 一部没有任何人评价过的无名老作品也会进"热门经典"，
+        // 那个"热门"是假的。真正的经典在精品榜里，按真实评分排。
+        //
+        // 用户报的是「首页有些重复的分类」，这一块就是最直接的那一个。
 
         // 时长分档
         addIfNotEmpty(
@@ -160,8 +212,15 @@ object HomeChannelBuilder {
         )
 
         // ---- 百合 ----
+        //
+        // ## 为什么原来有两个百合频道，现在只有一个
+        // 之前是「百合」+「百合 · 全年龄」，后者是前者的**严格子集** ——
+        // 全年龄百合本来就在百合里。首页上于是出现两块高度重合的列表，
+        // 用户报的「首页有些重复的分类」就是指这种。
+        //
+        // 现在合成一个，用 badge 说明它**也包含全年龄**（信息没丢，列表少一块）。
         addIfNotEmpty(
-            out, "yuri", "百合", null,
+            out, "yuri", "百合", "含全年龄",
             HomeChannels.byTag(pool, "YURI", excludeWarnings = false, count = 12),
             library, gameByGid,
         )
@@ -203,34 +262,25 @@ object HomeChannelBuilder {
             library, gameByGid,
         )
 
-        // ---- 百合 + 全年龄：更细的一层 ----
-        addIfNotEmpty(
-            out, "yuri_aa", "百合 · 全年龄", null,
-            HomeChannels.byAnyTag(
-                pool,
-                listOf("YURI"),
-                excludeWarnings = true,
-                count = 12,
-            ).filter { it.isAllAges },
-            library, gameByGid,
-        )
-
-        // 尺度 / 语言 / 门槛
-        addIfNotEmpty(
-            out, "allages", "全年龄 · 安心玩", null,
-            HomeChannels.allAges(pool, count = 12),
-            library, gameByGid,
-        )
+        // 尺度 / 语言
+        //
+        // ## 「全年龄 · 安心玩」频道已删除（问题 1b：重复分类）
+        // 「全年龄」是一项**属性**，不是题材。它和几乎所有题材频道都会重合：
+        // 全年龄百合、全年龄学园、全年龄纯爱…… 全都在这个频道里再出现一遍。
+        // 而"想只看全年龄"这个需求的真实入口是**设置里的 NSFW 开关**
+        // （关掉它就全场都是全年龄，包括这里所有频道），
+        // 不需要再单开一个必然重合的区块。
         addIfNotEmpty(
             out, "localized", "已汉化 · 开箱即玩", null,
             HomeChannels.localized(pool, count = 12),
             library, gameByGid,
         )
-        addIfNotEmpty(
-            out, "beginner", "第一次玩从这里开始", null,
-            HomeChannels.beginnerFriendly(pool, count = 12),
-            library, gameByGid,
-        )
+
+        // ## 「第一次玩从这里开始」频道已删除（问题 1b：重复分类）
+        // 它的判据是「短篇 + 全年龄 + 有汉化 + 路线≤3」，也就是前三者的交集 ——
+        // 首页上已经有「一晚就能通关」和「已汉化」，这个频道必然与它们重合。
+        // 而且 `routeCount` 在首页数据里恒为 0（列表接口不返回路线数），
+        // 那道门槛是假的，它实际只是"短篇 ∩ 全年龄 ∩ 汉化"。
 
         // 最近收录
         addIfNotEmpty(
@@ -239,10 +289,21 @@ object HomeChannelBuilder {
             library, gameByGid,
         )
 
-        return out
+        return dedupe(out)
     }
 
-    /** 算出来非空才加进结果；同时把候选按 3 个一组切开 */
+    /**
+     * 算出来非空才加进结果；同时把候选按 3 个一组切开。
+     *
+     * ## 两条硬门槛（问题 2 的核心修复）
+     * 1. 去重后不足 [MIN_ITEMS_PER_CHANNEL] 条 → **整个频道不显示**
+     * 2. 切完只剩一个不完整的组 → 也不显示（一个 1~2 条的组看起来就是加载失败）
+     *
+     * ## 为什么不再"把尾部 1 条并进前一组"
+     * 旧代码这么干过，结果是前一组变成 4 条竖排 —— 4 条在 296dp 宽的列里
+     * 比 2 条更挤、更丑。用户要的是「每组正好 3 条」，多一条也不对。
+     * 现在直接丢掉不满 3 条的尾巴。
+     */
     private fun addIfNotEmpty(
         out: MutableList<HomeChannel>,
         key: String,
@@ -256,26 +317,62 @@ object HomeChannelBuilder {
 
         // 同一频道内按 gid 去重（算法本身不该产生重复，但防御一下）
         val unique = result.distinctBy { it.gid }
-        if (unique.isEmpty()) return
 
-        val slides = unique
+        // ---- 门槛 1：条数不足 3 的频道整个不出现在首页 ----
+        if (unique.size < MIN_ITEMS_PER_CHANNEL) return
+
+        val allGroups = unique
             .map { it.toItemData(library[it.gid], gameByGid[it.gid]) }
             .chunked(SLIDES_PER_GROUP)
             .take(MAX_GROUPS)
 
-        // 最后一组如果只有 1 条，且前面还有组，就把它并进前一组 ——
-        // 单独一条的卡片看起来像"卡住了"
-        val normalized = if (
-            slides.size > 1 &&
-            slides.last().size == 1
-        ) {
-            slides.dropLast(1).dropLast(1) +
-                listOf(slides[slides.size - 2] + slides.last())
-        } else {
-            slides
-        }
+        // ---- 门槛 2：只保留满 3 条的组，丢掉残缺的尾巴 ----
+        val slides = allGroups.filter { it.size == SLIDES_PER_GROUP }
 
-        out.add(HomeChannel(key = key, title = title, badge = badge, slides = normalized))
+        // 满组一个都没有（理论上与门槛 1 互斥，防御性保留）→ 不显示
+        if (slides.isEmpty()) return
+
+        out.add(
+            HomeChannel(
+                key = key,
+                title = title,
+                badge = badge,
+                slides = slides,
+                gids = unique.map { it.gid }.toSet(),
+            )
+        )
+    }
+
+    /**
+     * 去掉「和前面某个频道内容几乎完全一样」的频道。
+     *
+     * ## 为什么必须做这一步，而不是只靠改频道定义
+     * 频道的选品是**数据驱动**的：这周「纯爱至上」和「学园日常」可能
+     * 恰好选出同一批作品（池子里符合条件的就那么几部）。改定义只能
+     * 消掉结构性的重复，消不掉数据上的巧合重复。
+     *
+     * 用户报的是「首页有些重复的分类」，他看到的是**两块一样的列表** ——
+     * 不管背后的分类名有没有道理。所以判定必须落在"选中了什么"上。
+     *
+     * ## 保留哪一个
+     * 保留**先出现的**那个。频道的声明顺序就是从"最想要"到"最不想要"排的：
+     * 猜你喜欢 → 时长 → 题材 → 尺度 → 最近收录。
+     * 被砍掉的是后面那个，它的语义由前面那个覆盖了。
+     */
+    private fun dedupe(channels: List<HomeChannel>): List<HomeChannel> {
+        val kept = mutableListOf<HomeChannel>()
+        for (ch in channels) {
+            if (ch.gids.isEmpty()) continue
+            val duplicateOf = kept.firstOrNull { prev ->
+                // 分母取两个集合里小的那个：如果小集合完全被大集合包含，
+                // 那就是"一个频道是另一个的子集"，首页上看到的就是重复列表
+                val smaller = minOf(prev.gids.size, ch.gids.size)
+                if (smaller == 0) false
+                else prev.gids.intersect(ch.gids).size.toDouble() / smaller >= DUPLICATE_RATIO
+            }
+            if (duplicateOf == null) kept.add(ch)
+        }
+        return kept
     }
 
     // ============================================================
