@@ -107,20 +107,69 @@ fun NextMoeEntryScreen(
         val primary = work.localizedName?.takeIf { it.isNotBlank() } ?: work.displayName
         val fallback = work.displayName
 
-        // ---- 第 2 步：去月幕按名字反查 ----
+        // ============================================================
+        // 第 2 步：去月幕反查 —— **必须用带分数的版本**
+        // ============================================================
+        //
+        // ## 用户报的 bug（这是它的第二个入口，上一轮漏掉了）
+        // > 还是老样子 点命运石之门 外面是全年龄 点进去变成STEINS;GATE
+        // > 含R18版 而且只有精品galgame区块出问题
+        //
+        // ## 「只有精品 galgame 出问题」这句话就是定位线索
+        // 精品榜走的是 `onOpenNextMoe(NextMoeWork)` → `nm/{id}` → **本页**。
+        // 而其他频道走 `onOpenGame(GameItem)` → `gameRoute` ——
+        // 那条路上一轮已经修好了（按 source 分流），所以只有这里还错。
+        //
+        // ## 具体错在哪
+        // 旧代码：
+        // ```kotlin
+        // var list = YmgalRepository.searchExact(primary)   // 模糊搜索
+        // list.firstOrNull()                                 // 取第一个
+        // ```
+        // `searchExact` 只是"名字包含关键词"，然后无条件取第一个。
+        // 实测这个案例：
+        // ```
+        // NextMoe  id=63  STEINS;GATE 線形拘束のフェノグラム  ← PSP 外传, all_ages
+        // 月幕搜「STEINS;GATE」→ 命中 gid=11843 命運石之門     ← 正传, 含 R18 版
+        // ```
+        // 于是用户点了全年龄外传，落到含 R18 的正传 —— 标题变、分级变。
+        //
+        // ## 修法
+        // 用 `searchExactScored`：它给每条候选打匹配分
+        // （100=完全相同 / 90=忽略大小写 / 85=忽略空格 / 40 及以下=只是包含）。
+        // 只有 ≥ [YmgalRepository.SCORE_SAME_NAME] 才认为"确实是同一部"。
+        //
+        // 这个函数**早就存在**，它的 KDoc 里甚至写着 id=63 这个案例 ——
+        // 说明上一轮修 `YmgalResourceBridge` 时就知道这个坑，
+        // 但漏了本文件这条**同样会跳错**的路径。
         val match = runCatching {
-            var list = YmgalRepository.searchExact(primary)
-            if (list.isEmpty() && fallback.isNotBlank() && fallback != primary) {
-                list = YmgalRepository.searchExact(fallback)
+            // 局部 suspend 函数：searchExactScored 是挂起的，
+            // 写成普通 fun 会报 "Suspension functions can only be called
+            // within coroutine body"
+            val bestOf: suspend (String) -> com.galstruo.app.data.ymgal.GameItem? = { keyword ->
+                YmgalRepository.searchExactScored(keyword)
+                    .filter { it.second >= YmgalRepository.SCORE_SAME_NAME }
+                    // 同分取第一个（接口已按相关度排序）
+                    .maxByOrNull { it.second }
+                    ?.first
             }
-            list.firstOrNull()
+
+            bestOf(primary) ?: if (fallback.isNotBlank() && fallback != primary) {
+                bestOf(fallback)
+            } else {
+                null
+            }
         }.getOrNull()
 
         state = if (match != null) {
             EntryState.Resolved(match)
         } else {
             EntryState.NotFound(
-                "月幕还没收录《${work.displayName}》，所以暂时没有下载资源"
+                // 文案要说清「是名字对不上，不是我们没有」——
+                // 不再暗示"月幕没收录"（那样用户会以为是数据库缺失，
+                // 而实际常常是"收录了另一部同名/近名作品"）
+                "月幕上没有与《${work.displayName}》同名的条目（可能是外传、重制版或译名不同），" +
+                    "所以先用 NextMoe 的数据展示。"
             )
         }
     }
