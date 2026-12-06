@@ -112,8 +112,33 @@ fun ChannelScreen(
             onBack = onBack,
             onOpen = onOpenNextMoe,
             works = homeViewModel.nmMustPlay,
-            loading = homeViewModel.nmLoading && homeViewModel.nmMustPlay.isEmpty(),
-            onRetry = { homeViewModel.loadNextMoe(uiSettings.nsfwAllowed) },
+            // ============================================================
+            // 问题 4：点「全部」先出现「暂无精品推荐」，点重试才出来
+            // ============================================================
+            //
+            // ## 根因
+            // 旧判断是：
+            // ```kotlin
+            // loading = nmLoading && nmMustPlay.isEmpty()
+            // ```
+            // 用户的时序是：首页刚打开 → 点了「全部」（此时 nmMustPlay 还空）
+            // → 频道页创建。如果这瞬间 `nmLoading` 恰好是 false
+            // （快速阶段刚结束、补数据阶段还没开始，或者根本没触发过加载），
+            // 就得到 `loading = false && true = false`，
+            // 加上 `works` 也是空 → 直接落到「暂无精品推荐」空态。
+            //
+            // 而空态里那个「重试」调 `loadNextMoe` → 数据来了 → 又出来了。
+            // 这就是用户描述的「先出现暂无，点重试又出来了」。
+            //
+            // ## 修法
+            // `loading` 不再只看 `nmLoading`（那个瞬时值不可靠），
+            // 而是「**还没加载过** 或者 正在加载」——`nmLoaded` 是 VM 里的
+            // 持久字段，页面重建不会丢，它才是"到底有没有试过加载"的真相。
+            loading = !homeViewModel.nmLoaded || homeViewModel.nmLoading,
+            // 频道页自己负责触发首次加载，不再依赖"首页是不是已经拉过"。
+            // loadNextMoe 内部有幂等守卫，重复调用不会真的重复发请求。
+            onRetry = { homeViewModel.loadNextMoe(uiSettings.nsfwAllowed, force = true) },
+            onEnsureLoaded = { homeViewModel.loadNextMoe(uiSettings.nsfwAllowed) },
         )
         return
     }
@@ -505,9 +530,22 @@ private fun MustPlayChannelScreen(
     onBack: () -> Unit,
     onOpen: (com.galstruo.app.data.nextmoe.NextMoeWork) -> Unit,
     works: List<com.galstruo.app.data.nextmoe.NextMoeWork>,
+    /** true = 数据还没到位（没加载过 / 正在加载），此时显示加载态而不是空态 */
     loading: Boolean,
+    /** 「重试」按钮：强制重新拉 */
     onRetry: () -> Unit,
+    /** 进入页面时的幂等补加载 */
+    onEnsureLoaded: () -> Unit,
 ) {
+    // ============================================================
+    // 进页面就补一次加载（幂等）
+    // ============================================================
+    //
+    // 用户可能从通知/深链直接进这个频道页，而首页那次 loadNextMoe 可能
+    // 还没跑到精选那一步。这里补一脚，loadNextMoe 内部有幂等守卫，
+    // 已经加载过就直接 return，不会多发请求。
+    LaunchedEffect(Unit) { onEnsureLoaded() }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -525,7 +563,7 @@ private fun MustPlayChannelScreen(
                     title = title,
                     subtitle = when {
                         works.isNotEmpty() -> "${works.size} 部 · 按多源评分排"
-                        loading -> null
+                        loading -> "正在读取评分数据…"
                         else -> null
                     },
                     onBack = onBack,
@@ -533,25 +571,32 @@ private fun MustPlayChannelScreen(
             }
 
             when {
-                // 加载中且还没有任何数据 —— 只有这时才显示 loading。
-                // 已有数据时不显示（避免下拉时列表闪一下）
+                // ---- 加载中（且还没数据）----
+                // 关键：这一个分支必须排在"空"前面。旧代码在 loading 判断里
+                // 混了瞬时值 nmLoading，导致"没加载过"也会落到空态。
                 loading && works.isEmpty() -> item(key = "loading") {
                     Box(
                         Modifier
-                            .fillMaxSize()
-                            .padding(top = Sp.chunk),
+                            .fillMaxWidth()
+                            .height(200.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        com.galstruo.app.ui.components.InlineLoading(size = 20.dp)
+                        com.galstruo.app.ui.components.CenteredLoading(
+                            message = "正在读取多源评分…",
+                            size = 36.dp,
+                        )
                     }
                 }
 
+                // ---- 真的空（加载完了，就是没有达到 7.5 分的）----
                 works.isEmpty() -> item(key = "empty") {
                     EmptyState(
                         icon = Icons.Rounded.Star,
                         title = "暂无精品推荐",
-                        subtitle = "评分数据来自 NextMoe 多源聚合。" +
-                            "如果你的网络访问不了 NextMoe，" +
-                            "这个榜单会是空的 —— 其他频道不受影响。",
+                        subtitle = "评分数据来自 NextMoe 多源聚合（VNDB / Bangumi / " +
+                            "ErogameScape / DLsite 加权，门槛 7.5 分且发售满 3 年）。" +
+                            "如果你的网络访问不了 NextMoe，这个榜单会是空的 —— " +
+                            "其他频道不受影响。",
                         action = {
                             androidx.compose.material3.TextButton(onClick = onRetry) {
                                 Text("重试")

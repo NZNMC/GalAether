@@ -135,22 +135,46 @@ class HomeViewModel : ViewModel() {
     var nmLoaded by mutableStateOf(false)
         private set
 
+    /**
+     * 当前 NextMoe 数据是按哪个 NSFW 状态加载的。null = 还没加载过。
+     *
+     * 和 [poolWindowFor] 同一个道理：这个判断必须活在 VM 里，
+     * 因为首页、频道页都会调 [loadNextMoe]，而它们各自是独立的组合树。
+     * 记录在 Compose 里的话，页面一销毁就丢，切回来又重拉一遍。
+     */
+    private var nmLoadedFor: Boolean? = null
+
+    /** 正在进行的加载是按哪个 NSFW 状态发起的（用于同状态并发去重） */
+    private var nmLoadingFor: Boolean? = null
+
     private var nmJob: Job? = null
 
     /**
      * 加载 NextMoe 频道。
      *
-     * ## 为什么要拉 3 页
-     * 匿名限流 30 次/分，而单个频道最多查 24 个详情（[NextMoeChannels.build] 里限的）。
-     * 详情是最贵的调用，所以：
-     * 1. 先用列表接口拉 3 页（3 次调用）得到 120 部候选；
-     * 2. 只对这 120 部里的前 24 部查详情（24 次调用）；
-     * 3. 一共 27 次 —— 刚好在 30/分的预算内。
+     * ## 幂等守卫（问题 4 的修复前提）
+     * 首页和「精品 galgame」频道页都会调这个方法：
+     * - 首页 `LaunchedEffect(nsfwAllowed) { if (!nmLoaded) loadNextMoe(..) }`
+     * - 频道页 `LaunchedEffect(Unit) { if (!nmLoaded) onRetry() }`
      *
-     * 如果后续加了应用密钥（60/分），可以放宽到 4-5 页。
+     * 两处同时进入时，旧实现会 `nmJob?.cancel()` 然后**重新开一次** ——
+     * 前一次的 4 页列表请求白费，而且限流是 30 次/分，重复拉很容易撞墙。
+     *
+     * 所以这里加两个判断：
+     * - 同一 NSFW 状态正在加载中 → 直接返回（不打断进行中的那次）
+     * - 同一 NSFW 状态已经加载完 → 直接返回（除非 [force]）
+     *
+     * [force] 只给「重试」按钮用：用户明确点了重试，就该真的重来。
      */
-    fun loadNextMoe(showNsfw: Boolean) {
+    fun loadNextMoe(showNsfw: Boolean, force: Boolean = false) {
+        if (!force) {
+            // 同一状态正在拉 → 让它拉完，别打断
+            if (nmLoading && nmLoadingFor == showNsfw) return
+            // 同一状态已经拉过 → 数据在，不重复请求
+            if (nmLoaded && nmLoadedFor == showNsfw) return
+        }
         nmJob?.cancel()
+        nmLoadingFor = showNsfw
         nmJob = viewModelScope.launch {
             nmLoading = true
             nmError = null
@@ -198,6 +222,7 @@ class HomeViewModel : ViewModel() {
                 if (pool.isEmpty()) {
                     nmError = "NextMoe 暂无数据"
                     nmLoaded = true
+                    nmLoadedFor = showNsfw
                     return@launch
                 }
 
@@ -217,6 +242,7 @@ class HomeViewModel : ViewModel() {
                 // ★ 关键：快速阶段的数据已经算完，立刻解除加载态。
                 // 用户此刻已经能看到内容了。
                 nmLoaded = true
+                nmLoadedFor = showNsfw
                 nmLoading = false
 
                 // ---- 3. 依赖标签的频道：需要详情 ----
@@ -259,8 +285,13 @@ class HomeViewModel : ViewModel() {
             } catch (e: Exception) {
                 nmError = e.message ?: "NextMoe 加载失败"
                 nmLoaded = true
+                // 失败也算"这个状态试过了"：否则首页每次重建都会再打一次
+                // 必然失败的请求，而 NextMoe 是 30 次/分的硬限流。
+                // 用户想重来的话，精品榜空态里有「重试」，那会带 force=true。
+                nmLoadedFor = showNsfw
             } finally {
                 nmLoading = false
+                nmLoadingFor = null
             }
         }
     }
@@ -268,7 +299,10 @@ class HomeViewModel : ViewModel() {
     /** 切换 NSFW 时清缓存重来 —— 否则会拿到旧的过滤结果 */
     fun reloadNextMoe(showNsfw: Boolean) {
         NextMoeRepository.clearCache()
-        loadNextMoe(showNsfw)
+        // 状态变了，旧的"已加载"记录失效
+        nmLoaded = false
+        nmLoadedFor = null
+        loadNextMoe(showNsfw, force = true)
     }
 
     init {
