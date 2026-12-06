@@ -828,6 +828,16 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             // 不传的话遮罩是"死"的（点了没反应），
                             // 用户会以为是应用坏了。
                             settings = settings,
+                            // 资源区的「去登录」—— 与月幕页走同一个 netdiskLogin 路由。
+                            //
+                            // 上一版这里没接线，因为 NextMoe 页的资源区只有一个
+                            // 只读的鲲galgame 列表，压根没有「下载」按钮，
+                            // 也就不可能触发登录。现在资源区照搬了月幕页的三 tab +
+                            // 一键解析，所以这条接线是必须的 ——
+                            // 不接的话点夸克/百度资源会没有任何反应。
+                            onOpenNetdiskLogin = { panKey ->
+                                navController.navigate("netdiskLogin/$panKey")
+                            },
                         )
                     }
                     // ============================================================

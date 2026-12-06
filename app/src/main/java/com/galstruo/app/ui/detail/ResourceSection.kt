@@ -151,7 +151,7 @@ private fun SourceNoticeBar(source: String) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ResourceSection(
-    vm: GameDetailViewModel,
+    vm: ResourceSourceState,
     tasks: Map<String, DownloadTask>,
     /**
      * 打开某个网盘的登录页。
@@ -164,11 +164,29 @@ fun ResourceSection(
      * 把导航能力当参数传进来比在内部持有一个全局导航器干净得多。
      */
     onOpenNetdiskLogin: (String) -> Unit = {},
+    /**
+     * 「补丁 / 存档 / 攻略」那一块 —— **只有月幕页给**。
+     *
+     * ## 为什么把它抽成槽位而不是留在函数体里（问题 9）
+     *
+     * 附件数据的主键是 `AttachmentStore.forGame(gid)`，而 NextMoe 页没有 gid。
+     * 之前这一整块写死在 `ResourceSection` 里，导致整个组件无法在
+     * NextMoe 页复用 —— 那正是问题 9「NextMoe 资源页什么都缺」的结构性原因。
+     *
+     * 现在资源区本体（三 tab + 不托管声明 + 搜索按钮）与附件区解耦：
+     * - 月幕页传入原有的附件 UI（行为完全不变）
+     * - NextMoe 页传入 null（先不显示，等身份映射做完再补）
+     *
+     * ## 为什么用 `@Composable () -> Unit` 而不是 `showAttachments: Boolean`
+     * 布尔开关只能在"显示/不显示同一段内置 UI"之间选。
+     * 而 NextMoe 页将来要显示的是**另一套键**的附件——
+     * 用槽位就能各自渲染自己的实现，不用在这个函数里堆 if-else。
+     */
+    attachmentsSlot: (@Composable () -> Unit)? = null,
 ) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var typeFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var linksFor by remember { mutableStateOf<KungalResource?>(null) }
-    var showAdd by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxWidth()) {
         SectionHeader("资源") {
@@ -192,7 +210,7 @@ fun ResourceSection(
             } else {
                 FilledActionChip(
                     text = if (searched) "重新搜索" else "查找资源",
-                    onClick = { vm.searchResources() },
+                    onClick = { vm.searchAll() },
                 )
             }        }
         Spacer(Modifier.height(Sp.base))
@@ -237,8 +255,40 @@ fun ResourceSection(
             else -> SearchGalTab(vm, onOpenNetdiskLogin = onOpenNetdiskLogin)
         }
 
-        // ---- 附属资源清单 ----
-        Spacer(Modifier.height(Sp.item))
+        // ---- 附属资源清单（由宿主注入）----
+        //
+        // 为什么是槽位而不是写死：附件的主键是 gid，NextMoe 页没有 gid。
+        // 具体理由见 `attachmentsSlot` 参数的注释。
+        attachmentsSlot?.invoke()
+        Spacer(Modifier.height(Sp.section))
+    }
+
+    // ---- 网盘链接弹窗 ----
+    linksFor?.let { res ->
+        NetdiskLinksDialog(res = res, onDismiss = { linksFor = null })
+    }
+}
+
+/**
+ * 「补丁 / 存档 / 攻略」区块 —— 月幕页专用（键是 `gid`）。
+ *
+ * ## 为什么单独抽出来
+ * 它原本内联在 [ResourceSection] 里，用 `AttachmentStore.forGame(gid)` 取数据。
+ * 那个 gid 让整个 [ResourceSection] 无法在 NextMoe 页复用（问题 9 的结构性原因）。
+ *
+ * 抽出来之后：
+ * - [ResourceSection] 只依赖 [ResourceSourceState]（无 gid）
+ * - 这个区块独立依赖 gid，由月幕页通过 `attachmentsSlot` 注入
+ *
+ * 行为与抽取前**完全一致** —— 同样的文案、同样的 chip、同样的添加/删除弹窗。
+ * 这不是重构优化，是解耦：不抽的话 NextMoe 页永远拿不到三 tab 资源区。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AttachmentSection(vm: GameDetailViewModel) {
+    var showAdd by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -277,14 +327,8 @@ fun ResourceSection(
                 }
             }
         }
-        Spacer(Modifier.height(Sp.section))
     }
 
-    // ---- 网盘链接弹窗 ----
-    linksFor?.let { res ->
-        NetdiskLinksDialog(res = res, onDismiss = { linksFor = null })
-    }
-    // ---- 添加附属资源弹窗 ----
     if (showAdd) {
         AddAttachmentDialog(
             onDismiss = { showAdd = false },
@@ -299,7 +343,7 @@ fun ResourceSection(
 /** tab 0:真红小站直链(支持真实下载 + 断点续传) */
 @Composable
 private fun ShinnkuTab(
-    vm: GameDetailViewModel,
+    vm: ResourceSourceState,
     tasks: Map<String, DownloadTask>,
     typeFilter: String?,
     onFilter: (String?) -> Unit,
@@ -349,7 +393,7 @@ private fun ShinnkuTab(
 
 /** 一条直链资源:文件名 + 类型/大小 + 下载按钮(带进度) */
 @Composable
-private fun ShinnkuRow(file: ShinnkuFile, vm: GameDetailViewModel, task: DownloadTask?) {
+private fun ShinnkuRow(file: ShinnkuFile, vm: ResourceSourceState, task: DownloadTask?) {
     val context = LocalContext.current
     Row(
         Modifier
@@ -406,7 +450,7 @@ private fun ShinnkuRow(file: ShinnkuFile, vm: GameDetailViewModel, task: Downloa
         Spacer(Modifier.width(Sp.base))
         when {
             task == null -> Button(
-                onClick = { vm.startShinnkuDownload(file, context) },
+                onClick = { vm.startShinnkuDownload(file) },
                 shape = Radius.chipShape,
             ) {
                 Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(14.dp))
@@ -415,7 +459,7 @@ private fun ShinnkuRow(file: ShinnkuFile, vm: GameDetailViewModel, task: Downloa
             }
 
             task.state == DownloadState.DONE -> Button(
-                onClick = { vm.onDownloadDone(file, task, context) },
+                onClick = { vm.onDownloadDone(file, task) },
                 shape = Radius.chipShape,
             ) { Text(if (file.type == VersionType.APK) "安装" else "已完成", style = AppText.button) }
 
@@ -448,7 +492,7 @@ private fun ShinnkuRow(file: ShinnkuFile, vm: GameDetailViewModel, task: Downloa
  */
 @Composable
 private fun KungalTab(
-    vm: GameDetailViewModel,
+    vm: ResourceSourceState,
     onViewLinks: (KungalResource) -> Unit,
     onOpenNetdiskLogin: (String) -> Unit = {},
 ) {

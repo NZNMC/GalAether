@@ -45,6 +45,7 @@ import com.galstruo.app.ui.components.Badge
 import com.galstruo.app.ui.components.CollapsibleRow
 import com.galstruo.app.ui.components.LocalShowNsfw
 import com.galstruo.app.ui.components.MoreSectionHeader
+import com.galstruo.app.ui.detail.ResourceSection
 import com.galstruo.app.ui.components.NsfwTextMask
 import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.OverlayTopBarWithBackNav
@@ -111,17 +112,45 @@ fun NextMoeDetailScreen(
     onOpenYmgalGame: (com.galstruo.app.data.ymgal.GameItem) -> Unit = {},
     nsfwUnlocked: Boolean = LocalShowNsfw.current,
     settings: SettingsStore? = null,
+    /** 点「去登录」时打开对应网盘的登录页（与月幕页同一个入口） */
+    onOpenNetdiskLogin: (String) -> Unit = {},
 ) {
     var detail by remember(workId) { mutableStateOf<WorkDetail?>(null) }
     var loading by remember(workId) { mutableStateOf(true) }
     var error by remember(workId) { mutableStateOf<String?>(null) }
     // 重试计数器：+1 就重新触发 LaunchedEffect
     var reloadKey by remember(workId) { mutableStateOf(0) }
-    // 月幕反查的状态：查过了没？查到了没？
-    // 这两个变量决定要不要显示「鲲galgame 直搜」区块 ——
-    // 月幕命中时它会跳走，不该再白费一次第三方请求。
-    var ymgalChecked by remember(workId) { mutableStateOf(false) }
-    var ymgalFound by remember(workId) { mutableStateOf(false) }
+
+    /**
+     * 资源宿主 —— 三个数据源的搜索/解析/下载都在这里（问题 9）。
+     *
+     * ## 为什么 `remember(detail?.work?.id)` 而不是 `remember(workId)`
+     * 它需要作品**名字**才能搜资源，而名字要等 `detail` 加载完才有。
+     * 用 `workId` 做 key 时它会在 detail 还是 null 的那一刻就被创建，
+     * 名字是空串 —— 之后 detail 到了也不会重建，于是永远搜不到东西。
+     *
+     * 用 `detail?.work?.id` 做 key：detail 到齐后 key 从 null 变成真实 id，
+     * 宿主随之重建，名字也就对了。
+     *
+     * ## 为什么 `archiveGid` 传负数
+     * NextMoe 的真实 id 实测全是正整数（4 ~ 21606），月幕 gid 也是这个量级。
+     * 用负数段给下载记录做标签，保证不会和月幕的 `LibraryEntry.gid` 撞。
+     * 它**只**用于下载记录关联，不参与 `LibraryStore` 主键 ——
+     * 见 NextMoeResourceHost 类注释第三节。
+     */
+    val host = remember(detail?.work?.id) {
+        val w = detail?.work
+        com.galstruo.app.ui.detail.NextMoeResourceHost(
+            primaryName = w?.localizedName?.takeIf { it.isNotBlank() }
+                ?: w?.displayName
+                ?: "",
+            fallbackName = w?.displayName,
+            // 负数段：`-(id + 1)` 保证 id=0 时也不会得到 0
+            archiveGid = -((w?.id?.toLongOrNull() ?: 0L) + 1L),
+            gameName = w?.title.orEmpty(),
+            gameCover = w?.coverUrl,
+        )
+    }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -295,32 +324,66 @@ fun NextMoeDetailScreen(
                     }
 
                     // ============================================================
-                    // 3. 游戏资源
+                    // 3. 游戏资源 —— 与月幕页**同一份实现**（问题 9）
                     // ============================================================
                     //
-                    // ## 两层策略（用户确认的方案）
+                    // ## 用户要的原文
+                    // > nextmoe的资源页面没有月幕资源页那种资源下载，而且还显示
+                    // > 月幕还没收录这件作品，所以暂时没有下载。我需要直链 网盘
+                    // > 更多站这三种下载方式**和月幕资源页一样的排版（照搬）**
+                    // > 出现在 nextmoe 资源页面
                     //
-                    // **第一层**：先尝试走月幕（[YmgalResourceBridge]）
-                    // - 月幕有收录 → 自动跳过去，用户看到月幕页完整资源
-                    //   （三 tab：直链 / 鲲galgame / SearchGal + 评分 + 系列）
-                    // - 月幕没收录 → 这条桥什么都不显示（不产生任何 UI）
+                    // ## 现在的做法：真·照搬，不是仿制
+                    // 这里调用的是**月幕页同一个** ResourceSection，
+                    // 所以三个 tab、来源告知条、「查找资源」按钮、引擎标注、
+                    // 一键解析下载、登录引导 —— 全部自动一致，
+                    // 因为它就是同一段代码，不存在"两边实现漂移"的可能。
                     //
-                    // **第二层**：直接用作品名搜鲲galgame（[NextMoeResourceSection]）
-                    // - 这是用户明确要求补的：「月幕找不到的 gal，
-                    //   NextMoe 页没有下载界面」
-                    // - 技术上成立：`KungalApi.searchResources(keyword)` 只按关键词搜，
-                    //   `resourceLinks(kungalId)` 只要 kungal 自己的 id，
-                    //   两条都不依赖月幕 gid
+                    // ## 前提条件（本轮做掉的）
+                    // `ResourceSection` 原本硬依赖 `GameDetailViewModel`，
+                    // 而那个 VM 的构造需要月幕 gid —— NextMoe 作品没有 gid，
+                    // 所以**物理上无法复用**。这是问题 9 的结构性原因，不是"忘了写"。
                     //
-                    // ## 为什么两层都放（不是二选一）
-                    // 月幕收录时跳过去体验更好（有评分/系列/多源）。
-                    // 但跳转是**异步**的 —— 查询要几百毫秒，
-                    // 这期间用户看到的还是 NextMoe 页。如果只等跳转，
-                    // 那几百毫秒里页面下半截是空的。
+                    // 解法：抽出 `ResourceSourceState` 接口，由 `NextMoeResourceHost`
+                    // 用**作品名**驱动三个数据源。依据是三个 API 的入参逐个查过：
+                    // ```
+                    // ShinnkuApi.searchFiles(kw)          → 关键词
+                    // KungalApi.searchResources(kw)       → 关键词
+                    // SearchGalApi.searchGal(kw)          → 关键词
+                    // KungalApi.resourceLinks(resourceId) → kungal 自己的 id
+                    // ```
+                    // 全部与月幕 gid 无关。
                     //
-                    // 所以两层同时挂：月幕那条命中就跳走（用户看不到下面），
-                    // 没命中就自然露出鲲galgame 的结果。互补，不冲突。
+                    // ## 顺序为什么改成「资源在上、月幕反查在下」
+                    // 旧顺序是：先查月幕 → 没收录 → 才露出鲲galgame。
+                    // 于是用户先看到「月幕还没收录这件作品」，那句话在
+                    // "没有资源"时是解释，在"有资源"时就是**误导** ——
+                    // 它让人以为这部作品下不了（这正是用户报的原话）。
+                    //
+                    // 现在资源区自己就能工作，所以放最上面；月幕反查移到下面，
+                    // 命中就「点进去看评分/系列」，没命中就不说话。
                     item(key = "resources") {
+                        Column(Modifier.padding(top = Sp.section)) {
+                            ResourceSection(
+                                vm = host,
+                                tasks = emptyMap(),
+                                onOpenNetdiskLogin = { panKey ->
+                                    onOpenNetdiskLogin(panKey)
+                                },
+                                // 附件区（补丁/存档/攻略）的键是 gid，NextMoe 没有 gid。
+                                // 传 null = 不显示。**不做** id 映射 ——
+                                // `w.id.hashCode()` 只有 32 位还取绝对值，
+                                // 让两部作品共享一份记录比没有记录更糟。
+                                // 详见 NextMoeResourceHost 类注释第三节。
+                                attachmentsSlot = null,
+                            )
+                        }
+                    }
+
+                    // ============================================================
+                    // 3b. 月幕反查（保留，但不再是"看到资源的前提"）
+                    // ============================================================
+                    item(key = "resources_ymgal") {
                         Column(Modifier.padding(top = Sp.section)) {
                             com.galstruo.app.ui.detail.YmgalResourceBridge(
                                 // 中文名优先：月幕收录的是中文语境下的名字，
@@ -329,56 +392,41 @@ fun NextMoeDetailScreen(
                                     ?: d.work.displayName,
                                 fallbackName = d.work.displayName,
                                 onOpenYmgalGame = onOpenYmgalGame,
-                                // 月幕命中就跳走 → 告诉下面那块别再查了
-                                onResolved = { ymgalHit ->
-                                    ymgalFound = ymgalHit != null
-                                    ymgalChecked = true
-                                },
+                                // autoNavigate = false：不再自动跳走。
+                                //
+                                // 这是本轮的第二个关键改动。原来命中后自动跳，
+                                // 用户点进来的目的是「看这部作品的资源」，
+                                // 却突然被换到另一部作品的页面（而且名字只是相近时
+                                // 还可能跳错，见问题 10b）。
+                                // 现在是「月幕已收录，点进去看评分/系列」—— 用户自己决定。
+                                autoNavigate = false,
                             )
                         }
                     }
 
                     // ============================================================
-                    // 4. 鲲galgame 直搜 —— 只在**月幕没收录**时出现
+                    // 4b. 数据分析（问题 9 第二半：用 NextMoe 字段重算）
                     // ============================================================
                     //
-                    // 为什么用 `ymgalChecked && !ymgalFound` 而不是直接渲染：
-                    // 月幕查询要几百毫秒。这期间如果就开始查鲲galgame，
-                    // 而月幕随后命中了 → 用户被跳走，那次鲲galgame 请求白费。
-                    // 更糟的是它可能触发一次**不需要的第三方请求**。
+                    // 用户要的功能逐项：引擎显示 / 长篇还是短篇 / 有无汉化 / 数据分析。
+                    // 月幕页对应的是 RadarSection + InfoSection，那些吃 `GameDetail`，
+                    // NextMoe 页造不出来 —— 所以按用户答复「用 NextMoe 字段重算」，
+                    // 另写了一套判据（见 NextMoeAnalysis 的实测表）。
                     //
-                    // 所以先等月幕的结论（ymgalChecked），确认没收录才查鲲galgame。
-                    // 这个等待对用户无感 —— 月幕查询期间页面上方是加载态。
-                    if (ymgalChecked && !ymgalFound) {
-                        item(key = "resources_kungal") {
-                            Column(Modifier.padding(top = Sp.section)) {
-                                com.galstruo.app.ui.detail.NextMoeResourceSection(
-                                    searchName = d.work.localizedName?.takeIf { it.isNotBlank() }
-                                        ?: d.work.displayName,
-                                    fallbackName = d.work.displayName,
-                                    onOpenExternal = { resourceId ->
-                                        // 打开鲲galgame 原页面（resourceId = 0 时进搜索页）
-                                        val url = if (resourceId > 0) {
-                                            "https://www.kungal.com/galgame/resource/$resourceId"
-                                        } else {
-                                            val kw = java.net.URLEncoder.encode(
-                                                d.work.localizedName?.takeIf { it.isNotBlank() }
-                                                    ?: d.work.displayName,
-                                                "UTF-8",
-                                            )
-                                            "https://www.kungal.com/galgame/resource?keywords=$kw"
-                                        }
-                                        runCatching {
-                                            context.startActivity(
-                                                android.content.Intent(
-                                                    android.content.Intent.ACTION_VIEW,
-                                                    android.net.Uri.parse(url),
-                                                )
-                                            )
-                                        }
-                                    },
-                                )
-                            }
+                    // ## 为什么放在「更多」之前，而不是折进「更多」
+                    // 「更多」那一组的设计意图是"次要信息折起来"（标签/多源评分/
+                    // 发售版本/作品信息）。但这四项是用户**点名要的**功能，
+                    // 折起来会让他以为没做。
+                    //
+                    // 而且它只有 5 行、密度低，不占首屏 ——
+                    // 不像月幕页那样已经堆了 hero + summary + 我的记录 + 三 tab。
+                    item(key = "analysis") {
+                        Column(Modifier.padding(top = Sp.section)) {
+                            com.galstruo.app.ui.detail.NextMoeAnalysisSection(
+                                work = d.work,
+                                tags = d.tags,
+                                releases = d.releases,
+                            )
                         }
                     }
 

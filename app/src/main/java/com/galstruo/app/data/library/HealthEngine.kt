@@ -200,5 +200,28 @@ object RunnerEngine {
             RunOnAndroid.PC_ONLY to "未识别引擎,平台只有 ${detail.platforms.joinToString("/").ifBlank { "未知" }}"
         }
     }
+
+    /**
+     * 只用**一段文本**推断引擎与安卓方案 —— 给没有 `GameDetail` 的页面用。
+     *
+     * ## 为什么需要这个重载（问题 9）
+     * NextMoe 详情页没有月幕的 `GameDetail`，但同样想显示「用什么引擎 / 怎么跑」。
+     * 上面那些 `engineKeywords` / `emulatorHint` 是 private 的，
+     * 而另写一份词典必然与这份漂移（这正是这个代码库里反复出现的坑）。
+     *
+     * 所以把判断抽成一个吃文本的公开入口，[judge] 内部也复用它 ——
+     * 两条路径共用同一张词典、同一套建议，不可能不同步。
+     *
+     * @param text 名字 / 标签 / 类型描述拼起来的文本（不区分大小写）
+     * @return 命中的引擎名 + 安卓建议；未命中返回 null
+     */
+    fun detectFromText(text: String): Pair<String, String>? {
+        if (text.isBlank()) return null
+        val blob = text.lowercase()
+        val engine = engineKeywords.firstOrNull { (kws, _) ->
+            kws.any { blob.contains(it) }
+        }?.second ?: return null
+        return engine to emulatorHint(engine)
+    }
 }
 

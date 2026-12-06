@@ -49,6 +49,7 @@ import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.components.overscrollBounce
 import com.galstruo.app.ui.components.contentBottomInset
 import com.galstruo.app.ui.detail.GameDetailViewModel
+import com.galstruo.app.ui.detail.AttachmentSection
 import com.galstruo.app.ui.detail.HeroSection
 import com.galstruo.app.ui.detail.InfoSection
 import com.galstruo.app.ui.detail.MyRecordSection
@@ -277,6 +278,12 @@ fun GameDetailScreen(
                         vm = detailViewModel,
                         tasks = tasks,
                         onOpenNetdiskLogin = onOpenNetdiskLogin,
+                        // 附件区（补丁/存档/攻略）的键是 gid，只有月幕页有 gid，
+                        // 所以这里显式注入。不传的话这一块会静默消失 ——
+                        // 从"内联写死"改成"可选槽位"时最容易漏的就是这种地方。
+                        attachmentsSlot = {
+                            AttachmentSection(detailViewModel)
+                        },
                     )
                 }
 

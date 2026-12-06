@@ -52,7 +52,8 @@ import kotlinx.coroutines.launch
  * (改了库状态要刷新健康度、加了标签要重算雷达)。**但每个字段都有独立的 loading/error**,
  * 一个接口挂了不会让整页空白。
  */
-class GameDetailViewModel(private val gid: Long, private val orgName: String?) : ViewModel() {
+class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
+    ViewModel(), ResourceSourceState {
 
     /**
      * Application Context —— 给 WebView 提取器用。
@@ -86,37 +87,37 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
 
     // ---- 2. 资源 ----
 
-    var resources by mutableStateOf<List<ShinnkuFile>>(emptyList())
+    override var resources by mutableStateOf<List<ShinnkuFile>>(emptyList())
         private set
-    var resourcesLoading by mutableStateOf(false)
+    override var resourcesLoading by mutableStateOf(false)
         private set
-    var resourcesError by mutableStateOf<String?>(null)
+    override var resourcesError by mutableStateOf<String?>(null)
         private set
-    var resourcesSearched by mutableStateOf(false)
+    override var resourcesSearched by mutableStateOf(false)
         private set
 
-    var kungalResources by mutableStateOf<List<KungalResource>>(emptyList())
+    override var kungalResources by mutableStateOf<List<KungalResource>>(emptyList())
         private set
-    var kungalLoading by mutableStateOf(false)
+    override var kungalLoading by mutableStateOf(false)
         private set
-    var kungalError by mutableStateOf<String?>(null)
+    override var kungalError by mutableStateOf<String?>(null)
         private set
-    var kungalSearched by mutableStateOf(false)
+    override var kungalSearched by mutableStateOf(false)
         private set
 
     /** 网盘资源是否来自官方接口(登录后;含提取码/解压密码) */
-    var kungalOfficial by mutableStateOf(false)
+    override var kungalOfficial by mutableStateOf(false)
         private set
 
-    var sgPlatforms by mutableStateOf<List<SearchGalPlatform>>(emptyList())
+    override var sgPlatforms by mutableStateOf<List<SearchGalPlatform>>(emptyList())
         private set
-    var sgLoading by mutableStateOf(false)
+    override var sgLoading by mutableStateOf(false)
         private set
-    var sgError by mutableStateOf<String?>(null)
+    override var sgError by mutableStateOf<String?>(null)
         private set
-    var sgSearched by mutableStateOf(false)
+    override var sgSearched by mutableStateOf(false)
         private set
-    var sgProgress by mutableStateOf<Pair<Int, Int>?>(null)
+    override var sgProgress by mutableStateOf<Pair<Int, Int>?>(null)
         private set
 
     // ---- 3. 本地推断 ----
@@ -398,6 +399,15 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
 
     // ---- 资源搜索(三来源并发) ----
 
+    /**
+     * 契约实现：一次搜三个来源（对应「查找资源」按钮）。
+     *
+     * 保持 [searchResources] 作为原名，这里只是给它挂上接口的 override ——
+     * 不改名是因为它已经被 `ResourceSection` 之外的若干处引用，
+     * 改名会扩散改动面而收益为零。
+     */
+    override fun searchAll() = searchResources()
+
     fun searchResources() {
         searchShinnku()
         searchKungal()
@@ -666,7 +676,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
      * 为网盘再引入一个类型会让 DownloadManager、下载页、归档逻辑全部要改一遍，
      * 收益为零。
      */
-    fun resolveAndDownload(item: com.galstruo.app.data.searchgal.SearchGalItem) {
+    override fun resolveAndDownload(item: com.galstruo.app.data.searchgal.SearchGalItem) {
         if (netdiskResolving != null) return   // 已经在解析别的了
 
         viewModelScope.launch {
@@ -961,7 +971,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
      *
      * 任一步失败都要给**具体原因**，不能"点了没反应"。
      */
-    fun downloadKungalResource(item: com.galstruo.app.data.kungal.KungalResource) {
+    override fun downloadKungalResource(item: com.galstruo.app.data.kungal.KungalResource) {
         if (netdiskResolving != null) return   // 已经在解析别的了
 
         viewModelScope.launch {
@@ -1125,15 +1135,15 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
     }
 
     /** 正在解析的条目标题，null 表示空闲 */
-    var netdiskResolving by mutableStateOf<String?>(null)
+    override var netdiskResolving by mutableStateOf<String?>(null)
         private set
 
     /** 解析失败的提示 */
-    var netdiskError by mutableStateOf<String?>(null)
+    override var netdiskError by mutableStateOf<String?>(null)
         private set
 
     /** 解析成功 / 已开始的提示 */
-    var netdiskMessage by mutableStateOf<String?>(null)
+    override var netdiskMessage by mutableStateOf<String?>(null)
 
     /**
      * 解析时发现需要登录的网盘 —— UI 据此弹出圆角登录引导框。
@@ -1141,13 +1151,29 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
      * 单独一个状态而不是塞进 netdiskError：这两件事的**用户动作完全不同**。
      * 错误 = 换个链接；需要登录 = 点一下登录。混着显示用户会以为是资源坏了。
      */
-    var pendingLoginPan by mutableStateOf<com.galstruo.app.data.netdisk.NetdiskLogin.Pan?>(null)
+    override var pendingLoginPan by mutableStateOf<com.galstruo.app.data.netdisk.NetdiskLogin.Pan?>(null)
 
-    fun clearPendingLogin() {
+    /**
+     * 契约实现：SearchGal 结果的相关性判定词。
+     *
+     * 取月幕的 `name` + `chineseName` —— 与改造前 `SearchGalSection.relevanceWords`
+     * 的取法完全一致（那个私有函数已经删掉，逻辑搬到这里）。
+     *
+     * 用 `derivedStateOf` 的语义手写 `get()`：`detail` 是 Compose state，
+     * 读它会自动建立依赖，`detail` 变化时用到这个属性的 Composable 会重组。
+     * 不需要额外的 memo —— 名字列表最长 2 项，重算成本可以忽略。
+     */
+    override val relevanceWords: List<String>
+        get() {
+            val d = detail ?: return emptyList()
+            return relevanceWordsOf(listOf(d.name, d.chineseName))
+        }
+
+    override fun clearPendingLogin() {
         pendingLoginPan = null
     }
 
-    fun clearNetdiskMessage() {
+    override fun clearNetdiskMessage() {
         netdiskError = null
         netdiskMessage = null
     }
@@ -1170,6 +1196,23 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
         }
     }
 
+    /**
+     * 契约实现：不接收 Context 的版本。
+     *
+     * ## 为什么接口里不传 Context
+     * 接口是给两个宿主共用的（月幕页 / NextMoe 页）。传 Context 会让
+     * NextMoe 侧的实现也不得不去 `LocalContext.current` 再转手递进来 ——
+     * 而 Context 本来就能从 `GalAetherApp.appContext` 拿到，
+     * 且下载动作只会用到 Application context（不涉及 UI）。
+     *
+     * 保留带 Context 的重载是为了不破坏既有调用点：
+     * 那个参数本来只用于检查 `POST_NOTIFICATIONS` 权限，
+     * 而权限检查的结果只影响"有没有通知"，不影响下载本身。
+     */
+    override fun startShinnkuDownload(file: ShinnkuFile) {
+        startShinnkuDownload(file, appContext)
+    }
+
     /** 下载完成后的动作:APK 直接装,其它交给智能归档(复制/解压) */
     fun onDownloadDone(
         file: ShinnkuFile,
@@ -1187,6 +1230,14 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                 android.widget.Toast.LENGTH_SHORT,
             ).show()
         }
+    }
+
+    /** 契约实现：Context 走 Application */
+    override fun onDownloadDone(
+        file: ShinnkuFile,
+        task: com.galstruo.app.data.download.DownloadTask,
+    ) {
+        onDownloadDone(file, task, appContext)
     }
 
     companion object {

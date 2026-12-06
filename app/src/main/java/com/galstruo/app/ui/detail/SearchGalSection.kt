@@ -74,7 +74,7 @@ import com.galstruo.app.ui.theme.Sp
  */
 @Composable
 fun SearchGalTab(
-    vm: GameDetailViewModel,
+    vm: ResourceSourceState,
     /** 点「去登录」时打开对应网盘的登录页 */
     onOpenNetdiskLogin: (String) -> Unit = {},
 ) {
@@ -137,7 +137,7 @@ fun SearchGalTab(
 }
 
 @Composable
-private fun SearchGalResults(vm: GameDetailViewModel) {
+private fun SearchGalResults(vm: ResourceSourceState) {
     // 每个平台的展开状态。默认只展开第一个（相关度最高的那个）
     val expanded = remember(vm.sgPlatforms) {
         mutableStateMapOf<String, Boolean>().apply {
@@ -148,7 +148,7 @@ private fun SearchGalResults(vm: GameDetailViewModel) {
     // 每个平台是否「显示全部（含不相关）」
     val showAll = remember(vm.sgPlatforms) { mutableStateMapOf<String, Boolean>() }
 
-    val gameWords = remember(vm) { relevanceWords(vm) }
+    val gameWords = remember(vm.relevanceWords) { vm.relevanceWords }
 
     Column(Modifier.padding(horizontal = Sp.gutter)) {
         // ---- 顶部汇总 ----
@@ -524,22 +524,22 @@ private fun SmallIconBtn(
 // ============================================================
 
 /**
- * 从 ViewModel 里取"用来判断相关性的词"。
+ * 从名字列表里取"用来判断相关性的词"。
  *
  * 一个作品会有多个名字（中文名、日文原名），
  * 资源站的标题里可能用任何一个。所以全部收集起来。
+ *
+ * ## 为什么签名是名字列表而不是 ViewModel（问题 9）
+ * 原来它读 `vm.detail` —— 那是月幕的 `GameDetail`，
+ * NextMoe 页没有这个东西（它只有 `NextMoeWork`）。
+ * 改成只收名字之后两个页面都能算相关性，
+ * 而相关性判定是 SearchGal 结果可读性的关键（没有它就是一屏噪音）。
  */
-private fun relevanceWords(vm: GameDetailViewModel): List<String> {
-    val words = mutableListOf<String>()
-    runCatching {
-        val d = vm.detail ?: return emptyList<String>()
-        listOfNotNull(d.name, d.chineseName)
-            .map { it.trim() }
-            .filter { it.length >= 2 }
-            .forEach { words.add(it.lowercase()) }
-    }
-    return words.distinct()
-}
+internal fun relevanceWordsOf(names: List<String?>): List<String> =
+    names.mapNotNull { it?.trim() }
+        .filter { it.length >= 2 }
+        .map { it.lowercase() }
+        .distinct()
 
 /**
  * 算一条结果的相关度。
