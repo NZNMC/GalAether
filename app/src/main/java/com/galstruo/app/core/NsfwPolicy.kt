@@ -313,4 +313,66 @@ object NsfwPolicy {
         contentRating.equals("r18", ignoreCase = true) ||
             contentRating.equals("sensitive", ignoreCase = true) ||
             contentLimit.equals("nsfw", ignoreCase = true)
+
+    // ============================================================
+    // 分级文案（问题 10a 的修复）
+    // ============================================================
+
+    /**
+     * 月幕 `restricted=true` 时该显示什么。
+     *
+     * ## 为什么不是"限制级"三个字
+     * 用户报：
+     * > 有些首页显示全年龄但是点进去却显示 R18，例如命运石之门
+     *
+     * 实测（2026-12，直连月幕开放接口）之后发现**接口没有不一致**：
+     * `gid=11843 命运石之门` 的列表接口和详情接口都返回 `restricted=true`。
+     *
+     * 真正的原因是 `restricted` 的**语义比我们以为的宽**：
+     * 它表示「这个作品条目关联的发行版里**存在**限制级版本」，
+     * 而不是「这一条是限制级的」。命运石之门在月幕关联了 103 个发行版
+     * （PC 初回 / PSP / PS3 / Xbox360 / Steam / 各种廉价版 / 各平台汉化版），
+     * 里面既有全年龄的主机版，也有 R18 的 PC 版，所以聚合出来就是 true。
+     *
+     * 而 NextMoe 收录的是主机版，`content_rating` 是 `all_ages`。
+     * **两边都对**，只是回答的问题不同。
+     *
+     * ## 所以首页标记必须改文案
+     * 写「R18」是一个**断言**：断言这条内容是成人内容。
+     * 对命运石之门这种条目，这个断言是错的 —— 用户点进去看到的分级是 R15+。
+     * 写「含 R18 版本」才是事实陈述，而且它比「R18」包含更多信息：
+     * 用户知道"这部作品有成人版"，同时知道"未必是我看到的这版"。
+     *
+     * ## 为什么这也不违反未保法第七十五条
+     * 那条要求的是「分类 + 适龄提示 + 技术措施」。这条文案比原来更**准确**，
+     * 而且过滤方向没变（默认仍然屏蔽，仍然需要年龄确认）——
+     * 保守过滤 + 准确标注，是三个动作里最好的那个组合。
+     * 反过来，把一部全年龄作品标成 R18 才是真的提示错误。
+     */
+    const val BADGE_HAS_ADULT_RELEASE: String = "含 R18 版"
+
+    /**
+     * 详情页用的分级文案 —— 优先用**具体发行版**的分级。
+     *
+     * @param restrictionLevel 来自 `releases[].restrictionLevel`（如 `R18+` / `全年龄` / `R15+`）
+     * @param restricted 月幕的聚合布尔
+     * @return 给用户看的分级文字；两者都没有信息时返回 null（不编造）
+     *
+     * ## 为什么详情页要优先用 restrictionLevel
+     * 详情页是**用户已经点进来**的地方，他要的是"我下载的这一版是什么分级"。
+     * `releases[].restrictionLevel` 直接给了这个答案（`R15+`），
+     * 而聚合布尔只能回答"这个系列有没有成人版"——那是首页要的信息。
+     *
+     * 实测命运石之门：`restricted=true` 但 restrictionLevel 里第一条是 `R15+`。
+     * 详情页显示 `R15+` 是准确的；显示 `R18` 会让用户误以为下载到的是成人版。
+     */
+    fun detailGradeLabel(
+        restrictionLevel: String?,
+        restricted: Boolean,
+    ): String? {
+        val lv = restrictionLevel?.trim()
+        if (!lv.isNullOrEmpty() && lv != "未分级") return lv
+        // 没有具体分级时退回聚合标记，但用准确措辞
+        return if (restricted) BADGE_HAS_ADULT_RELEASE else null
+    }
 }

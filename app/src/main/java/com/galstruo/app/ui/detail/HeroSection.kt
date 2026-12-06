@@ -169,12 +169,27 @@ fun HeroSection(
                 horizontalArrangement = Arrangement.spacedBy(Sp.tight),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                // 分级徽章。旧代码写的是 `Badge("18+", BadgeTone.Error)` ——
-                // 换成 NsfwBadge() 是为了让**标记的文字只有一处定义**
-                // （NsfwPolicy.GRADE_BADGE = "R18"）。
-                // 两处各写一个 "18+" / "R18" 是漂移的起点。
-                if (restricted) {
-                    NsfwBadge()
+                // 分级徽章（问题 10a）。
+                //
+                // ## 为什么用 detailGradeLabel 而不是写死
+                // 旧代码是 `Badge("18+")`，后来改成 `NsfwBadge()`（文字 "R18"）。
+                // 两者都错在同一个地方：**它们断言了"这一版是成人内容"**。
+                //
+                // 实测：月幕的 `restricted` 是「这个作品存在限制级发行版」的
+                // 聚合标记 —— 命运石之门 `restricted=true`，而它的
+                // `releases[].restrictionLevel` 第一条是 `R15+`。
+                // 详情页是用户已经点进来、要看"我下载的是哪一版"的地方，
+                // 显示 `R15+` 才对；显示 `R18` 会让他误判手里的文件。
+                //
+                // detailGradeLabel 的优先级：
+                //   具体发行版分级（R15+ / R18+ / 全年龄）
+                //   → 都没有时退回「含 R18 版」（准确措辞，不是断言）
+                val gradeText = com.galstruo.app.core.NsfwPolicy.detailGradeLabel(
+                    restrictionLevel = detail.restrictionLevel,
+                    restricted = restricted,
+                )
+                if (gradeText != null) {
+                    NsfwBadge(text = gradeText)
                 }
                 if (chinese != com.galstruo.app.data.library.ChineseStatus.NONE) {
                     Badge(chinese.short, BadgeTone.Primary)

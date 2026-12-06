@@ -2,6 +2,8 @@ package com.galstruo.app.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -268,5 +270,67 @@ class NsfwPolicyTest {
             "默认 UiSettings 的 nsfwAllowed 必须是 false",
             defaults.nsfwAllowed,
         )
+    }
+
+    // ============================================================
+    // 问题 10a：分级文案的准确度
+    // ============================================================
+
+    @Test
+    fun `月幕聚合标记不直接断言 R18`() {
+        // 月幕的 restricted 表示「这个作品存在限制级发行版」，
+        // 不是「这一条是限制级」。命运石之门就是例子：
+        // restricted=true，而 releases 里第一条分级是 R15+。
+        //
+        // 所以默认徽章文字必须是**事实陈述**而不是断言。
+        assertNotEquals(
+            "默认徽章不能直接写 R18 —— 那会把全年龄作品误标成成人内容",
+            "R18",
+            NsfwPolicy.BADGE_HAS_ADULT_RELEASE,
+        )
+        assertTrue(
+            "徽章要说明「含」成人版本，而不是断言这一版就是成人内容",
+            NsfwPolicy.BADGE_HAS_ADULT_RELEASE.contains("含"),
+        )
+    }
+
+    @Test
+    fun `详情页优先用具体发行版分级`() {
+        // 用户点进详情页，要看的是「我下载的这一版是什么分级」。
+        // 具体分级存在时必须用它，不能退回到聚合标记。
+        assertEquals(
+            "R15+",
+            NsfwPolicy.detailGradeLabel(restrictionLevel = "R15+", restricted = true),
+        )
+        assertEquals(
+            "R18+",
+            NsfwPolicy.detailGradeLabel(restrictionLevel = "R18+", restricted = true),
+        )
+        assertEquals(
+            "全年龄",
+            NsfwPolicy.detailGradeLabel(restrictionLevel = "全年龄", restricted = false),
+        )
+    }
+
+    @Test
+    fun `详情页没有具体分级时退回准确措辞`() {
+        // 没有 releases 数据（有些老条目就是空的）→ 只能说清"含成人版本"
+        assertEquals(
+            NsfwPolicy.BADGE_HAS_ADULT_RELEASE,
+            NsfwPolicy.detailGradeLabel(restrictionLevel = null, restricted = true),
+        )
+        // "未分级"是同义词，等于没有信息
+        assertEquals(
+            NsfwPolicy.BADGE_HAS_ADULT_RELEASE,
+            NsfwPolicy.detailGradeLabel(restrictionLevel = "未分级", restricted = true),
+        )
+    }
+
+    @Test
+    fun `全年龄且无具体分级时不显示任何徽章`() {
+        // 不能编造分级。全年龄作品顶部挂一个分级徽章是噪音，
+        // 而且会让「有徽章 = 有限制级内容」这个视觉语言失效。
+        assertNull(NsfwPolicy.detailGradeLabel(restrictionLevel = null, restricted = false))
+        assertNull(NsfwPolicy.detailGradeLabel(restrictionLevel = "", restricted = false))
     }
 }

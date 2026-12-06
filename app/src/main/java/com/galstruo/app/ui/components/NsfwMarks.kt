@@ -80,18 +80,45 @@ import com.galstruo.app.ui.theme.Sp
 // ============================================================
 
 /**
- * 列表项 / 卡片上的 `R18` 徽章。
+ * 列表项 / 卡片上的分级徽章。
+ *
+ * ## 为什么文字不再写死 `R18`（问题 10a 的修复）
+ * 用户报：
+ * > 有些首页显示全年龄但是点进去却显示 R18，例如命运石之门
+ *
+ * 实测（2026-12，直连月幕开放接口）之后发现月幕**没有不一致**：
+ * `gid=11843` 的列表和详情都返回 `restricted=true`。
+ *
+ * 真正的原因是 `restricted` 的语义比我们以为的宽 —— 它表示
+ * 「这个作品**存在**限制级发行版」，不是「你看到的这版是限制级」。
+ * 命运石之门在月幕关联了 103 个发行版（PC 初代 / PSP / PS3 / Xbox360 /
+ * Steam / 各平台汉化…），既有全年龄主机版也有 R18 的 PC 版，
+ * 聚合出来自然是 true。而 NextMoe 收录的是主机版（`all_ages`）。
+ * **两个数据源都对**，回答的是不同的问题。
+ *
+ * ## 所以断言要改成事实陈述
+ * 写 `R18` 是在断言"这条内容是成人内容"。对命运石之门这种条目，
+ * 那个断言是**错的** —— 用户点进去看到的分级是 `R15+`。
+ * 写「含 R18 版」则是准确的：它同时告诉用户"这部作品有成人版本"和
+ * "未必是你看到的这一版"。这比原来的信息**更多**，不是更少。
+ *
+ * 过滤方向完全不变：默认仍然屏蔽、仍然需要年龄确认 ——
+ * 变的只是"标得对不对"。未保法第七十五条要的是「分类 + 适龄提示 +
+ * 技术措施」，标错分类恰恰是那一条最不该出的问题。
  *
  * @param compact 紧凑模式（网格单元、行内）：只出文字，不加图标。
  *   列表行高度是 68dp 的固定节奏，多一个图标会把标题行挤扁。
+ * @param text 覆盖默认文字。详情页在知道具体发行版分级时传
+ *   `R15+` / `R18+` 这类精确值（见 [NsfwPolicy.detailGradeLabel]）。
  */
 @Composable
 fun NsfwBadge(
     modifier: Modifier = Modifier,
     compact: Boolean = true,
+    text: String = NsfwPolicy.BADGE_HAS_ADULT_RELEASE,
 ) {
     Badge(
-        text = NsfwPolicy.GRADE_BADGE,
+        text = text,
         tone = BadgeTone.Error,
         modifier = modifier,
     )
@@ -112,6 +139,7 @@ fun NsfwBadge(
 fun NsfwCoverCornerMark(
     unlocked: Boolean,
     modifier: Modifier = Modifier,
+    text: String = NsfwPolicy.BADGE_HAS_ADULT_RELEASE,
 ) {
     val fg = if (unlocked) {
         Color.White
@@ -131,7 +159,7 @@ fun NsfwCoverCornerMark(
             .padding(horizontal = Sp.snug, vertical = Sp.micro),
     ) {
         Text(
-            NsfwPolicy.GRADE_BADGE,
+            text,
             style = AppText.metaTiny,
             color = fg,
             maxLines = 1,

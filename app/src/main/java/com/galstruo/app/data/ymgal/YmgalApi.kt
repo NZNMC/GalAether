@@ -118,55 +118,45 @@ class YmgalApi {
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
 
     /**
-     * 精确搜索：按作品名找月幕条目。
+     * 带匹配度的精确搜索。
      *
-     * ## ★ 2026-11 的重大变更（这是「显示月幕没有收录」的真根因）
-     *
+     * ## 为什么需要把分数暴露出来（问题 10b 的核心）
      * 用户报：
-     * > 游戏资源显示月幕没有收录这个作品暂时没有下载
+     * > 有些 gal 在首页显示的封面和标题跟点进去的资源页不一样
      *
-     * 旧实现用 `mode=accurate`：
-     * ```kotlin
-     * get("/open/archive/search-game", mapOf("mode" to "accurate", "keyword" to keyword))
+     * 根因在 `YmgalResourceBridge` 的「按名字搜月幕 → 自动跳过去」这条链：
+     * NextMoe 的作品 id 和月幕 gid **没有映射关系**，只能按名字搜。
+     * 但名字相同的**不是同一部作品**的情况非常多，实测一例：
+     *
+     * ```
+     * NextMoe id=63  STEINS;GATE 線形拘束のフェノグラム   ← 外传，PSP 上的那部
+     * 月幕搜「命运石之门」→ gid=11843 命运石之门          ← 正传
      * ```
      *
-     * 实测月幕**已经下线了 accurate 模式**，现在返回：
-     * ```json
-     * {"success":false,"msg":"Invalid request parameters"}
-     * ```
+     * 旧代码 `firstOrNull()` 拿到第一个就跳 —— 于是用户从首页点「命运石之门」
+     * （NextMoe 卡片，封面是外传的），跳过去看到的是**正传**的封面、
+     * 标题和分级。这就是他说的"封面和标题跟点进去的不一样"。
      *
-     * 而且 `mode=list` 也**必须带 pageNum / pageSize**，不带同样报
-     * "Invalid request parameters"（旧代码只传 keyword + mode）。
+     * 而且它顺带解释了问题 10 的另一半（全年龄 vs R18）：
+     * NextMoe 说外传是全年龄，跳到月幕正传那里显示 R18 —— 两个说法都对，
+     * 因为它们说的根本不是同一部作品。
      *
-     * 于是 `searchExact` 永远返回空列表 → 桥接组件判定"月幕没收录"
-     * → 用户看到"月幕还没有收录这部作品，所以暂时没有下载"。
-     * **但其实资源是有的，只是搜索用错了参数。**
+     * ## 所以调用方必须看到分数
+     * 100/90 = 同名（可以信）；85 = 忽略空格后同名（还可以）；
+     * 40/35/25/20 = **包含关系**（不可信 —— "命运石之门" 包含于
+     * "命运石之门 比翼恋理のだーりん" 也成立，但那是另一部作品）。
      *
-     * ## 现在的做法
-     * 用 `mode=list` + 完整分页参数，然后**在客户端做名称匹配**：
-     * 服务端返回的是模糊结果（搜 "Summer Pockets" 会带回 "_summer"、
-     * "1/2 Summer" 这类），必须自己挑出真正匹配的那一条。
+     * 上一版把所有分数混在一起取第一个，等于把"包含关系"当成"同一部作品"。
+     * 现在把分数带出去，由调用方决定要不要自动跳。
      *
-     * 匹配优先级（见 [pickBest]）：
-     * 1. `chineseName` 或 `name` 与关键词**完全相同**
-     * 2. `name` 里包含 `/` 分隔的多个标题之一完全相同
-     *    （月幕会把多语言标题拼在一起：`"Summer Pockets Reflection Blue /Summer Pockets"`）
-     * 3. 忽略大小写与空格的完全相同
-     * 4. `chineseName` 或 `name` 包含关键词
-     *
-     * ## 返回结构的字段名
-     * 列表接口返回的每项是 `{id, name, chineseName, ...}` ——
-     * 注意是 **`id`**，不是 `gid`。而详情接口要的参数叫 `gid`。
-     * 两者数值相同（实测 id=26435 → `/open/archive?gid=26435` 成功），
-     * 所以这里解析 `id` 并转成 gid 语义。
+     * @return 按分数降序、最多 5 条；分数为 [pickBestScore] 的原始分值
      */
-    suspend fun searchExact(keyword: String): List<GameItem> = io {
+    suspend fun searchExactScored(keyword: String): List<Pair<GameItem, Int>> = io {
         if (keyword.isBlank()) return@io emptyList()
 
         val json = get("/open/archive/search-game", mapOf(
             "mode" to "list",
             "keyword" to keyword,
-            // 这两个是必需的 —— 缺任何一个都会 "Invalid request parameters"
             "pageNum" to "1",
             "pageSize" to "20",
         ))
@@ -180,8 +170,6 @@ class YmgalApi {
             ?.getAsJsonArray("result")
             ?: return@io emptyList()
 
-        // 服务端按相关度返回，这里再按"名称匹配度"重排，
-        // 取最匹配的那几条（最多 5 条，够 UI 用）
         arr.mapNotNull { el ->
             val o = runCatching { el.asJsonObject }.getOrNull() ?: return@mapNotNull null
             val score = pickBestScore(o, keyword)
@@ -190,8 +178,11 @@ class YmgalApi {
         }
             .sortedByDescending { it.second }
             .take(5)
-            .map { it.first }
     }
+
+    /** 兼容旧调用：只要结果不要分数（分数判定见 [searchExactScored]） */
+    suspend fun searchExact(keyword: String): List<GameItem> =
+        searchExactScored(keyword).map { it.first }
 
     /**
      * 名称匹配打分。返回 -1 表示不匹配（会被丢掉）。

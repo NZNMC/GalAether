@@ -18,7 +18,44 @@ data class GameItem(
     val releaseDate: String? = null,
     val haveChinese: Boolean = false,
     val state: String? = null,
-    /** 限制级(发行区间接口返回,搜索/随机接口没有此字段) */
+    /**
+     * 限制级标记 —— **语义是「这部作品的发行版里存在限制级版本」**，不是
+     * 「你看到的这一版是限制级」。
+     *
+     * ## 为什么这个区分是必须的（问题 10 的实测结论）
+     * 用户报：
+     * > 有些首页显示全年龄但是点进去却显示 R18，例如命运石之门
+     *
+     * 实测（2026-12，直接调月幕开放接口）：
+     * ```
+     * gid=11843 命运石之门
+     *   /open/archive/game (列表) restricted = true
+     *   /open/archive?gid= (详情) restricted = true     ← 两者一致，没有不一致！
+     *   releases[].restrictionLevel = R15+ / R17+ / R18+ / 未分级 / 全年龄 …
+     * ```
+     * 所以**接口从来没错**。错的是我们的理解：
+     * 这部作品在月幕数据库里关联了 **103 个发行版**（PC 初回、PSP、PS3、
+     * Xbox360、Steam、各种廉价版、各平台汉化版……），其中既有全年龄的
+     * 主机版，也有 R18 的 PC 版。月幕把这个聚合成了一个布尔 `restricted=true`。
+     *
+     * 于是「这边说全年龄、那边说 R18」不是矛盾，是两个引擎在回答
+     * **两个不同的问题**：
+     * - 月幕 `restricted` = 「这个条目所代表的整个作品系列里，有成人内容版本吗」
+     * - NextMoe `content_rating` = 「这一条具体发行版本的分级是什么」
+     * 命运石之门在 NextMoe 是 all_ages（它收录的是主机/Steam 那版），
+     * 在月幕是 restricted=true（因为它也收录了 PC 18禁版）。
+     * **两个都对。**
+     *
+     * ## 这对代码的约束
+     * 1. **不要试图"统一"它们**。降低任一侧的精度去凑一致，会让
+     *    「确实有成人版的经典作品」在首页全部消失，或者让限流内容漏出去。
+     * 2. 首页用 `restricted` 做**保守过滤**（宁可多挡）—— 这是安全的那个方向。
+     * 3. 详情页显示**具体发行版的分级**（`GameDetail.restrictionLevel`，
+     *    来自 `releases[]`），而不是这个粗标签。用户点进去要看到的是
+     *    「这个版本是 R15+」，不是「这个系列存在 R18 版」。
+     * 4. UI 文案不能写死「限制级」/「全年龄」二选一 —— 见
+     *    [com.galstruo.app.core.NsfwPolicy.gradeLabelOf]。
+     */
     val restricted: Boolean = false,
     /** 评分(接口返回字符串,如 "7.8";"0" 表示无评分) */
     val score: String? = null,

@@ -124,21 +124,66 @@ fun YmgalResourceBridge(
     var match by remember(searchName) { mutableStateOf<GameItem?>(null) }
     var notFound by remember(searchName) { mutableStateOf(false) }
 
+    /**
+     * 搜到了但**名字不完全相同**的候选（只是包含关系）。
+     *
+     * ## 为什么要单独区分这一档（问题 10b 的修复核心）
+     * 用户报：
+     * > 有些 gal 在首页显示的封面和标题跟点进去的资源页不一样
+     * > 有些首页显示全年龄但是点进去却显示 R18，例如命运石之门
+     *
+     * 实测一例（2026-12）：
+     * ```
+     * NextMoe  id=63   STEINS;GATE 線形拘束のフェノグラム  content_rating=all_ages
+     * 月幕搜「命运石之门」→ gid=11843 命运石之门             restricted=true
+     * ```
+     * NextMoe 那部是 PSP 上的**外传**（全年龄），月幕命中的是**正传**（有 R18 发行版）。
+     *
+     * 旧代码拿到第一个搜索结果就自动跳转 → 用户点的是外传，落到正传，
+     * 于是封面变了、标题变了、分级也从全年龄变成 R18。
+     * **两个引擎都没错，它们说的不是同一部作品。**
+     *
+     * ## 修法
+     * 只有分数 ≥ [YmgalRepository.SCORE_SAME_NAME]（同名）才自动跳。
+     * 弱匹配不跳，而是把候选**列出来让用户自己确认** ——
+     * "月幕上可能是这几部，点你要的那一个"。
+     * 那既解决了错跳，也不至于让用户完全没路走。
+     */
+    var weakMatches by remember(searchName) { mutableStateOf<List<GameItem>>(emptyList()) }
+
     // 进页面自动查一次 —— 这个查询很轻（一次精确搜索），
     // 而且结果决定这个区块长什么样，所以不该等用户点。
     LaunchedEffect(searchName, fallbackName) {
         if (searchName.isBlank()) return@LaunchedEffect
         looking = true
         runCatching {
-            var list = YmgalRepository.searchExact(searchName)
-            if (list.isEmpty() && !fallbackName.isNullOrBlank()) {
-                list = YmgalRepository.searchExact(fallbackName)
+            // 先按中文名搜，没有把握时再按原名搜
+            var scored = YmgalRepository.searchExactScored(searchName)
+            val strong = scored.filter { it.second >= YmgalRepository.SCORE_SAME_NAME }
+            if (strong.isNotEmpty()) {
+                // 有同名结果：直接认
+                strong to scored
+            } else {
+                if (!fallbackName.isNullOrBlank() && fallbackName != searchName) {
+                    val scored2 = YmgalRepository.searchExactScored(fallbackName)
+                    val strong2 = scored2.filter { it.second >= YmgalRepository.SCORE_SAME_NAME }
+                    if (strong2.isNotEmpty()) strong2 to (scored + scored2)
+                    else emptyList<Pair<GameItem, Int>>() to (scored + scored2)
+                } else {
+                    emptyList<Pair<GameItem, Int>>() to scored
+                }
             }
-            list.firstOrNull()
-        }.onSuccess {
-            match = it
-            notFound = it == null
-            onResolved?.invoke(it)
+        }.onSuccess { (strong, all) ->
+            val best = strong.firstOrNull()?.first
+            match = best
+            // 没同名结果，但有包含关系的候选 → 列出来让用户挑
+            weakMatches = if (best == null) {
+                all.map { it.first }.distinctBy { it.gameId }.take(4)
+            } else {
+                emptyList()
+            }
+            notFound = best == null && weakMatches.isEmpty()
+            onResolved?.invoke(best)
         }.onFailure {
             notFound = true
             onResolved?.invoke(null)
@@ -236,6 +281,82 @@ fun YmgalResourceBridge(
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+
+            // ---- 没同名命中，但有包含关系的候选 ----
+            //
+            // 不自动跳（那正是"封面标题不一致"的根因），
+            // 而是列出来让用户自己认：「月幕上有这几部，你可能要的是其中一部」。
+            tried && match == null && weakMatches.isNotEmpty() -> {
+                Column(Modifier.padding(horizontal = Sp.gutter)) {
+                    Text(
+                        "月幕上找到这几部相近的作品，点你要的那一部",
+                        style = AppText.meta,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(Sp.base))
+                    weakMatches.forEach { g ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = Sp.snug)
+                                .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 12.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .springClickable(pressScale = 0.98f) { onOpenYmgalGame(g) }
+                                .padding(horizontal = Sp.item, vertical = Sp.base),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            // 封面：让用户一眼认出是哪一部 ——
+                            // 名字相近的作品（正传/外传）只能靠封面区分
+                            coil.compose.AsyncImage(
+                                model = g.coverUrl,
+                                contentDescription = null,
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(width = 34.dp, height = 46.dp)
+                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(5.dp)),
+                            )
+                            Spacer(Modifier.width(Sp.item))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    g.displayName,
+                                    style = AppText.rowTitle,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    buildString {
+                                        g.releaseYear?.let { append(it) }
+                                        g.orgName?.takeIf { it.isNotBlank() }?.let {
+                                            if (isNotEmpty()) append(" · ")
+                                            append(it)
+                                        }
+                                    },
+                                    style = AppText.metaTiny,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.width(Sp.snug))
+                            Icon(
+                                Icons.Rounded.OpenInNew,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(Sp.snug))
+                    Text(
+                        // 说清为什么没有直接跳过去 —— 否则用户会以为是应用不够聪明
+                        "名字只是相近，可能不是同一部作品（正传 / 外传 / FD），所以没有直接跳转。",
+                        style = AppText.metaTiny,
+                        color = MaterialTheme.colorScheme.outline,
                     )
                 }
             }

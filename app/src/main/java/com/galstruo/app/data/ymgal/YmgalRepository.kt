@@ -23,6 +23,43 @@ object YmgalRepository {
         runCatching { api.searchExact(keyword) }.getOrDefault(emptyList())
 
     /**
+     * 带匹配分数的精确搜索 —— 给「NextMoe 作品 → 月幕条目」这条链用。
+     *
+     * ## 为什么调用方需要分数（问题 10b）
+     * 分数区分了两件性质完全不同的事：
+     * - **100 / 90 / 85** = 名字**相同**（可能只差空格或大小写）→ 大概率同一部作品
+     * - **40 / 35 / 25 / 20** = 只是**包含**关系 → 大概率不是同一部
+     *
+     * 一个具体例子（实测）：
+     * ```
+     * NextMoe  id=63   STEINS;GATE 線形拘束のフェノグラム   ← PSP 外传
+     * 月幕搜「命运石之门」命中 gid=11843 命运石之门          ← 正传
+     * ```
+     * 旧代码在 `YmgalResourceBridge` 里拿 `firstOrNull()` 就自动跳过去了，
+     * 于是用户从首页点一部全年龄外传，落到一部 R18 正传的资源页 ——
+     * 封面、标题、分级全不对。用户报的「封面标题跟点进去的不一样」
+     * 和「首页全年龄点进去 R18」是同一个 bug 的两副面孔。
+     *
+     * 现在分数带出去，桥接组件只在 ≥ [SCORE_SAME_NAME] 时才自动跳。
+     */
+    suspend fun searchExactScored(keyword: String): List<Pair<GameItem, Int>> =
+        runCatching { api.searchExactScored(keyword) }.getOrDefault(emptyList())
+
+    /**
+     * 「这个名字确实是同一部作品」的最低分。
+     *
+     * 对应 `YmgalApi.exactScore` 的刻度：
+     * - 100 = 完全相同
+     * - 90  = 忽略大小写相同
+     * - 85  = 忽略空格后相同
+     * - 40 及以下 = 只是包含关系，**不能当作同一部**
+     *
+     * 所以门槛设在 85：空格/大小写差异不该阻止跳转，
+     * 但"名字里恰好含有这几个字"必须拦住。
+     */
+    const val SCORE_SAME_NAME = 85
+
+    /**
      * 详情:缓存优先。
      *
      * 三级回退,保证"永远有东西可显示":
