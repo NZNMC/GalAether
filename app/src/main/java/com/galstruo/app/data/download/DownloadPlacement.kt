@@ -29,7 +29,7 @@ import java.io.OutputStream
  *
  * ## 依次尝试三条路
  * 1. **直接写真实路径**：所选文件夹能解出 /storage/... 路径，并且有
- *    「所有文件访问」权限（Android 11+）或存储写权限（Android 10 及以下）。
+ *    存储写权限（targetSdk 28，各安卓版本通用；安卓 11+ 的「所有文件访问」也算）。
  *    这条路最好：写进去之后引擎和解压器都能直接读。
  * 2. **系统文件夹接口（SAF）**：没有上面的权限时走这条。
  *    文件确实进了用户选的文件夹，但应用可能没法按路径读它，
@@ -181,13 +181,13 @@ object DownloadPlacement {
         }
     }
 
-    private fun canWriteDirect(context: Context): Boolean =
-        if (Build.VERSION.SDK_INT >= 30) {
-            Environment.isExternalStorageManager()
-        } else {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
-                PackageManager.PERMISSION_GRANTED
-        }
+    private fun canWriteDirect(context: Context): Boolean {
+        // targetSdk 28：旧式存储下有写权限即可直写；安卓 11+ 的「所有文件访问」也算
+        val legacyGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+            PackageManager.PERMISSION_GRANTED
+        if (legacyGranted) return true
+        return Build.VERSION.SDK_INT >= 30 && runCatching { Environment.isExternalStorageManager() }.getOrDefault(false)
+    }
 
     // ============================================================
     // 系统「下载」文件夹

@@ -53,25 +53,34 @@ data class UiSettings(
     val onboardingDone: Boolean = false, // 新手引导是否已完成(首次启动展示一次)
 
     /**
-     * 是否已经引导过「所有文件访问」授权。
+     * 是否已经引导过存储权限授权（字段名沿用旧名，含义已改为「存储权限」）。
      *
      * ## 用户的需求（问题 8）
      * > 做软件第一次打开自动向系统申请所有文件访问
      *
-     * ## 为什么需要这个字段而不是每次都判断权限状态
-     * `MANAGE_EXTERNAL_STORAGE` 是一个**可以永远拒绝**的权限
-     * （用户不授权也完全不影响月幕/NextMoe/网盘那些功能，
-     * 只有 KRKR/ONS 解压和引擎扫描 SD 卡需要它）。
+     * ## targetSdk 28 之后
+     * 应用改为 targetSdk 28 运行，所有安卓版本都走旧式存储，
+     * 只需要普通的 READ/WRITE_EXTERNAL_STORAGE（系统里叫「存储」或「文件和媒体」），
+     * 不再需要「所有文件访问」。实际授权状态用 hasStorageAccess() 判断。
      *
-     * 如果只在启动时判断 `isExternalStorageManager()`，
-     * 那么用户每次冷启动都会看到一个全屏引导页 —— 包括那些
-     * **明确拒绝过**的用户。那是骚扰，而且会让人以为软件坏了。
+     * ## 为什么需要这个字段而不是每次都判断权限状态
+     * 存储权限是一个**可以永远拒绝**的权限
+     * （用户不授权也完全不影响月幕/NextMoe/网盘那些功能，
+     * 只有下载到自选目录、解压和引擎读取 SD 卡上的游戏需要它）。
+     *
+     * 如果只在启动时判断授权状态，那么用户每次冷启动都会看到一个全屏引导页 ——
+     * 包括那些**明确拒绝过**的用户。那是骚扰，而且会让人以为软件坏了。
      *
      * 所以「引导过」和「授权了」必须分开记：
      * - 这个字段 = 用户**看见并处理过**这件事（授权或明确跳过）
-     * - `isExternalStorageManager()` = 当前的实际授权状态
+     * - hasStorageAccess() = 当前的实际授权状态
      *
-     * 引导只出现一次；之后要改去「设置 → 引擎与模拟器 → 所有文件访问」。
+     * ## 为什么存储键换成了 storage_perm_prompted
+     * 老版本（1.7.3 及以前）的键是 all_files_prompted，问的是「所有文件访问」。
+     * 新版本要的是另一种权限，所以换一个新键，让升级上来的老用户再看到一次新引导。
+     * 如果权限其实已经有了，引导会直接跳过（见 GalStoreApp）。
+     *
+     * 引导只出现一次；之后要改去「设置 → 引擎与模拟器 → 存储权限」。
      */
     val allFilesPrompted: Boolean = false,
 
@@ -499,7 +508,7 @@ class SettingsStore(private val context: Context) {
     }
 
     /**
-     * 记下「已经引导过所有文件访问」。
+     * 记下「已经引导过存储权限」。
      *
      * 无论用户是授权成功还是点了「稍后再说」，都要调用它 ——
      * 这个字段的语义是"这件事已经问过他了"，不是"他同意了"。
@@ -771,14 +780,14 @@ class SettingsStore(private val context: Context) {
         val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
 
     /**
-     * 是否引导过「所有文件访问」。
+     * 是否引导过存储权限。
      *
      * **故意不进 `applyAll` / `forBackup` 白名单**：这是本机状态，
      * 和 `legalAcceptedAt` / `nsfwAgeConfirmedAt` 同一类 ——
      * 从别人的备份里继承"已经问过了"会让新设备永远看不到引导。
      * 加进白名单是错的（那等于把本机授权状态跨设备复制）。
      */
-    val KEY_ALL_FILES_PROMPTED = booleanPreferencesKey("all_files_prompted")
+    val KEY_ALL_FILES_PROMPTED = booleanPreferencesKey("storage_perm_prompted")
         val KEY_FONT_SIZE = stringPreferencesKey("font_size")
         val KEY_LIST_STYLE = stringPreferencesKey("list_style")
         val KEY_ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")

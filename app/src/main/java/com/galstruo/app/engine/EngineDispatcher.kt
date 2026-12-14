@@ -84,7 +84,7 @@ object EngineDispatcher {
         if (!gameDir.isDirectory) {
             return LaunchOutcome.InvalidPath("目录不存在或无法访问：${gameDir.absolutePath}")
         }
-        // 共享存储上的游戏目录在 Android 11+ 需要「所有文件访问」。
+        // 共享存储上的游戏目录需要存储读权限（targetSdk 28，各安卓版本通用）。
         // 没有它时 File.isDirectory 会返回 true，但 listFiles()/读文件全是 null ——
         // 扫描器只能回 UNKNOWN，用户看到「认不出引擎」，真实原因是没授权。
         // 这里提前把原因说清楚，比让他去猜「为什么这个游戏识别不出来」有用得多。
@@ -570,7 +570,6 @@ object EngineDispatcher {
      * 不需要该权限，误报会挡住正常启动。
      */
     private fun sharedStorageBlocked(context: Context, gameDir: File): LaunchOutcome? {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return null
         val path = try {
             gameDir.canonicalPath
         } catch (_: Throwable) {
@@ -578,15 +577,18 @@ object EngineDispatcher {
         }
         if (isUnderAppPrivateStorage(context, path)) return null
         if (!isSharedStoragePath(path)) return null
-        val granted = try {
-            android.os.Environment.isExternalStorageManager()
-        } catch (_: Throwable) {
-            true
-        }
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+            context,
+            android.Manifest.permission.READ_EXTERNAL_STORAGE,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            (
+                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R &&
+                    runCatching { android.os.Environment.isExternalStorageManager() }.getOrDefault(false)
+            )
         if (granted) return null
         return LaunchOutcome.InvalidPath(
-            "没有「所有文件访问」权限，读不到 ${gameDir.absolutePath}。" +
-                "请在 系统设置 → 应用 → GalAether → 权限 中打开「所有文件访问」后重试",
+            "没有存储权限，读不到 ${gameDir.absolutePath}。" +
+                "请在 系统设置 → 应用 → GalAether → 权限 中允许「存储」或「文件和媒体」后重试",
         )
     }
 

@@ -322,7 +322,7 @@ internal fun buildScanResultText(summary: String?, unreadable: List<String>): St
         if (isNotEmpty()) append("\n")
         append("有 ").append(unreadable.size).append(" 个文件夹没法直接读取：")
         append(unreadable.joinToString("、") { "「$it」" })
-        append("。可以换一个文件夹，或者在手机设置里给本应用打开「所有文件访问」权限后再扫。")
+        append("。可以换一个文件夹，或者在手机设置里给本应用打开「存储」（或「文件和媒体」）权限后再扫。")
     }
     if (isEmpty()) append("没在这些文件夹里找到能玩的游戏。")
 }

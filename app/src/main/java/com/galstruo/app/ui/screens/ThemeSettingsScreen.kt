@@ -1294,48 +1294,64 @@ fun ThemeSettingsScreen(
             GroupGap()
             GroupedSection(title = "模拟器与权限") {
                 // ============================================================
-                // 「所有文件访问」权限（Android 11+ 必需）
-                // ============================================================
+                // 「存储」权限（targetSdk 28 之后所有安卓版本都需要）
                 //
-                // ## 为什么必须在这里给入口
-                // 引擎是原生代码，只认真实文件路径。而 Android 11+ 的分区存储
-                // 让 app 默认读不到 /storage/emulated/0/ 下的任意目录。
-                //
-                // 没有这个权限，会导致：
-                // - KRKR 无法解压到 /storage/emulated/0/Kirikiroid2
-                // - ONS 无法解压到 /storage/emulated/0/ONS
+                // ## 为什么需要
+                // 引擎是原生代码，只认真实文件路径。没有存储权限，会导致：
+                // - KRKR/ONS 无法解压到 SD 卡上的模拟器目录
                 // - 引擎无法读 SD 卡上的游戏
+                // - 下载没法直接写进用户自选的目录
                 // - 用户看到的现象是「能启动但黑屏」或「游戏不在列表里」
                 //
-                // ## 之前的问题
-                // SmartArchive 里有 `Environment.isExternalStorageManager()`
-                // **检查**，但从没有任何地方**请求**它 ——
-                // 用户永远拿不到这个权限，KRKR/ONS 归档必然降级。
+                // ## targetSdk 28 之后
+                // 应用以 targetSdk 28 运行，所有安卓版本都走旧式存储，
+                // 普通的 READ/WRITE_EXTERNAL_STORAGE 就够了（系统里叫「存储」
+                // 或「文件和媒体」）。判断统一用 hasStorageAccess()，
+                // 安卓 11+ 上老用户开过的「所有文件访问」也算已授权。
                 //
-                // ## 为什么用 ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION
-                // 这是唯一能直接跳到「本应用」那一页的 Intent。
-                // 用 ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION 会跳到应用列表，
-                // 用户还得自己找我们。
+                // ## 按钮怎么走
+                // 先直接弹系统权限框；如果用户之前勾过「不再询问」
+                // （弹框不会再出现），就改成跳「本应用详情」页让用户手动开。
                 val hasAllFiles = remember { mutableStateOf(
-                    android.os.Build.VERSION.SDK_INT < 30 ||
-                        android.os.Environment.isExternalStorageManager()
+                    com.galstruo.app.ui.onboarding.hasStorageAccess(context)
                 ) }
+                val storagePermDenied = remember { mutableStateOf(false) }
+                val storagePermActivity = remember(context) {
+                    var c: android.content.Context? = context
+                    while (c is android.content.ContextWrapper && c !is android.app.Activity) {
+                        c = c.baseContext
+                    }
+                    c as? android.app.Activity
+                }
+                val storagePermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+                ) { _ ->
+                    hasAllFiles.value = com.galstruo.app.ui.onboarding.hasStorageAccess(context)
+                    if (!hasAllFiles.value) {
+                        val act = storagePermActivity
+                        // 两个权限都不再给解释机会 = 用户勾了「不再询问」，弹框已经失效
+                        storagePermDenied.value = act != null &&
+                            com.galstruo.app.ui.onboarding.STORAGE_PERMISSIONS.none {
+                                act.shouldShowRequestPermissionRationale(it)
+                            }
+                    }
+                }
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "所有文件访问",
+                            "存储权限",
                             style = MaterialTheme.typography.bodyLarge,
                         )
                         Text(
                             if (hasAllFiles.value) {
                                 "已授权 · 引擎可以读写手机存储"
                             } else {
-                                "未授权 · KRKR/ONS 游戏无法解压到模拟器目录，" +
-                                    "引擎也读不到 SD 卡上的游戏。" +
-                                    "点右边按钮去系统设置里打开"
+                                "未授权 · 下载到自选目录、KRKR/ONS 解压、" +
+                                    "引擎读取 SD 卡上的游戏都会失败。" +
+                                    "点右边按钮授权"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (hasAllFiles.value) {
@@ -1346,57 +1362,56 @@ fun ThemeSettingsScreen(
                         )
                     }
                     Spacer(Modifier.width(8.dp))
-                    if (android.os.Build.VERSION.SDK_INT >= 30) {
-                        TextButton(
-                            onClick = {
-                                try {
+                    TextButton(
+                        enabled = !hasAllFiles.value,
+                        onClick = {
+                            if (storagePermDenied.value) {
+                                // 弹框已失效：去「本应用详情 → 权限」手动开
+                                val opened = runCatching {
                                     context.startActivity(
                                         android.content.Intent(
-                                            android.provider.Settings
-                                                .ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                            android.net.Uri.parse("package:${context.packageName}"),
+                                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            android.net.Uri.parse("package:" + context.packageName),
                                         ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                                     )
-                                } catch (_: Exception) {
-                                    // 部分 ROM 没有这个页面，退到总列表
+                                }.isSuccess
+                                if (!opened) {
+                                    // 极少数 ROM 没有详情页，退到系统设置首页
                                     runCatching {
                                         context.startActivity(
-                                            android.content.Intent(
-                                                android.provider.Settings
-                                                    .ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION,
-                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
+                                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                                         )
                                     }
                                 }
-                            },
-                        ) {
-                            Text(if (hasAllFiles.value) "已开启" else "去授权")
-                        }
+                            } else {
+                                runCatching {
+                                    storagePermLauncher.launch(
+                                        com.galstruo.app.ui.onboarding.STORAGE_PERMISSIONS.toList().toTypedArray()
+                                    )
+                                }
+                            }
+                        },
+                    ) {
+                        Text(
+                            when {
+                                hasAllFiles.value -> "已开启"
+                                storagePermDenied.value -> "去系统设置"
+                                else -> "去授权"
+                            }
+                        )
                     }
                 }
                 // ============================================================
                 // 从系统设置返回时刷新授权状态
                 // ============================================================
                 //
-                // ## 为什么不能只用 LaunchedEffect(Unit)
-                // 那个只在**首次组合**时跑一次。用户点「去授权」跳到系统设置，
-                // 打开开关再返回 —— 这里已经不是首次组合了，状态不会更新，
-                // 用户会看到「去授权」按钮还在，以为没生效。
-                //
-                // ## 为什么用 LifecycleEventObserver 而不是 ON_RESUME
-                // Compose 1.5 之后 LifecycleResumeEffect 才是首选，
-                // 但为了不引入新 import，这里用最稳定的
-                // DisposableEffect + LifecycleEventObserver 组合 ——
-                // 它在任何 Compose 版本上都成立。
-                //
-                // 监听 ON_RESUME 而不是 ON_START：用户从设置页回来时
-                // Activity 走的是 onResume，ON_START 在部分机型上会漏。
-                // 用 LifecycleResumeEffect：它专门为"从别的界面返回时刷新"设计，
-                // 比手动 addObserver/removeObserver 安全（自动处理生命周期）。
+                // LaunchedEffect(Unit) 只在首次组合时跑一次：用户去系统设置开了权限
+                // 再返回，状态不会更新，会以为没生效。LifecycleResumeEffect 专门为
+                // "从别的界面返回时刷新"设计，会自动处理生命周期。
                 androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
-                    hasAllFiles.value =
-                        android.os.Build.VERSION.SDK_INT < 30 ||
-                        android.os.Environment.isExternalStorageManager()
+                    hasAllFiles.value = com.galstruo.app.ui.onboarding.hasStorageAccess(context)
+                    if (hasAllFiles.value) storagePermDenied.value = false
                     onPauseOrDispose { }
                 }
                 Spacer(Modifier.height(12.dp))

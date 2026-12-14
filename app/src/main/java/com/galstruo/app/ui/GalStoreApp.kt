@@ -362,35 +362,47 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
         }
 
         // ============================================================
-        // 首次启动：引导「所有文件访问」授权（问题 8）
+        // 首次启动：引导存储权限授权（问题 8）
         // ============================================================
         //
         // ## 用户原话
         // > 做软件第一次打开自动向系统申请所有文件访问
         //
+        // ## targetSdk 28 之后改成了什么
+        // 应用现在以 targetSdk 28 运行（PC 游戏要直接运行应用目录里的程序，
+        // targetSdk 29 及以上会被系统的 W^X 规则拦掉，Winlator 也是 28）。
+        // 在 targetSdk 28 下，每个安卓版本都走旧式存储：只要普通的
+        // 「存储 / 文件和媒体」读写权限就能访问 SD 卡，不再需要「所有文件访问」。
+        // 所以这个页面现在在**所有**安卓版本上都会出现，申请的是
+        // READ/WRITE_EXTERNAL_STORAGE（见 AllFilesAccessScreen 里的 STORAGE_PERMISSIONS）。
+        //
         // ## 为什么排在引导页之后
         // 引导页是"介绍这个软件是什么"，权限页是"为什么需要某一项能力"。
-        // 顺序反了的话，用户在还不知道软件干什么的时候就被要一个高危权限 ——
+        // 顺序反了的话，用户在还不知道软件干什么的时候就被要一个权限 ——
         // 那种弹窗的正常反应是立刻拒绝。
         //
-        // ## 为什么要一个自己的页面，而不是直接 startActivity
-        // 冷启动直接跳系统设置页，用户只看到应用闪一下就进了设置，
-        // 完全不知道是谁要的、要来干什么。系统那个页面**不会**（也不能）
-        // 解释"这个应用为什么需要"，那个解释只能由我们自己给。
+        // ## 为什么要一个自己的页面，而不是直接弹系统权限框
+        // 冷启动直接弹系统权限框，用户完全不知道是谁要的、要来干什么。
+        // 系统那个弹窗**不会**（也不能）解释"这个应用为什么需要"，
+        // 那个解释只能由我们自己给。
         //
         // ## 为什么只出现一次
-        // 判据是 `allFilesPrompted`（"问过没有"），不是
-        // `isExternalStorageManager()`（"现在有没有授权"）。
-        // 用后者的话，**每一次冷启动**都会弹 —— 包括已经明确拒绝过的用户。
-        // 那不是引导，是骚扰。详见 UiSettings.allFilesPrompted 的注释。
+        // 判据是 allFilesPrompted（"问过没有"），不是 hasStorageAccess()
+        // （"现在有没有授权"）。用后者的话，**每一次冷启动**都会弹 ——
+        // 包括已经明确拒绝过的用户。那不是引导，是骚扰。
+        // 详见 UiSettings.allFilesPrompted 的注释（存储键已换成新键，老用户会再看到一次）。
         //
-        // ## Android 10 及以下直接跳过
-        // 分区存储是 Android 11 引入的。低版本上 `MANAGE_EXTERNAL_STORAGE`
-        // 根本不存在（`Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION`
-        // 这个 action 也是 API 30 才有的常量），跳过去只会崩。
-        if (!uiSettings.allFilesPrompted && android.os.Build.VERSION.SDK_INT >= 30) {
+        // ## 已经有权限就直接跳过
+        // 比如老用户以前给过「所有文件访问」，或者系统设置里早就开了存储权限。
+        // 只在首次组合时判断一次（remember），避免授权后页面在点「开始使用」
+        // 之前就自己消失。
+        val permCtx = androidx.compose.ui.platform.LocalContext.current
+        val storageAlreadyOk = androidx.compose.runtime.remember {
+            com.galstruo.app.ui.onboarding.hasStorageAccess(permCtx)
+        }
+        if (!uiSettings.allFilesPrompted && !storageAlreadyOk) {
             val permScope = rememberCoroutineScope()
-            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val ctx = permCtx
 
             com.galstruo.app.ui.onboarding.AllFilesAccessScreen(
                 onDone = {
@@ -399,47 +411,43 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                     permScope.launch { settings.setAllFilesPrompted(true) }
                 },
                 onOpenSettings = {
-                    // 拉起系统的「本应用」授权页。
+                    // 用户拒绝并勾了"不再询问"之后，系统权限框不会再弹，
+                    // 只能去「本应用详情 → 权限」里手动打开。
                     //
-                    // 用 ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION 而不是
-                    // ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION：
-                    // 后者会跳到**应用列表**，用户还得自己找到我们，
-                    // 一半的人到那里就放弃了。
-                    //
-                    // ## 为什么要包两层 runCatching
-                    // 部分定制 ROM（某些 MIUI / EMUI 版本）把这个 Activity 删了。
-                    // 直接 startActivity 会抛 ActivityNotFoundException，应用闪退。
-                    // 第一层失败退到"所有文件访问总列表"，第二层失败就退到
-                    // 本应用详情页 —— 那一页一定存在，用户还能自己去权限里找。
+                    // ## 为什么要包几层 runCatching
+                    // 部分定制 ROM 把某些设置页删了，直接 startActivity 会抛
+                    // ActivityNotFoundException，应用闪退。
+                    // 第一层：本应用详情页（几乎一定存在）。
+                    // 第二层（仅 Android 11+）：本应用的「所有文件访问」页 ——
+                    // 这个权限仍在清单里声明着，作为备用通道也能放行存储访问。
+                    // 第三层：系统设置首页，用户还能自己去找。
+                    val pkgUri = android.net.Uri.parse("package:" + ctx.packageName)
                     val opened = runCatching {
                         ctx.startActivity(
                             android.content.Intent(
-                                android.provider.Settings
-                                    .ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                android.net.Uri.parse("package:${ctx.packageName}"),
+                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                pkgUri,
                             ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                         )
                     }.isSuccess
 
-                    if (!opened) {
-                        val fallback = runCatching {
+                    val handled = opened ||
+                        (android.os.Build.VERSION.SDK_INT >= 30 && runCatching {
                             ctx.startActivity(
                                 android.content.Intent(
                                     android.provider.Settings
-                                        .ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION,
+                                        .ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                    pkgUri,
                                 ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                             )
-                        }.isSuccess
+                        }.isSuccess)
 
-                        if (!fallback) {
-                            runCatching {
-                                ctx.startActivity(
-                                    android.content.Intent(
-                                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        android.net.Uri.parse("package:${ctx.packageName}"),
-                                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                )
-                            }
+                    if (!handled) {
+                        runCatching {
+                            ctx.startActivity(
+                                android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
                         }
                     }
                 },

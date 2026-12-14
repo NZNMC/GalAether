@@ -287,7 +287,7 @@ object SyncData {
             // 所以这两行不是可选优化,是机制的一部分。
             nsfwAgeConfirmedAt = local.nsfwAgeConfirmedAt,
             nsfwAgeConfirmVersion = local.nsfwAgeConfirmVersion,
-            // ---- 「所有文件访问」引导状态(本机事实,绝不能跟着备份走)----
+            // ---- 存储权限引导状态(本机事实,绝不能跟着备份走)----
             //
             // 这个字段记录"这台设备上已经问过这个权限了"，存在意义就是
             // **只引导一次**（判据是"问过没有"而不是"现在有没有授权"，

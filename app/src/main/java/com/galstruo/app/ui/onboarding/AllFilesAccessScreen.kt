@@ -1,5 +1,14 @@
 package com.galstruo.app.ui.onboarding
 
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Environment
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,71 +40,103 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.galstruo.app.ui.components.pressScale
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Sp
 
 /**
- * 首次启动时引导「所有文件访问」授权。
+ * 应用申请的旧式存储权限。
  *
- * ## 用户的需求（问题 8）
- * > 做软件第一次打开自动向系统申请所有文件访问
+ * targetSdk 降到 28 之后（为了能在应用自己的目录里运行引擎程序），
+ * 所有安卓版本都走旧式存储：只要用户在系统弹窗里点「允许」，
+ * 就能按真实路径读写手机存储，不再依赖「所有文件访问」开关。
+ */
+val STORAGE_PERMISSIONS: Array<String> = arrayOf(
+    Manifest.permission.READ_EXTERNAL_STORAGE,
+    Manifest.permission.WRITE_EXTERNAL_STORAGE,
+)
+
+/**
+ * 现在能不能按真实路径读写手机存储。
+ *
+ * 两种情况都算：
+ * 1. 读、写两项旧式存储权限都已允许（正常情况）
+ * 2. 安卓 11+ 上用户之前打开过「所有文件访问」（从老版本升级上来的用户）
+ */
+fun hasStorageAccess(context: Context): Boolean {
+    val legacyGranted = STORAGE_PERMISSIONS.all {
+        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+    }
+    if (legacyGranted) return true
+    return Build.VERSION.SDK_INT >= 30 &&
+        runCatching { Environment.isExternalStorageManager() }.getOrDefault(false)
+}
+
+/** Compose 拿到的 Context 可能被包了好几层，一层层拆开找到 Activity */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/**
+ * 首次启动时引导存储授权（问题 8）。
  *
  * ## 这个权限到底用来干什么（页面上的文案必须诚实）
- * 它**不是**为了下载 —— 下载走的是用户自己选的目录（SAF）或应用私有目录，
- * 不需要它。它真正卡住的是三件具体的事：
+ * 1. **解压游戏**：内置引擎（KRKR / ONS 等）是原生程序，只认真实文件路径，
+ *    读不了 content:// 地址。没有权限就只能解到应用私有目录。
+ * 2. **扫描游戏目录**：游戏库的「扫描」要遍历用户指定的文件夹。
+ * 3. **读取存储卡 / 下载目录里的游戏**：同上。
  *
- * 1. **KRKR / ONS 归档解压**：这两个引擎是**原生代码**，只认真实文件路径，
- *    读不了 `content://` URI。没有权限就只能解到应用私有目录，
- *    而模拟器（吉里吉里2 / ONS）根本找不到那里 → 用户看到"解压成功但游戏不在列表里"。
- * 2. **扫描已安装的模拟器游戏**：`GameScanner` 要遍历
- *    `/storage/emulated/0/Kirikiroid2` 这类目录，读不到就是空列表。
- * 3. **读取 SD 卡上的游戏**：同上。
+ * 除此之外的功能（首页、搜索、详情、收藏同步）都不需要它，
+ * 所以这个页面**必须可跳过**。
  *
- * 除此之外全部功能（首页、搜索、详情、网盘下载、收藏、同步）都不需要它。
- * 所以这个页面**必须可跳过**，而且要说清"不授权会失去什么"而不是
- * "不授权就不能用" —— 后者是假的。
+ * ## 被永久拒绝之后
+ * 用户拒绝过并选了「不再询问」（或者系统替他这么做了）之后，
+ * 再申请时系统会直接返回拒绝、不弹窗。这时按钮改成「去系统设置开启」，
+ * 交给 [onOpenSettings] 打开本应用的设置页。
  *
- * ## 为什么是独立一页而不是弹窗
- * 系统那个 `ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION` 页面**覆盖全屏**，
- * 用户回来时如果只有一个弹窗，他不知道自己刚才做了什么、也没看到"可以稍后再说"。
- * 独立页可以承载解释 + 两个明确出口。
- *
- * ## 为什么不在 onCreate 里直接 startActivity
- * 冷启动时立刻跳系统设置，用户会看到应用闪一下就进了设置页 ——
- * 完全不知道是谁、为什么。必须先有自己的解释页。
- *
- * @param onDone 用户已处理（授权成功 / 明确跳过 / 系统不支持），都要走这里
- * @param onOpenSettings 拉起系统授权页
+ * @param onDone 用户已处理（授权成功 / 明确跳过），都要走这里
+ * @param onOpenSettings 打开本应用的系统设置页（权限被永久拒绝时用）
  */
 @Composable
 fun AllFilesAccessScreen(
     onDone: (granted: Boolean) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    val context = LocalContext.current
+
     // 当前是否已经拿到权限（用户从系统设置返回后要立刻反映出来）
-    var granted by remember {
-        mutableStateOf(
-            android.os.Build.VERSION.SDK_INT < 30 ||
-                android.os.Environment.isExternalStorageManager()
-        )
+    var granted by remember { mutableStateOf(hasStorageAccess(context)) }
+
+    // 系统已经不肯再弹窗了（拒绝过 + 不再询问）
+    var permanentlyDenied by remember { mutableStateOf(false) }
+
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        granted = hasStorageAccess(context)
+        if (!granted) {
+            // 拒绝之后如果系统连「解释原因」都不让了，说明以后不会再弹窗
+            val activity = context.findActivity()
+            permanentlyDenied = activity != null && STORAGE_PERMISSIONS.none { perm ->
+                ActivityCompat.shouldShowRequestPermissionRationale(activity, perm)
+            }
+        }
     }
 
-    // 从系统设置返回时刷新 —— 用户点「去开启」→ 打开开关 → 返回，
-    // 这时已经**不是首次组合**了，只用 remember 的初值会显示旧状态。
+    // 从系统设置返回时刷新 —— 这时已经不是首次组合，remember 的初值是旧的
     LifecycleResumeEffect(Unit) {
-        granted = android.os.Build.VERSION.SDK_INT < 30 ||
-            android.os.Environment.isExternalStorageManager()
+        granted = hasStorageAccess(context)
         onPauseOrDispose { }
     }
-
-    // Android 10 及以下：分区存储还不存在，这个 Icon 也没必要展示，
-    // 直接当成已具备能力（下面的文案会说明）
-    val systemNeedsIt = android.os.Build.VERSION.SDK_INT >= 30
 
     Column(
         Modifier
@@ -148,12 +189,11 @@ fun AllFilesAccessScreen(
             Spacer(Modifier.height(Sp.item))
 
             Text(
-                if (!systemNeedsIt) {
-                    "当前系统版本不需要额外授权，可以直接开始使用。"
-                } else if (granted) {
-                    "KRKR / ONS 归档会自动解压到模拟器目录，引擎也能读到 SD 卡上的游戏。"
-                } else {
-                    "下面三件事需要「所有文件访问」权限，其余功能完全不受影响："
+                when {
+                    granted -> "游戏可以解压到你选的文件夹，引擎也能读到存储卡上的游戏。"
+                    permanentlyDenied -> "存储权限之前被拒绝了，系统不会再弹出询问。" +
+                        "请点下面的按钮，在「权限」里允许「存储」或「文件和媒体」。"
+                    else -> "下面三件事需要「存储」权限，其余功能完全不受影响："
                 },
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -161,8 +201,8 @@ fun AllFilesAccessScreen(
                 lineHeight = MaterialTheme.typography.bodyLarge.lineHeight * 1.35f,
             )
 
-            // ---- 三条用途（只在未授权且系统需要时显示）----
-            if (systemNeedsIt && !granted) {
+            // ---- 三条用途（只在未授权时显示）----
+            if (!granted) {
                 Spacer(Modifier.height(Sp.section))
                 Column(
                     Modifier
@@ -175,16 +215,16 @@ fun AllFilesAccessScreen(
                     verticalArrangement = Arrangement.spacedBy(Sp.item),
                 ) {
                     PermissionReason(
-                        "KRKR / ONS 解压",
-                        "这两个引擎是原生程序，只认真实文件路径，读不了系统文件夹授权。",
+                        "解压游戏",
+                        "内置引擎（KRKR / ONS 等）是原生程序，只认真实文件路径。",
                     )
                     PermissionReason(
-                        "扫描模拟器游戏",
-                        "要遍历 Kirikiroid2、ONS 这些目录才能把已装的游戏列出来。",
+                        "扫描游戏目录",
+                        "游戏库的「扫描」要遍历你指定的文件夹，才能把游戏列出来。",
                     )
                     PermissionReason(
-                        "读取 SD 卡游戏",
-                        "存放在外置存储上的游戏同样需要它。",
+                        "读取存储卡游戏",
+                        "放在存储卡或下载目录里的游戏同样需要它。",
                     )
                 }
             }
@@ -192,9 +232,9 @@ fun AllFilesAccessScreen(
             Spacer(Modifier.height(Sp.gutter))
 
             Text(
-                if (systemNeedsIt && !granted) {
-                    "不授权也能正常使用：首页、搜索、详情、网盘下载、收藏同步都不需要它。" +
-                        "只是模拟器相关的功能会不可用，之后可以在「设置」里随时补开。"
+                if (!granted) {
+                    "不授权也能正常使用：首页、搜索、详情、收藏同步都不需要它。" +
+                        "只是解压和扫描本地游戏会受限，之后可以在「设置」里随时补开。"
                 } else {
                     "应用不会上传你的任何文件，也不会读取与游戏无关的内容。"
                 },
@@ -211,16 +251,21 @@ fun AllFilesAccessScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp, vertical = 12.dp),
         ) {
-            if (systemNeedsIt && !granted) {
+            if (!granted) {
                 Button(
-                    onClick = onOpenSettings,
+                    onClick = {
+                        if (permanentlyDenied) onOpenSettings() else launcher.launch(STORAGE_PERMISSIONS)
+                    },
                     shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
                         .pressScale(),
                 ) {
-                    Text("去开启权限", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (permanentlyDenied) "去系统设置开启" else "允许访问存储",
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
                 Spacer(Modifier.height(Sp.item))
                 OutlinedButton(
@@ -234,7 +279,7 @@ fun AllFilesAccessScreen(
                 }
             } else {
                 Button(
-                    onClick = { onDone(granted) },
+                    onClick = { onDone(true) },
                     shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -246,7 +291,7 @@ fun AllFilesAccessScreen(
             }
             Spacer(Modifier.height(Sp.base))
             Text(
-                "此权限仅用于读写游戏文件，可在系统的「所有文件访问」页随时撤销",
+                "此权限仅用于读写游戏文件，可在 系统设置 → 应用 → GalAether → 权限 中随时撤销",
                 style = AppText.metaTiny,
                 color = MaterialTheme.colorScheme.outline,
                 textAlign = TextAlign.Center,

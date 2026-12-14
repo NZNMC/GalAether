@@ -9,12 +9,12 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- APK 一键安装 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- 智能归档:解压到 KRKR/ONS 模拟器目录(安卓 11+) -->
+    <!-- 备用通道：安卓 11+ 上用户若开了「所有文件访问」，同样放行存储访问（hasStorageAccess 会认） -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
-    <!-- 安卓 9 及以下:复制到公共下载目录 -->
-    <uses-permission
-        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
-        android:maxSdkVersion="28" />
+    <!-- targetSdk 28：各安卓版本都走旧式存储，运行时申请读写权限。
+         application 上的 requestLegacyExternalStorage 让安卓 10 也明确保持旧式存储（对其它版本无副作用） -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
 
     <!-- 检测模拟器是否已安装(安卓 11+ 包可见性) -->
     <queries>
@@ -24,6 +24,7 @@
 
     <application
         android:name=".GalAetherApp"
+        android:requestLegacyExternalStorage="true"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"

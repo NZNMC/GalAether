@@ -460,7 +460,7 @@ object ExtractManager {
         var reason: String? = null
         if (chosen != null) {
             prepareDir(File(chosen), name)?.let { return Target(it, null) }
-            reason = "你选的下载目录没法直接写入（可能是没开「所有文件访问」权限），"
+            reason = "你选的下载目录没法直接写入（可能是没开「存储」权限），"
         } else if (DownloadDir.isSet()) {
             reason = "没能找到你选的下载目录在手机上的真实位置，"
         } else if (sources.tempDir == null) {

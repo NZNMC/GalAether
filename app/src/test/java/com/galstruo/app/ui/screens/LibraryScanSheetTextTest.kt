@@ -80,7 +80,8 @@ class LibraryScanSheetTextTest {
     @Test fun unreadableOnlyNamesTheFolder() {
         val s = buildScanResultText(null, listOf("手机存储/A"))
         assertTrue(s.startsWith("有 1 个文件夹没法直接读取：「手机存储/A」。"))
-        assertTrue(s.contains("所有文件访问"))
+        assertTrue(s.contains("「存储」"))
+        assertFalse(s.contains("所有文件访问"))
         assertFalse(s.contains("没在这些文件夹里找到能玩的游戏"))
         assertFalse(s.startsWith("\n"))
     }

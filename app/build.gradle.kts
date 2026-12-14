@@ -53,7 +53,7 @@ android {
     defaultConfig {
         applicationId = "com.galstruo.app"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 28
         // 1.2.0：接入 Tyranor 引擎（GPL-2.0），可以直接在游戏库里启动本地 galgame
         versionCode = 44
         versionName = "1.7.3"
@@ -62,6 +62,14 @@ android {
         ndk {
             abiFilters += "arm64-v8a"
         }
+    }
+
+    // targetSdk 28 是刻意的：PC 游戏（Winlator 方案）要直接运行应用目录里的程序，
+    // targetSdk 29 及以上会被系统的 W^X 规则拦掉（Winlator / WinDroid 也都是 28）。
+    // ExpiredTargetSdkVersion 只是 Google Play 的上架要求，本应用只在 B 站分发，不走 Play，
+    // 所以只关这一条检查，其余 lint 照常生效。
+    lint {
+        disable += "ExpiredTargetSdkVersion"
     }
 
     buildTypes {
