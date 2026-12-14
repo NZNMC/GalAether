@@ -1901,10 +1901,10 @@ private const val LICENSE_TEXT =
     "【开源协议】\n" +
         "本应用整体采用 GNU General Public License v2.0（GPL-2.0）开源。\n" +
         "代码仓库：github.com/NZNMC/GalAether\n\n" +
-        "为什么是 GPL-2.0 而不是 MIT：\n" +
+        "为什么是 GPL-2.0：\n" +
         "本应用移植了 Tyranor-Next 的引擎模块（GPL-2.0）。GPL 的传染性\n" +
         "要求：凡是把 GPL 代码编译进同一程序的，整个程序都必须以 GPL 发布。\n" +
-        "因此本应用不能声明为 MIT。你可以自由使用、修改、再分发，\n" +
+        "本应用的原创代码也已统一为 GPL-2.0。你可以自由使用、修改、再分发，\n" +
         "但再分发时必须同样采用 GPL-2.0 并提供完整源码。\n\n" +
         "【本应用不提供游戏】\n" +
         "本应用是空壳工具，不含任何游戏本体、破解补丁或汉化补丁。\n" +

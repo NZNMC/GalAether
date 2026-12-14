@@ -2,29 +2,28 @@
 
 ## 结论先行
 
-**本项目从引入 Tyranor 引擎（`:engine` 模块）那一刻起，整体必须以 GPL-2.0 分发。**
+**GalAether 整个项目（包括 `app/` 原创代码）统一以 GPL-2.0 授权和分发。**
 
-原来的 MIT 许可不再覆盖本项目。
+- 根目录 `LICENSE` 与 `LICENSE-GPL-2.0` 均为 GPL-2.0 全文（内容完全相同）。
+- 项目早期 `app/` 曾使用 MIT 许可，自 1.7.4 起已由作者统一改为 GPL-2.0，MIT 原文仅作为历史记录保留在本文末尾。
 
 ---
 
 ## 为什么
 
-| 组件 | 原许可 |
+| 组件 | 许可 |
 |---|---|
-| GalAether 自身代码（`app/`） | MIT |
+| GalAether 自身代码（`app/`、`archive7z/` 等本项目原创模块） | **GPL-2.0**（早期为 MIT，已统一） |
 | Tyranor-Next 引擎（`engine/`） | **GPL-2.0** |
 
 两者被编译进**同一个 APK**、运行在**同一个进程组**里，通过直接函数调用交互（不是通过进程边界或网络协议）。这在法律上构成 GPL 意义上的「组合作品」（combined work）。
 
-GPL-2.0 第 2b 条要求：分发基于 GPL 程序的作品时，整个作品必须按 GPL 授权。
+GPL-2.0 第 2b 条要求：分发基于 GPL 程序的作品时，整个作品必须按 GPL 授权。为了避免「两套许可并存」带来的歧义，作者决定把本项目原创代码也统一为 GPL-2.0。
 
 ```
 MIT 代码 → 放进 GPL 项目   ✅ 允许（MIT 兼容 GPL）
 GPL 代码 → 放进 MIT 项目   ❌ 不允许（GPL 的传染性）
 ```
-
-我们是第二种情况。这不是「小心一点就行」，是许可的硬性条件。
 
 ---
 
@@ -32,12 +31,11 @@ GPL 代码 → 放进 MIT 项目   ❌ 不允许（GPL 的传染性）
 
 | 文件 | 内容 |
 |---|---|
-| `LICENSE` | MIT 原文 —— **只对 `app/` 目录下的 GalAether 原创代码有效** |
-| `LICENSE-GPL-2.0` | GPL-2.0 全文 —— 覆盖整个作品的分发 |
-| `engine/LICENSE` | 上游 Tyranor-Next 的 GPL-2.0 原文（随模块一起保留） |
+| `LICENSE` | GPL-2.0 全文 —— 覆盖整个项目 |
+| `LICENSE-GPL-2.0` | GPL-2.0 全文（与 `LICENSE` 相同，保留旧文件名以兼容已有引用） |
+| `engine/LICENSE` | 上游 Tyranor-Next 仓库根目录 `LICENSE` 原文（GPL-2.0，与上面两份逐字节相同） |
 
-实际分发时**以 GPL-2.0 为准**（更严格的那个约束生效）。
-保留 MIT 原文的作用是：如果将来移除 `engine/`，`app/` 部分可以回到 MIT。
+三份文件的 SHA-256 均为 `A00CEE1A368AC1E3EC40439BE4ADC4DEB66295D2622D8582EF9E6399574C25D3`。
 
 ---
 
@@ -50,7 +48,7 @@ GPL 代码 → 放进 MIT 项目   ❌ 不允许（GPL 的传染性）
 
 ### 对上游的修改
 
-移植过程中对 `engine/` 做了这些改动（全部在 `engine/build.gradle` 有注释）：
+移植过程中对 `engine/` 做了这些改动（第 1–4 条在 `engine/build.gradle` 有注释）：
 
 1. `compileSdk 36` → `37`（对齐本项目的 app 模块，避免 AAR metadata 冲突）
 2. 删除了挂在 `preBuild` 上的 `verifyGraphicsResources` 依赖
@@ -62,12 +60,15 @@ GPL 代码 → 放进 MIT 项目   ❌ 不允许（GPL 的传染性）
 4. 删除了 `engine/src/main/jniLibs/arm64-v8a/libandroidx.graphics.path.so`
    - 与 `androidx.graphics:graphics-path:1.1.0` 自带的同名库冲突
    - 内容相同，保留 AAR 里那份即可
+5. 新增 `engine/LICENSE`
+   - 内容为上游仓库根目录 `LICENSE`（tag `beta-1.75`）原文，未做任何修改
+   - 上游的 `engine/` 子目录本身没有许可文件，补上是为了让模块单独拿出去时也带着许可
 
 **没有修改任何引擎逻辑代码。** 所有 `.kt` / `.java` / `.cpp` 都是上游原样。
 
 ---
 
-## app 层新增的代码（GalAether 原创，但受 GPL-2.0 约束）
+## app 层新增的代码（GalAether 原创，GPL-2.0）
 
 为了把引擎接进来，在本项目里新写了这些文件：
 
@@ -78,8 +79,6 @@ GPL 代码 → 放进 MIT 项目   ❌ 不允许（GPL 的传染性）
 | `app/.../engine/GameScanner.kt` | 引擎识别（精简版，覆盖 12 个主流引擎） |
 | `app/.../engine/EngineType.kt` | 引擎枚举（从上游 app 层复制） |
 | `app/.../engine/plugin/EnginePluginBootstrap.kt` | nativeplugins 首次安装（从上游 app 层移植） |
-
-这些代码虽然是新写的，但因为与 GPL 代码静态链接成同一作品，**同样受 GPL-2.0 约束**。
 
 ---
 
@@ -93,12 +92,32 @@ GPL 代码 → 放进 MIT 项目   ❌ 不允许（GPL 的传染性）
 
 ---
 
-## 如果你需要保持 MIT
+## 历史记录：早期的 MIT 许可
 
-唯一合法的路径是**不把 GPL 代码编进同一个 APK**：
+1.7.4 之前，根目录 `LICENSE` 是下面这份 MIT 原文，名义上只覆盖 `app/` 原创代码。
+自 1.7.4 起作者已将其替换为 GPL-2.0，此处仅存档，**不再作为本项目任何部分的现行许可**。
+已经按 MIT 拿到旧版本代码的人，对那份旧代码享有的权利不受影响。
 
-- **跳板方案**：GalAether 发一个 Intent 给独立安装的 Tyranor APK。
-  两个 APK、两个进程、两个独立作品，GPL 不跨界。
-  代价：只能玩已经导入 Tyranor 库的游戏，体验割裂。
+```
+MIT License
 
-没有第三条路。GPL 的传染性在「静态链接 + 同进程」下是确定的。
+Copyright (c) 2026 NZNMC
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

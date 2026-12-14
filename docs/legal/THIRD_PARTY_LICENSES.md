@@ -33,7 +33,7 @@
 | 引擎内原生库 | libsndfile | **LGPL-2.1-or-later** | 静态链接，需提供重链接方式（已提供） |
 | 引擎内原生库 | FFmpeg 8.1.3 | **LGPL-2.1-or-later** | 静态链接，需提供源码与重链接方式（已提供） |
 | 引擎内原生库 | 各类图像/音频/字体处理库 | MIT / BSD / Apache-2.0 / MPL-2.0 / Unlicense / IPA-Font | 与 GPL-2.0 兼容 |
-| 应用层 | GalAether 原创代码 `app/` | 原 MIT，因组合成同一作品**实际按 GPL-2.0 分发** | — |
+| 应用层 | GalAether 原创代码 `app/` | **GPL-2.0**（早期为 MIT，自 1.7.4 起统一） | — |
 | 依赖库 | AndroidX / Compose / OkHttp 等 | Apache-2.0 | 与 GPL-2.0 兼容 |
 | 依赖库 | Gson / Coil / SNTP 等 | Apache-2.0 | 兼容 |
 | 依赖库 | slf4j | MIT | 兼容 |
@@ -443,14 +443,12 @@ UnRar License 的核心限制（源自 RAR 官方解压库条款）：
 
 | 要求 | 本项目如何满足 |
 |---|---|
-| 1. 显著声明使用了该字体 | **需在应用内实现**——见下方待办 |
+| 1. 显著声明使用了该字体 | ✅ 应用内「开源许可」文本（`LICENSE_TEXT`「【字体许可】」段）已写明；「法律与许可」页展示的本文档第五节也有说明 |
 | 2. 不修改字体 | 两个 `.ttf` 为原始文件，未做任何修改、未做子集化 |
 | 3. 不独立分发 | 字体嵌在 APK 内作为界面字体使用，不作为独立字体产品分发 |
 | 4. 保留版权声明与协议 | `docs/HarmonyOS_Sans_LICENSE.txt` 已随仓库分发；应在应用内「开源许可」页面可见 |
 
-> **⚠️ 待办（需 lead 确认）**：许可第 2 条第 1 款要求"在软件内以显著方式声明"。当前应用内的旧版 `LICENSE_TEXT`（在 `ThemeSettingsScreen.kt`）**未提及 HarmonyOS Sans**。建议在「法律与许可」页面的字体一栏明确写出：
->
-> > 本应用界面使用 HarmonyOS Sans 字体（Copyright 2021 Huawei Device Co., Ltd.），依 HarmonyOS Sans Fonts License Agreement 授权使用，未作修改。
+> ✅ **已处理（1.7.4 核对）**：应用内 `LICENSE_TEXT`（`ThemeSettingsScreen.kt`）已含「【字体许可】」段，写明本应用使用 HarmonyOS Sans SC 字体、依《HarmonyOS Sans Fonts License Agreement》授权使用；本文档第五节也在「法律与许可」页内可见。
 
 ---
 
@@ -492,7 +490,7 @@ cd /path/to/GalAether
 | 许可证 | 项目内路径 | 官方地址 |
 |---|---|---|
 | GPL-2.0 | `LICENSE-GPL-2.0` | https://www.gnu.org/licenses/old-licenses/gpl-2.0.html |
-| MIT（本项目原许可） | `LICENSE` | https://opensource.org/licenses/MIT |
+| MIT（本项目早期许可，已停用） | `NOTICE.md` 末尾存档 | https://opensource.org/licenses/MIT |
 | Apache-2.0 | —（各 AAR/jar 内 `META-INF/LICENSE`） | https://www.apache.org/licenses/LICENSE-2.0 |
 | LGPL-2.1 | `engine/xsystem4/licenses/libsndfile-COPYING-LGPL-2.1.txt` | https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html |
 | LGPL-2.0 | `engine/xsystem4/licenses/LGPL-2.0.txt` | https://www.gnu.org/licenses/old-licenses/lgpl-2.0.html |
@@ -522,10 +520,10 @@ cd /path/to/GalAether
 | 3 | 保留所有版权与许可声明 | GPL-2.0 §1 | ✅ 各许可文件随仓库/APK assets |
 | 4 | 标注对 GPL 代码的修改 | GPL-2.0 §2a | ✅ `engine/build.gradle` 注释 + `NOTICE.md` |
 | 5 | 提供 LGPL 库的重链接方式 | LGPL-2.1 §6 | ✅ `ffmpeg-source.txt` + `BUILD.md` + 完整构建脚本 |
-| 6 | 应用内展示开源许可清单 | 各许可的"保留声明"要求 | ⚠️ 当前应用内旧版 `LICENSE_TEXT` 内容过时（仍写 MIT），**需更新为本套文档内容** |
-| 7 | 应用内显著声明使用了 HarmonyOS Sans | HarmonyOS Sans License §2(1) | ❌ **未实现**，需补 |
+| 6 | 应用内展示开源许可清单 | 各许可的"保留声明"要求 | ✅ 1.7.4 起应用内 `LICENSE_TEXT` 已同步为 GPL-2.0；「法律与许可」页展示本套文档全文 |
+| 7 | 应用内显著声明使用了 HarmonyOS Sans | HarmonyOS Sans License §2(1) | ✅ 应用内 `LICENSE_TEXT`「【字体许可】」段已声明（1.7.4 核对） |
 | 8 | 不修改 HarmonyOS Sans 字体文件 | HarmonyOS Sans License §2(2) | ✅ 原始文件 |
-| 9 | 保留 MIT 原文（供将来移除 engine 时使用） | MIT | ✅ `LICENSE` 保留 |
+| 9 | 存档早期 MIT 原文 | MIT | ✅ 存档于 `NOTICE.md` 末尾；`LICENSE` 自 1.7.4 起为 GPL-2.0 全文 |
 | 10 | 不使用 junrar 实现 RAR 压缩 | UnRar License | ✅ 只做解压 |
 
 ---

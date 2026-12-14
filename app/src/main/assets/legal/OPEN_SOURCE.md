@@ -18,20 +18,20 @@ GalAether 以 **GNU General Public License version 2.0（GPL-2.0）** 分发。
 | **源码地址** | https://github.com/NZNMC/GalAether |
 | **当前版本** | `versionName 1.3.1` / `versionCode 35` |
 | **整体许可** | **GPL-2.0**（项目根目录 `LICENSE-GPL-2.0`） |
-| **`app/` 原始许可** | MIT（项目根目录 `LICENSE`，Copyright (c) 2026 NZNMC） |
+| **`app/` 许可** | GPL-2.0（项目根目录 `LICENSE`，Copyright (c) 2026 NZNMC；早期曾为 MIT，自 1.7.4 起统一为 GPL-2.0） |
 | **`engine/` 许可** | GPL-2.0（来自上游 Tyranor-Next） |
 | **作者** | NZNMC |
 | **联系邮箱** | 3835738392@qq.com |
 
-### 1.1 为什么是 GPL-2.0 而不是 MIT
+### 1.1 为什么是 GPL-2.0
 
-**结论：从引入 Tyranor 引擎（`engine/` 模块）那一刻起，整体必须以 GPL-2.0 分发。原来的 MIT 许可不再覆盖整个项目。**
+**结论：从引入 Tyranor 引擎（`engine/` 模块）那一刻起，整体必须以 GPL-2.0 分发。自 1.7.4 起，本项目原创代码也已由作者统一为 GPL-2.0。**
 
 原因（详见仓库根目录 `NOTICE.md`）：
 
 | 组件 | 原许可 |
 |---|---|
-| GalAether 自身代码（`app/`） | MIT |
+| GalAether 自身代码（`app/`） | GPL-2.0（早期为 MIT，自 1.7.4 起统一） |
 | Tyranor-Next 引擎（`engine/`） | **GPL-2.0** |
 
 两者被编译进**同一个 APK**、运行在**同一个进程**里，通过直接函数调用交互（不是通过进程边界或网络协议）。这在法律上构成 GPL 意义上的「组合作品」（combined work）。
@@ -49,8 +49,9 @@ GPL 代码 → 放进 MIT 项目   ❌ 不允许（GPL 的传染性）
 
 | 文件 | 内容 | 有效性 |
 |---|---|---|
-| `LICENSE` | MIT 原文 | **只对 `app/` 目录下的 GalAether 原创代码有效**（保留作用：若将来移除 `engine/`，`app/` 可回到 MIT） |
+| `LICENSE` | GPL-2.0 全文（与 `LICENSE-GPL-2.0` 逐字节相同） | **覆盖整个项目**（早期的 MIT 原文已存档于 `NOTICE.md` 末尾） |
 | `LICENSE-GPL-2.0` | GPL-2.0 全文（18,016 字节） | **覆盖整个作品的分发** |
+| `engine/LICENSE` | 上游 Tyranor-Next（tag `beta-1.75`）根目录 `LICENSE` 原文 | GPL-2.0，与上面两份逐字节相同 |
 | `NOTICE.md` | 许可构成说明与上游来源 | 说明性文档 |
 
 实际分发时**以 GPL-2.0 为准**（更严格的那个约束生效）。
@@ -333,7 +334,7 @@ gradlew.bat :app:assembleRelease --console=plain
 
 **Q：我能只把 `app/` 部分拿来用，按 MIT 授权吗？**
 
-只有在你**不包含 `engine/` 模块**的前提下。一旦 `engine/` 被链接进同一个 APK，整体就是 GPL-2.0。`LICENSE`（MIT）保留的意义是：如果将来有人从本项目中移除 `engine/`，`app/` 部分可以回到 MIT。
+不能。自 1.7.4 起，`app/` 原创代码已由作者统一为 GPL-2.0，不再单独按 MIT 授权。1.7.4 之前已按 MIT 发布的旧版本代码，按当时的 MIT 条款使用不受影响（MIT 原文存档于 `NOTICE.md` 末尾）。
 
 **Q：我要不要买什么授权？**
 
@@ -367,7 +368,7 @@ gradlew.bat :app:assembleRelease --console=plain
 
 | 陈述 | 依据文件 |
 |---|---|
-| 整体 GPL-2.0、MIT 适用范围 | `NOTICE.md`、`LICENSE`、`LICENSE-GPL-2.0`、`settings.gradle.kts`（`:engine` 模块声明） |
+| 整体 GPL-2.0、早期 MIT 的存档 | `NOTICE.md`、`LICENSE`、`LICENSE-GPL-2.0`、`settings.gradle.kts`（`:engine` 模块声明） |
 | 上游来源与 tag | `NOTICE.md`（`SIRENA-Core/Tyranor-Next`，`beta-1.75`） |
 | 代码规模 123/376/22/29 | `NOTICE.md` |
 | 对上游的 4 项修改 | `NOTICE.md`、`engine/build.gradle` 注释 |
@@ -389,8 +390,8 @@ gradlew.bat :app:assembleRelease --console=plain
 | 1 | 版本号 | `app/build.gradle.kts`：`versionName 1.3.1` / `versionCode 35` | `HANDOFF.md` 写 1.0.7 / versionCode 30；`README.md` 未写版本 | 以 `build.gradle.kts` 为准 |
 | 2 | Gradle 版本 | wrapper：9.5.1 | `HANDOFF.md` §3 写 8.9，且给出 `/d/gradle/gradle-8.9/bin/gradle.bat` 路径 | 以 wrapper 为准 |
 | 3 | compileSdk | 37 (+ minor 1) | `README.md` 写 compileSdk 34 | 以 `build.gradle.kts` 为准 |
-| 4 | 整体许可 | GPL-2.0 | `README.md` §许可写 MIT；`ThemeSettingsScreen.kt` 的 `LICENSE_TEXT` 也写 MIT；应用内「开源许可」弹窗仍展示 MIT 文本 | 以 `NOTICE.md` + `LICENSE-GPL-2.0` 为准，`README.md` 与应用内文本**待更新** |
-| 5 | `engine/LICENSE` 文件 | **不存在** | `NOTICE.md` 文件对应表写「`engine/LICENSE`：上游 Tyranor-Next 的 GPL-2.0 原文（随模块一起保留）」 | 已核实 `D:\galstruo\engine\LICENSE` 不存在；GPL-2.0 全文在根目录 `LICENSE-GPL-2.0`。`NOTICE.md` 此项**待修正** |
+| 4 | 整体许可 | GPL-2.0 | `README.md` §许可写 MIT；`ThemeSettingsScreen.kt` 的 `LICENSE_TEXT` 也写 MIT；应用内「开源许可」弹窗仍展示 MIT 文本 | 1.7.4 已统一：`LICENSE` 改为 GPL-2.0 全文，`README.md` 与应用内文本已同步 |
+| 5 | `engine/LICENSE` 文件 | 原先不存在，1.7.4 已补 | `NOTICE.md` 文件对应表写「`engine/LICENSE`：上游 Tyranor-Next 的 GPL-2.0 原文（随模块一起保留）」 | 1.7.4 已补上 `engine/LICENSE`（上游 `beta-1.75` 根目录 `LICENSE` 原文），`NOTICE.md` 已同步 |
 | 6 | 依赖库许可 | junrar = UnRar License；xz = 0BSD；kyant0 = Apache-2.0 | `build.gradle.kts` 注释写 junrar「纯 Java」（未提许可）；应用内 `LICENSE_TEXT` 列 Coil 为 Apache-2.0（正确），但漏了 junrar/xz/kyant0 | 以 POM 声明为准，详见 `THIRD_PARTY_LICENSES.md` |
 | 7 | 应用内法律文本 | `ThemeSettingsScreen.kt` 只有 3 个弹窗（隐私政策 / 开源许可 / 免责声明），内容为旧版简写 | — | 建议替换为本套 5 份文档，见 `INDEX.md` 第四节 |
 

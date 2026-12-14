@@ -127,7 +127,7 @@ GPL-2.0 授予的是代码层面的权利，**不包括**对"GalAether"名称、
 
 ### 5.1 应用代码
 
-- **GalAether 原创代码**（`app/` 目录下由 NZNMC 编写的部分）：原始许可为 MIT，但因与 GPL-2.0 的引擎模块组合成同一作品，**实际分发以 GPL-2.0 为准**。Copyright (c) 2026 NZNMC。
+- **GalAether 原创代码**（`app/` 目录下由 NZNMC 编写的部分）：以 **GPL-2.0** 授权（早期曾为 MIT，自 1.7.4 起由作者统一为 GPL-2.0）。Copyright (c) 2026 NZNMC。
 - **Tyranor-Next 引擎模块**（`engine/` 目录）：Copyright 归上游 `SIRENA-Core/Tyranor-Next` 项目及其贡献者，GPL-2.0。
 - **第三方开源库**：各自版权与许可，清单见《第三方开源许可》。
 

@@ -101,11 +101,12 @@ gradlew assembleDebug
 
 本应用整体采用 [GPL-2.0](LICENSE-GPL-2.0) 开源。
 
-### 为什么是 GPL-2.0 而不是 MIT
+### 为什么是 GPL-2.0
 
 本应用移植了 [Tyranor-Next](https://github.com/SIRENA-Core/Tyranor-Next)（tag `beta-1.75`）的引擎模块，
 该模块是 GPL-2.0。GPL 的传染性要求：凡是把 GPL 代码编译进同一程序的，
-整个程序都必须以 GPL 发布。因此本应用**不能**声明为 MIT。
+整个程序都必须以 GPL 发布。
+项目早期 `app/` 原创代码曾使用 MIT，自 1.7.4 起作者已将其统一为 GPL-2.0（MIT 原文仅存档于 [NOTICE.md](NOTICE.md)）。
 
 ### 你可以做什么
 
