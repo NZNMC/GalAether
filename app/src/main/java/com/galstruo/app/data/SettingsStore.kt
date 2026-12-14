@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.galstruo.app.data.library.SpoilerGate
 import kotlinx.coroutines.flow.Flow
@@ -41,6 +42,13 @@ data class UiSettings(
     val proxyEnabled: Boolean = false,  // 网络代理开关
     val proxyHost: String = "",         // 代理地址(不含端口)
     val proxyPort: Int = 7890,          // 代理端口
+    /**
+     * 游戏库「扫描」要扫的文件夹（系统文件夹选择器返回的 uri 字符串）。
+     *
+     * 和 [downloadUri] 一样是**本机事实**：不进 forBackup 白名单、applyAll 不写、
+     * SyncData.apply 回填本机值 —— 别的手机上的文件夹地址在这台手机上没有意义。
+     */
+    val scanDirs: List<String> = emptyList(),
     val downloadUri: String = "",       // 自选下载目录(系统文件夹选择器返回的 uri 字符串)
     val onboardingDone: Boolean = false, // 新手引导是否已完成(首次启动展示一次)
 
@@ -352,6 +360,7 @@ class SettingsStore(private val context: Context) {
             proxyHost = p[KEY_PROXY_HOST] ?: "",
             proxyPort = p[KEY_PROXY_PORT] ?: 7890,
             downloadUri = p[KEY_DOWNLOAD_URI] ?: "",
+            scanDirs = p[KEY_SCAN_DIRS]?.sorted() ?: emptyList(),
             onboardingDone = p[KEY_ONBOARDING_DONE] ?: false,
             allFilesPrompted = p[KEY_ALL_FILES_PROMPTED] ?: false,
             fontSize = enumOr(p[KEY_FONT_SIZE], FontSize.NORMAL),
@@ -472,6 +481,17 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setDownloadUri(uri: String) {
         context.dataStore.edit { it[KEY_DOWNLOAD_URI] = uri }
+    }
+
+    /** 游戏库「扫描」：记住一个要扫的文件夹（重复添加只算一个） */
+    suspend fun addScanDir(uri: String) {
+        if (uri.isBlank()) return
+        context.dataStore.edit { it[KEY_SCAN_DIRS] = (it[KEY_SCAN_DIRS] ?: emptySet()) + uri }
+    }
+
+    /** 游戏库「扫描」：不再扫这个文件夹 */
+    suspend fun removeScanDir(uri: String) {
+        context.dataStore.edit { it[KEY_SCAN_DIRS] = (it[KEY_SCAN_DIRS] ?: emptySet()) - uri }
     }
 
     suspend fun setOnboardingDone(done: Boolean) {
@@ -746,6 +766,8 @@ class SettingsStore(private val context: Context) {
         val KEY_PROXY_HOST = stringPreferencesKey("proxy_host")
         val KEY_PROXY_PORT = intPreferencesKey("proxy_port")
         val KEY_DOWNLOAD_URI = stringPreferencesKey("download_uri")
+        /** 扫描文件夹：本机事实，**不要**加进 applyAll() 或 forBackup() 白名单 */
+        val KEY_SCAN_DIRS = stringSetPreferencesKey("scan_dirs")
         val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
 
     /**

@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -32,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.galstruo.app.data.ListStyle
+import com.galstruo.app.data.SettingsStore
 import com.galstruo.app.data.UiSettings
 import com.galstruo.app.data.library.LibraryEntry
 import com.galstruo.app.data.library.LibraryStore
@@ -112,6 +114,12 @@ fun LibraryScreen(
      * 传 null 时游戏库不显示「开始游戏」按钮（详情页的库视图用得上）。
      */
     onLaunchGame: ((LibraryEntry) -> Unit)? = null,
+    /**
+     * 「扫描」要读写扫描文件夹列表。
+     *
+     * 传 null 时不显示扫描按钮（没有地方记住文件夹）。
+     */
+    settings: SettingsStore? = null,
 ) {
     val entries by LibraryStore.entries.collectAsStateWithLifecycle()
 
@@ -182,6 +190,10 @@ fun LibraryScreen(
 
     var sortMenuOpen by remember { mutableStateOf(false) }
 
+    // 「扫描」面板开没开
+    var scanOpen by remember { mutableStateOf(false) }
+    val openScan: (() -> Unit)? = if (settings != null) { { scanOpen = true } } else null
+
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     val scrollOffset by remember {
@@ -239,6 +251,13 @@ fun LibraryScreen(
                     title = "游戏库",
                     subtitle = "在详情页「我的记录」里选状态，游戏会出现在这里",
                     actions = {
+                        if (openScan != null) {
+                            SpringIconAction(
+                                icon = Icons.Rounded.FolderOpen,
+                                desc = "扫描游戏文件夹",
+                                onClick = openScan,
+                            )
+                        }
                         SpringIconAction(
                             icon = Icons.Rounded.Insights,
                             desc = "数据统计",
@@ -292,6 +311,7 @@ fun LibraryScreen(
                         count = shown.size,
                         total = entries.size,
                         onOpenStats = onOpenStats,
+                        onOpenScan = openScan,
                         modifier = Modifier.padding(bottom = Sp.item),
                     )
                 }
@@ -314,6 +334,7 @@ fun LibraryScreen(
                         // 只有回调非 null 且这一项确实有本地文件时才传，
                         // GameGridCell 内部也会再判 `entry.canLaunch`。
                         onLaunch = onLaunchGame?.let { launch -> { launch(e) } },
+                        showExtract = true,
                     )
                 }
             }
@@ -333,6 +354,7 @@ fun LibraryScreen(
                         count = shown.size,
                         total = entries.size,
                         onOpenStats = onOpenStats,
+                        onOpenScan = openScan,
                         modifier = Modifier.padding(bottom = Sp.item),
                     )
                 }
@@ -346,6 +368,7 @@ fun LibraryScreen(
                         // 导致「游戏库里直接启动本地游戏」这个功能整条链路
                         // 从 UI 层就是断的（引擎、数据层都写好了，唯独按钮不存在）。
                         onLaunch = onLaunchGame?.let { launch -> { launch(e) } },
+                        showExtract = true,
                     )
                     RowDivider()
                 }
@@ -408,6 +431,16 @@ fun LibraryScreen(
         // 不会有人去读文档）。点一下弹菜单更直白。
         // 代价是多一次点击才能进详情，但菜单里第一条就是"打开详情"，
         // 所以实际路径没变长。
+        // 「扫描」面板
+        if (scanOpen && settings != null) {
+            LibraryScanSheet(
+                scanDirs = uiSettings.scanDirs,
+                downloadUri = uiSettings.downloadUri,
+                settings = settings,
+                onDismiss = { scanOpen = false },
+            )
+        }
+
         actionTarget?.let { target ->
             androidx.compose.material3.ModalBottomSheet(
                 onDismissRequest = { actionTarget = null },
@@ -507,11 +540,19 @@ private fun LibraryTitleBlock(
     total: Int,
     onOpenStats: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenScan: (() -> Unit)? = null,
 ) {
     ScrollTitle(
         title = "游戏库",
         subtitle = if (count == total) "共 $total 部" else "$count / $total 部",
         actions = {
+            if (onOpenScan != null) {
+                SpringIconAction(
+                    icon = Icons.Rounded.FolderOpen,
+                    desc = "扫描游戏文件夹",
+                    onClick = onOpenScan,
+                )
+            }
             SpringIconAction(
                 icon = Icons.Rounded.Insights,
                 desc = "数据统计",

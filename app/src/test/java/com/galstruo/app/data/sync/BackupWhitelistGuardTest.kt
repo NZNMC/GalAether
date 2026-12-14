@@ -61,6 +61,7 @@ class BackupWhitelistGuardTest {
         "proxyHost",
         "proxyPort",
         "downloadUri",
+        "scanDirs",
         // ---- 本机状态 ----
         "onboardingDone",
         "lastSyncAt",
@@ -141,6 +142,10 @@ class BackupWhitelistGuardTest {
             val current = default.asString
             val other = constants.firstOrNull { it.name != current }?.name ?: current
             return com.google.gson.JsonPrimitive(other)
+        }
+        // 列表/集合字段(如 scanDirs):换成一个含哨兵元素的非空数组
+        if (default.isJsonArray) {
+            return com.google.gson.JsonArray().apply { add("__SENTINEL__") }
         }
         val p = default.asJsonPrimitive
         return when {
@@ -224,7 +229,11 @@ class BackupWhitelistGuardTest {
         // - 47 = 22 + 25  (新增 allFilesPrompted，刻意排除 ——
         //                  「所有文件访问」引导状态是本机事实。
         //                  进备份数不变（22），排除数 24 → 25）
-        assertEquals("UiSettings 字段数变了 —— 请确认新字段的归属", 47, all)
+        // - 48 = 22 + 26  (新增 scanDirs，刻意排除 ——
+        //                  游戏库扫描文件夹是本机 SAF 授权路径，
+        //                  换设备后授权失效，和 downloadUri 同理。
+        //                  进备份数不变（22），排除数 25 → 26）
+        assertEquals("UiSettings 字段数变了 —— 请确认新字段的归属", 48, all)
     }
 
     // ============================================================
@@ -249,7 +258,7 @@ class BackupWhitelistGuardTest {
     fun `本机路径与引导状态不进备份`() {
         // downloadUri 是本机 SAF 路径(能反推文件结构);
         // onboardingDone 跟着同步会把新设备的新手引导翻回未完成
-        listOf("downloadUri", "onboardingDone", "lastSyncAt", "proxyHost").forEach { name ->
+        listOf("downloadUri", "scanDirs", "onboardingDone", "lastSyncAt", "proxyHost").forEach { name ->
             assertFalse("$name 是设备本地状态,不该跨设备同步", survivesBackup(name))
         }
     }
@@ -328,6 +337,8 @@ class BackupWhitelistGuardTest {
         "webdavEnabled", "webdavUrl", "webdavUser", "webdavPassword",
         // 本机网络 / 路径
         "proxyEnabled", "proxyHost", "proxyPort", "downloadUri",
+        // 游戏库「扫描」文件夹列表(本机 SAF 授权路径)
+        "scanDirs",
         // 外部服务配置
         "netdiskHost", "nextMoeKey",
         // 本机外观形态

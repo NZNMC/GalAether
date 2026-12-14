@@ -121,6 +121,26 @@ data class DownloadRecord(
 
     /** 游戏封面 URL（透传给游戏库条目，否则库里是灰块） */
     val coverUrl: String? = null,
+
+    // ============================================================
+    // 文件最终所在位置（1.7.2：用户报「选了下载目录，文件还是下到原来的地方」）
+    // ============================================================
+    //
+    // 以前文件永远在应用私有目录 downloads/ 里，压缩包更是直接跳过「复制到
+    // 用户选的目录」这一步。现在下载完成后会把文件搬到用户选的目录，
+    // 这里记下搬过去之后的**真实路径**，解压 / 打开 / 判断文件是否还在都看它。
+    //
+    // ## 为什么必须可空
+    // Gson 反序列化不走 Kotlin 构造函数，旧 JSON 没有这个字段时读出来是 null，
+    // 不是默认值。null 正好表示「旧记录 / 文件仍在应用私有目录」，语义安全。
+    /** 文件搬到用户目录后的绝对路径。null = 仍在应用私有目录（或旧版本记录） */
+    val savedPath: String? = null,
+
+    /**
+     * 通过系统文件夹接口（SAF）写入时得到的 content:// 地址。
+     * 应用按路径读不到用户文件夹时，解压 / 打开就靠它。null = 没有（同样必须可空，理由同上）
+     */
+    val savedUri: String? = null,
 ) {
     val id: String get() = url.hashCode().toString()
 
@@ -230,14 +250,15 @@ object DownloadManager {
     /** 删除记录(并清理残留源文件) */
     fun removeRecord(url: String) {
         val rec = _records.value.find { it.url == url }
-        rec?.let { recordFile(it).delete() }
+        // 只清应用私有目录的残留；用户目录里的文件不在这里删（避免误删用户的东西）
+        rec?.let { privateFile(it).delete() }
         _records.value = _records.value.filterNot { it.url == url }
         saveRecords()
     }
 
     /** 清空所有已完成记录(未归档的源文件一并删除,失败记录保留) */
     fun clearDoneRecords() {
-        _records.value.filter { it.state == "DONE" }.forEach { recordFile(it).delete() }
+        _records.value.filter { it.state == "DONE" }.forEach { privateFile(it).delete() }
         _records.value = _records.value.filterNot { it.state == "DONE" }
         saveRecords()
     }
@@ -248,9 +269,30 @@ object DownloadManager {
         saveRecords()
     }
 
-    /** 记录对应的源文件(应用下载目录内) */
-    fun recordFile(record: DownloadRecord): File =
+    /**
+     * 记录对应的文件：优先用户目录里的那份（[DownloadRecord.savedPath]），
+     * 不存在时退回应用私有目录。
+     */
+    fun recordFile(record: DownloadRecord): File {
+        record.savedPath?.let { path ->
+            val f = File(path)
+            if (f.isFile) return f
+        }
+        return privateFile(record)
+    }
+
+    /** 记录在应用私有下载目录里的那份文件（不管有没有搬走） */
+    fun privateFile(record: DownloadRecord): File =
         fileOf(DownloadTask(record.id, record.fileName, record.typeLabel, record.url))
+
+    /**
+     * 文件已成功搬到用户目录：记下真实路径 / content 地址并标记已归档。
+     * 只在**校验过长度**之后调用。
+     */
+    fun markSaved(url: String, path: String?, uri: String?) {
+        val rec = _records.value.find { it.url == url } ?: return
+        upsertRecord(rec.copy(savedPath = path, savedUri = uri, archived = true))
+    }
 
     /** 开始下载一个资源文件(同 URL 已在任务列表中则忽略) */
     fun start(

@@ -1,0 +1,642 @@
+{
+  "version": 1,
+  "generator": "archive7z/tools/make_fixtures.py",
+  "seed": 20261212,
+  "passwords": {
+    "right": "galaether123",
+    "cjk": "galaether-\u6d4b\u8bd5",
+    "wrong": "wrong-password"
+  },
+  "tools": {
+    "sevenZip": "7-Zip 26.02 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-06-25",
+    "rar": "RAR 7.23 x64   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026"
+  },
+  "trees": {
+    "wrapped": {
+      "game": "<dir>",
+      "game/data": "<dir>",
+      "game/data/bgm.bin": "faa5bfe9ca8ac0f1430c1c0439d5a4103af1f0ef69001516ee6ef776bff3f772",
+      "game/data/script.ks": "a8e59ce1f6ed7346361105a325e84c0362d04601d5a382d441e25a959a7e7a53",
+      "game/empty_dir": "<dir>",
+      "game/start.txt": "0c6137aba25929441dc2223b6b7e9dc814a4afcf5cca3d5fa588542795a16740",
+      "game/zero.bin": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "game/\u65e5\u672c\u8a9e": "<dir>",
+      "game/\u65e5\u672c\u8a9e/\u30bb\u30fc\u30d6.dat": "4bbe500d41a877e386862d4dcb625ad833f76d1ec71c8f5493b1d3e05f87840d"
+    },
+    "flat": {
+      "data": "<dir>",
+      "data/bgm.bin": "faa5bfe9ca8ac0f1430c1c0439d5a4103af1f0ef69001516ee6ef776bff3f772",
+      "data/script.ks": "a8e59ce1f6ed7346361105a325e84c0362d04601d5a382d441e25a959a7e7a53",
+      "empty_dir": "<dir>",
+      "start.txt": "0c6137aba25929441dc2223b6b7e9dc814a4afcf5cca3d5fa588542795a16740",
+      "zero.bin": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "\u65e5\u672c\u8a9e": "<dir>",
+      "\u65e5\u672c\u8a9e/\u30bb\u30fc\u30d6.dat": "4bbe500d41a877e386862d4dcb625ad833f76d1ec71c8f5493b1d3e05f87840d"
+    },
+    "sjis": {
+      "game": "<dir>",
+      "game/start.txt": "97c87e283737788fa968fb0383fee73284b288fd20d3189e2d91c905cef7fadd",
+      "game/\u30bd\u30d5\u30c8.txt": "99202055b4a3c1db1ce3dfe3e2b1bf41e0447f0f106573ab4e31de11d68cc4cf",
+      "game/\u65e5\u672c\u8a9e": "<dir>",
+      "game/\u65e5\u672c\u8a9e/\u30bb\u30fc\u30d6.dat": "38a65168bb2e7c33c0db4a50ae48e1c77a5ea75d6194dc04290909100af49688",
+      "game/\u8868\u793a.dat": "0186ba3e55572a83d25c0ef3883636d8308c09aa40e9f367f82a408661ee5c12"
+    },
+    "gbk": {
+      "game": "<dir>",
+      "game/start.txt": "2a4bc57a299cdec9b54350a178e0b0116f33a28f57f61712281973973888b5f1",
+      "game/\u4e2d\u6587": "<dir>",
+      "game/\u4e2d\u6587/\u5b58\u6863.dat": "14258dd5abdfe5d65565227429b4a4736b7e33239aafc4051f14a485d2f62624",
+      "game/\u8bf4\u660e.txt": "00d75b5176b48ccc71d91bcc1d7b90fc2820429b1629b77fd1d5f4c5dcee4f6d"
+    },
+    "unsafe": {
+      "ok.txt": "9ab688656add538d0d23a25567a4bc8d2a6ff5db8859b8377cfe8a25bf4240a0"
+    }
+  },
+  "fixtures": [
+    {
+      "name": "plain.zip",
+      "group": "basic",
+      "open": "plain.zip",
+      "files": [
+        "plain.zip"
+      ],
+      "tree": "wrapped",
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "OK"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "plain.7z",
+      "group": "basic",
+      "open": "plain.7z",
+      "files": [
+        "plain.7z"
+      ],
+      "tree": "wrapped",
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "OK"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "flat.zip",
+      "group": "basic",
+      "open": "flat.zip",
+      "files": [
+        "flat.zip"
+      ],
+      "tree": "flat",
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "OK"
+          ]
+        }
+      ],
+      "note": "\u6ca1\u6709\u5916\u5c42\u6587\u4ef6\u5939"
+    },
+    {
+      "name": "rar5.rar",
+      "group": "basic",
+      "open": "rar5.rar",
+      "files": [
+        "rar5.rar"
+      ],
+      "tree": "wrapped",
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "OK"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "split7z.7z.001",
+      "group": "split",
+      "open": "split7z.7z.001",
+      "files": [
+        "split7z.7z.001",
+        "split7z.7z.002",
+        "split7z.7z.003"
+      ],
+      "tree": "wrapped",
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "OK"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "splitzip.zip.001",
+      "group": "split",
+      "open": "splitzip.zip.001",
+      "files": [
+        "splitzip.zip.001",
+        "splitzip.zip.002",
+        "splitzip.zip.003"
+      ],
+      "tree": "wrapped",
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "OK"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "splitrar5.part1.rar",
+      "group": "split",
+      "open": "splitrar5.part1.rar",
+      "files": [
+        "splitrar5.part1.rar",
+        "splitrar5.part2.rar",
+        "splitrar5.part3.rar"
+      ],
+      "tree": "wrapped",
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "OK"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pwd.7z",
+      "group": "password",
+      "open": "pwd.7z",
+      "files": [
+        "pwd.7z"
+      ],
+      "tree": "wrapped",
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "NEED_PASSWORD"
+          ]
+        },
+        {
+          "password": "wrong-password",
+          "expect": [
+            "WRONG_PASSWORD"
+          ]
+        },
+        {
+          "password": "galaether123",
+          "expect": [
+            "OK"
+          ]
+        }
+      ],
+      "note": "\u53ea\u52a0\u5bc6\u5185\u5bb9\uff0c\u6587\u4ef6\u540d\u53ef\u89c1"
+    },
+    {
+      "name": "pwd_he.7z",
+      "group": "password",
+      "open": "pwd_he.7z",
+      "files": [
+        "pwd_he.7z"
+      ],
+      "tree": "wrapped",
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "NEED_PASSWORD"
+          ]
+        },
+        {
+          "password": "wrong-password",
+          "expect": [
+            "WRONG_PASSWORD"
+          ]
+        },
+        {
+          "password": "galaether123",
+          "expect": [
+            "OK"
+          ]
+        }
+      ],
+      "note": "\u8fde\u6587\u4ef6\u540d\u4e00\u8d77\u52a0\u5bc6"
+    },
+    {
+      "name": "pwd_cjk.7z",
+      "group": "password",
+      "open": "pwd_cjk.7z",
+      "files": [
+        "pwd_cjk.7z"
+      ],
+      "tree": "wrapped",
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "NEED_PASSWORD"
+          ]
+        },
+        {
+          "password": "wrong-password",
+          "expect": [
+            "WRONG_PASSWORD"
+          ]
+        },
+        {
+          "password": "galaether-\u6d4b\u8bd5",
+          "expect": [
+            "OK"
+          ]
+        }
+      ],
+      "note": "\u4e2d\u6587\u5bc6\u7801"
+    },
+    {
+      "name": "pwd_split7z.7z.001",
+      "group": "password",
+      "open": "pwd_split7z.7z.001",
+      "files": [
+        "pwd_split7z.7z.001",
+        "pwd_split7z.7z.002",
+        "pwd_split7z.7z.003"
+      ],
+      "tree": "wrapped",
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "NEED_PASSWORD"
+          ]
+        },
+        {
+          "password": "wrong-password",
+          "expect": [
+            "WRONG_PASSWORD"
+          ]
+        },
+        {
+          "password": "galaether123",
+          "expect": [
+            "OK"
+          ]
+        }
+      ],
+      "note": "\u5206\u5377\u52a0\u5bc6\u7801"
+    },
+    {
+      "name": "pwd_zipcrypto.zip",
+      "group": "password",
+      "open": "pwd_zipcrypto.zip",
+      "files": [
+        "pwd_zipcrypto.zip"
+      ],
+      "tree": "wrapped",
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "NEED_PASSWORD"
+          ]
+        },
+        {
+          "password": "wrong-password",
+          "expect": [
+            "WRONG_PASSWORD",
+            "CORRUPT"
+          ]
+        },
+        {
+          "password": "galaether123",
+          "expect": [
+            "OK"
+          ]
+        }
+      ],
+      "note": "\u4f20\u7edf zip \u52a0\u5bc6\uff0c\u9519\u8bef\u5bc6\u7801\u53ef\u80fd\u53ea\u8868\u73b0\u4e3a\u6570\u636e\u635f\u574f"
+    },
+    {
+      "name": "pwd_aes.zip",
+      "group": "password",
+      "open": "pwd_aes.zip",
+      "files": [
+        "pwd_aes.zip"
+      ],
+      "tree": "wrapped",
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "NEED_PASSWORD"
+          ]
+        },
+        {
+          "password": "wrong-password",
+          "expect": [
+            "WRONG_PASSWORD"
+          ]
+        },
+        {
+          "password": "galaether123",
+          "expect": [
+            "OK"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pwd_rar5.rar",
+      "group": "password",
+      "open": "pwd_rar5.rar",
+      "files": [
+        "pwd_rar5.rar"
+      ],
+      "tree": "wrapped",
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "NEED_PASSWORD"
+          ]
+        },
+        {
+          "password": "wrong-password",
+          "expect": [
+            "WRONG_PASSWORD"
+          ]
+        },
+        {
+          "password": "galaether123",
+          "expect": [
+            "OK"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pwd_rar5_hp.rar",
+      "group": "password",
+      "open": "pwd_rar5_hp.rar",
+      "files": [
+        "pwd_rar5_hp.rar"
+      ],
+      "tree": "wrapped",
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "NEED_PASSWORD"
+          ]
+        },
+        {
+          "password": "wrong-password",
+          "expect": [
+            "WRONG_PASSWORD"
+          ]
+        },
+        {
+          "password": "galaether123",
+          "expect": [
+            "OK"
+          ]
+        }
+      ],
+      "note": "\u8fde\u6587\u4ef6\u540d\u4e00\u8d77\u52a0\u5bc6"
+    },
+    {
+      "name": "pwd_rar5_cjk.rar",
+      "group": "password",
+      "open": "pwd_rar5_cjk.rar",
+      "files": [
+        "pwd_rar5_cjk.rar"
+      ],
+      "tree": "wrapped",
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "NEED_PASSWORD"
+          ]
+        },
+        {
+          "password": "wrong-password",
+          "expect": [
+            "WRONG_PASSWORD"
+          ]
+        },
+        {
+          "password": "galaether-\u6d4b\u8bd5",
+          "expect": [
+            "OK"
+          ]
+        }
+      ],
+      "note": "\u4e2d\u6587\u5bc6\u7801"
+    },
+    {
+      "name": "corrupt.7z",
+      "group": "broken",
+      "open": "corrupt.7z",
+      "files": [
+        "corrupt.7z"
+      ],
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "CORRUPT"
+          ]
+        }
+      ],
+      "note": "\u4e2d\u95f4 16 \u5b57\u8282\u88ab\u6539\u574f"
+    },
+    {
+      "name": "missing_mid7z.7z.001",
+      "group": "broken",
+      "open": "missing_mid7z.7z.001",
+      "files": [
+        "missing_mid7z.7z.001",
+        "missing_mid7z.7z.003"
+      ],
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "MISSING_VOLUME"
+          ]
+        }
+      ],
+      "missingVolume": "missing_mid7z.7z.002"
+    },
+    {
+      "name": "missing_tail7z.7z.001",
+      "group": "broken",
+      "open": "missing_tail7z.7z.001",
+      "files": [
+        "missing_tail7z.7z.001",
+        "missing_tail7z.7z.002"
+      ],
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "MISSING_VOLUME",
+            "CORRUPT"
+          ]
+        }
+      ],
+      "missingVolume": "missing_tail7z.7z.003"
+    },
+    {
+      "name": "not_archive.7z",
+      "group": "broken",
+      "open": "not_archive.7z",
+      "files": [
+        "not_archive.7z"
+      ],
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "NOT_ARCHIVE"
+          ]
+        }
+      ],
+      "note": "\u6269\u5c55\u540d\u662f 7z\uff0c\u5185\u5bb9\u662f\u7eaf\u6587\u672c"
+    },
+    {
+      "name": "truncated.rar",
+      "group": "broken",
+      "open": "truncated.rar",
+      "files": [
+        "truncated.rar"
+      ],
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "CORRUPT"
+          ]
+        }
+      ],
+      "note": "\u53ea\u4fdd\u7559\u524d 60%"
+    },
+    {
+      "name": "missing_tail_rar5.part1.rar",
+      "group": "broken",
+      "open": "missing_tail_rar5.part1.rar",
+      "files": [
+        "missing_tail_rar5.part1.rar",
+        "missing_tail_rar5.part2.rar"
+      ],
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "MISSING_VOLUME"
+          ]
+        }
+      ],
+      "missingVolume": "missing_tail_rar5.part3.rar"
+    },
+    {
+      "name": "sjis.zip",
+      "group": "encoding",
+      "open": "sjis.zip",
+      "files": [
+        "sjis.zip"
+      ],
+      "tree": "sjis",
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "OK"
+          ]
+        }
+      ],
+      "encoding": "cp932",
+      "namesKnownIssue": true,
+      "note": "\u65e5\u6587 Windows \u6253\u7684\u8001 zip\uff0c\u542b\u7b2c\u4e8c\u5b57\u8282\u4e3a 0x5C \u7684\u5b57"
+    },
+    {
+      "name": "gbk.zip",
+      "group": "encoding",
+      "open": "gbk.zip",
+      "files": [
+        "gbk.zip"
+      ],
+      "tree": "gbk",
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "OK"
+          ]
+        }
+      ],
+      "encoding": "gbk",
+      "namesKnownIssue": true,
+      "note": "\u4e2d\u6587 Windows \u6253\u7684\u8001 zip"
+    },
+    {
+      "name": "unsafe.zip",
+      "group": "unsafe",
+      "open": "unsafe.zip",
+      "files": [
+        "unsafe.zip"
+      ],
+      "tree": "unsafe",
+      "cases": [
+        {
+          "password": null,
+          "expect": [
+            "OK"
+          ]
+        }
+      ],
+      "treeExact": false,
+      "expectSkippedUnsafe": 2,
+      "mustExist": [
+        "ok.txt"
+      ],
+      "mustNotExist": [
+        "../evil.txt",
+        "../evil2.txt",
+        "evil.txt",
+        "evil2.txt"
+      ]
+    }
+  ],
+  "skipped": [
+    {
+      "name": "rar4",
+      "reason": "Rar.exe \u8fd4\u56de 7\uff1a"
+    },
+    {
+      "name": "splitrar4",
+      "reason": "Rar.exe \u8fd4\u56de 7\uff1a"
+    },
+    {
+      "name": "pwd_rar4",
+      "reason": "Rar.exe \u8fd4\u56de 7\uff1a"
+    }
+  ]
+}

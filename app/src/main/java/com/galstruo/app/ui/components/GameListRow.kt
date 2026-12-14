@@ -105,6 +105,11 @@ fun GameListRow(
      * 看信息（点行）和直接开始（点按钮）。
      */
     onLaunch: (() -> Unit)? = null,
+    /**
+     * 为 true 时：如果这个游戏还不能直接开始、但下载记录里有可解压的压缩包，
+     * 就显示「解压」按钮。只有游戏库传 true，其它页面不显示。
+     */
+    showExtract: Boolean = false,
 ) {
     val useJp = LocalShowJapaneseNames.current
     val title = if (useJp && !item.name.isNullOrBlank()) item.name.orEmpty() else item.displayName
@@ -206,6 +211,15 @@ fun GameListRow(
         if (onLaunch != null && entry?.canLaunch == true) {
             Spacer(Modifier.width(Sp.base))
             LaunchChip(onClick = onLaunch)
+        }
+        // 「解压」：游戏还不能直接开始，但下载记录里有压缩包时出现。
+        // 能开始游戏时不显示（两个按钮不同时出现）。
+        val extractId = rememberExtractableRecordId(
+            if (showExtract && entry?.canLaunch != true) entry?.gid else null
+        )
+        if (extractId != null) {
+            Spacer(Modifier.width(Sp.base))
+            ExtractChip(extractId)
         }
 
         // 右侧状态位 24dp;无状态就留空(空是最强的安静)
@@ -462,6 +476,11 @@ fun GameGridCell(
      * 只有 `entry.canLaunch` 为 true 才显示。
      */
     onLaunch: (() -> Unit)? = null,
+    /**
+     * 为 true 时：如果这个游戏还不能直接开始、但下载记录里有可解压的压缩包，
+     * 就显示「解压」按钮。只有游戏库传 true，其它页面不显示。
+     */
+    showExtract: Boolean = false,
 ) {
     val useJp = LocalShowJapaneseNames.current
     val title = if (useJp && !item.name.isNullOrBlank()) item.name.orEmpty() else item.displayName
@@ -575,6 +594,14 @@ fun GameGridCell(
                         )
                     }
                 }
+            }
+
+            // 「解压」浮标：和「开始」浮标在同一个位置，但两者不会同时出现。
+            val extractId = rememberExtractableRecordId(
+                if (showExtract && entry?.canLaunch != true) entry?.gid else null
+            )
+            if (extractId != null) {
+                ExtractOverlayChip(extractId, Modifier.align(Alignment.TopEnd))
             }
 
             // ---- 状态标签（左上角）----            // 之前是个 7dp 小圆点 —— 用户看不出颜色代表什么。

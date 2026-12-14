@@ -1,5 +1,6 @@
 package com.galstruo.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -19,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import com.galstruo.app.data.SettingsStore
 import com.galstruo.app.data.ThemeMode
 import com.galstruo.app.data.UiSettings
+import com.galstruo.app.data.archive.ExtractManager
 import com.galstruo.app.ui.GalStoreApp
 import com.galstruo.app.ui.theme.GalStoreTheme
 
@@ -28,6 +30,9 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // 从「解压结果」通知点进来：把那次的结果框重新弹出来。
+        // 只在第一次创建时处理，转屏重建不会重复弹
+        if (savedInstanceState == null) handleExtractIntent(intent)
         val settings = SettingsStore(this)
         setContent {
             // 只收集一份设置:第一份真实设置读到前显示空白,读到后直接渲染真实值。
@@ -58,5 +63,19 @@ class MainActivity : ComponentActivity() {
                 GalStoreApp(settings = settings, uiSettings = s)
             }
         }
+    }
+
+    /** 应用已经开着时点「解压结果」通知，会走这里而不是 onCreate */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleExtractIntent(intent)
+    }
+
+    private fun handleExtractIntent(intent: Intent?) {
+        val id = intent?.getStringExtra(ExtractManager.EXTRA_RESULT_RECORD_ID) ?: return
+        // 用掉就删，避免以后别的原因重新投递同一个 intent 时又弹一次
+        intent.removeExtra(ExtractManager.EXTRA_RESULT_RECORD_ID)
+        ExtractManager.showResult(id)
     }
 }

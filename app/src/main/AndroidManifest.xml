@@ -59,6 +59,12 @@
             android:name=".data.download.DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- 解压前台服务（1.7.2）：解压期间挂进度通知，防止被系统杀掉 -->
+        <service
+            android:name=".data.archive.ExtractService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 
 </manifest>

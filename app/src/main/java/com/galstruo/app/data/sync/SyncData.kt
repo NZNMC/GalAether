@@ -250,6 +250,7 @@ object SyncData {
             proxyHost = local.proxyHost,
             proxyPort = local.proxyPort,
             downloadUri = local.downloadUri,
+            scanDirs = local.scanDirs,
             // ---- 外部服务配置(本次补上:原来是遗漏)----
             netdiskHost = local.netdiskHost,
             nextMoeKey = local.nextMoeKey,

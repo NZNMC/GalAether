@@ -48,3 +48,6 @@ releases/*.apk
 .refstudy/
 # 媒体处理临时目录（抽音轨、分析脚本、中间 wav）
 .media/
+
+# 原生库（7z 解压）本地编译缓存，不进仓库
+.cxx/

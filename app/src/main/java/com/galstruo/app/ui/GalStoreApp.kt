@@ -492,6 +492,8 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                 com.galstruo.app.ui.glass.GlassLightField(Modifier.fillMaxSize())
             }
 
+            // 解压完成 / 需要密码 / 失败 的弹窗（全局只挂一个）
+            com.galstruo.app.ui.components.ExtractDialogHost()
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                 // 关键:只让 Scaffold 负责**底部**系统栏 inset。
@@ -680,6 +682,7 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             onOpenGame = { gid, org -> navController.navigate(gameRoute(gid, org)) },
                             onOpenStats = { navController.navigate("stats") },
                             uiSettings = uiSettings,
+                            settings = settings,
                             // ============================================================
                             // 从游戏库直接启动本地游戏
                             // ============================================================

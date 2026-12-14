@@ -40,6 +40,10 @@ class GalAetherApp : Application() {
         super.onCreate()
         appContext = applicationContext
 
+        // 解压的两个通知频道（进度 / 结果）。必须在第一次发通知之前建好，
+        // 否则 Android 8+ 上「解压结果」通知会被系统直接丢掉（1.7.2）
+        runCatching { com.galstruo.app.data.archive.ExtractManager.createChannels(this) }
+
         // ============================================================
         // 自定义 Coil ImageLoader —— 修「首页封面图加载太慢」
         // ============================================================

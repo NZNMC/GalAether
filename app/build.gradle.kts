@@ -55,8 +55,8 @@ android {
         minSdk = 26
         targetSdk = 34
         // 1.2.0：接入 Tyranor 引擎（GPL-2.0），可以直接在游戏库里启动本地 galgame
-        versionCode = 42
-        versionName = "1.7.1"
+        versionCode = 43
+        versionName = "1.7.2"
     }
 
     buildTypes {
@@ -322,6 +322,8 @@ dependencies {
     implementation("org.slf4j:slf4j-nop:2.0.13")
 
     implementation(project(":engine"))
+    // 1.7.2: 7-Zip 26.06 (NDK) for the Extract button: zip/7z/RAR4/RAR5/split/password
+    implementation(project(":archive7z"))
 }
 
 // ============================================================

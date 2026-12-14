@@ -77,6 +77,7 @@ import androidx.compose.foundation.layout.width
 import com.galstruo.app.ui.kit.springClickable
 import com.galstruo.app.ui.theme.AppText
 import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
 import java.io.File
 
 /**
@@ -240,7 +241,7 @@ fun DownloadsScreen(
     deleteTarget?.let { rec ->
         // 每次弹窗都重新查一次磁盘,不用 remember(rec) 缓存 ——
         // 用户可能刚用文件管理器删掉了文件,而 rec 对象没变。
-        val fileExists = remember(rec, deleteTarget) { DownloadManager.recordFile(rec).exists() }
+        val fileExists = remember(rec, deleteTarget) { DownloadManager.privateFile(rec).exists() }
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text("删除这条记录?") },
@@ -248,13 +249,13 @@ fun DownloadsScreen(
                 // 注意 if/else 的优先级:以前这样写会让 else 分支拼接两段、
                 // if 分支只拼一段,文件存在时第二句提示就丢了
                 val existsLine = if (fileExists) {
-                    "将同时删除应用目录里的下载文件。"
+                    "将同时删除应用自己文件夹里的这份下载文件。"
                 } else {
-                    "文件已不在应用目录中。"
+                    "应用自己的文件夹里已经没有这个文件了。"
                 }
                 Text(
                     "${rec.fileName}\n\n$existsLine\n" +
-                        "已复制到下载目录 / 已解压到模拟器目录的文件不受影响。"
+                        "已保存到你选的下载目录（或系统「下载」文件夹）的文件、已解压出来的游戏都不受影响。"
                 )
             },
             confirmButton = {
@@ -276,7 +277,7 @@ fun DownloadsScreen(
             text = {
                 Text(
                     "将删除 ${doneRecords.size} 条已完成记录,应用目录里未归档的下载文件也会一并删除。" +
-                        "已复制到下载目录 / 已解压到模拟器目录的文件不受影响。"
+                        "已保存到你选的下载目录（或系统「下载」文件夹）的文件、已解压出来的游戏都不受影响。"
                 )
             },
             confirmButton = {
@@ -496,6 +497,8 @@ private fun DoneRow(
 ) {
     val file = remember(rec) { DownloadManager.recordFile(rec) }
     val fileExists = remember(rec) { file.exists() }
+    // 只通过系统文件夹选择器保存时没有真实路径，只有 content:// 地址，要单独问系统
+    val savedUriExists = remember(rec) { rec.savedPath == null && uriStillExists(context, rec) }
     val isApk = rec.typeLabel.contains("安卓") || rec.fileName.endsWith(".apk", true)
     val timeText = remember(rec) {
         SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(rec.time))
@@ -555,13 +558,25 @@ private fun DoneRow(
             Spacer(Modifier.height(8.dp))
             Text(
                 when {
-                    rec.archived -> "已归档:文件在下载目录或模拟器目录"
-                    fileExists -> "文件保存在应用下载目录"
+                    rec.savedPath != null && fileExists -> "已保存到：" + rec.savedPath
+                    savedUriExists -> "已保存到你选的下载目录"
+                    rec.savedPath != null || rec.savedUri != null -> "文件已被移走或删除了"
+                    rec.archived -> "已保存到下载目录"
+                    fileExists -> "文件在应用自己的文件夹里，可以点「保存到下载目录」"
                     else -> "源文件已删除"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // ---- 解压（1.7.2）：只有压缩包才有，下载完不自动解压，用户自己点 ----
+            val canExtract = remember(rec) {
+                com.galstruo.app.data.archive.ArchiveNames.showsExtractButton(rec.fileName) &&
+                    (fileExists || rec.savedUri != null)
+            }
+            if (canExtract) {
+                Spacer(Modifier.height(8.dp))
+                com.galstruo.app.ui.components.ExtractProgressLine(rec.id)
+            }
             Spacer(Modifier.height(8.dp))
             // ============================================================
             // ★ 修：底部这一排按钮以前没有滚动、没有换行、没有 weight
@@ -608,6 +623,9 @@ private fun DoneRow(
                 }
                 if (rec.archived) {
                     OutlinedButton(onClick = { openDownloadsFolder(context) }) { Text("打开下载目录") }
+                }
+                if (canExtract) {
+                    com.galstruo.app.ui.components.ExtractButton(rec.id)
                 }
                 OutlinedButton(onClick = onDelete) { Text("删除") }
             }
@@ -682,6 +700,17 @@ private fun TypeChip(text: String) {
  * 它是「选文件」，不是「查看目录」，语义不对，且返回的 URI 也不是
  * 我们要打开的目录。
  */
+/**
+ * 只通过系统文件夹选择器保存的记录（没有真实路径，只有 content:// 地址）：
+ * 问一下系统这个文件还在不在。查不到、权限没了，都当作不在。
+ */
+private fun uriStillExists(context: Context, rec: DownloadRecord): Boolean {
+    val raw = rec.savedUri ?: return false
+    return runCatching {
+        DocumentFile.fromSingleUri(context, Uri.parse(raw))?.exists() == true
+    }.getOrDefault(false)
+}
+
 private fun openDownloadsFolder(context: Context) {
     // ---- 策略 1：真实文件路径 + file:// ----
     //
