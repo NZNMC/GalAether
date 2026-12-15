@@ -446,18 +446,8 @@ private fun LocalGameBlock(
                 // 主按钮给实心色：三个同款 TextButton 并排时看不出哪个是主动作
                 FilledActionChip(text = "开始游戏") {
                     val path = entry?.localPath ?: return@FilledActionChip
-                    val outcome = com.galstruo.app.engine.EngineDispatcher.scanAndLaunch(
-                        context = context,
-                        gameDir = java.io.File(path),
-                        rootUri = android.net.Uri.fromFile(java.io.File(path)).toString(),
-                    )
-                    if (outcome !is com.galstruo.app.engine.EngineDispatcher.LaunchOutcome.Started) {
-                        android.widget.Toast.makeText(
-                            context,
-                            com.galstruo.app.ui.screens.describeLaunchOutcome(outcome),
-                            android.widget.Toast.LENGTH_LONG,
-                        ).show()
-                    }
+                    // 缺 PC 运行包时弹下载对话框，其他失败 Toast 说原因
+                    com.galstruo.app.ui.components.launchGameFromUi(context, path)
                 }
             }
 

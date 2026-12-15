@@ -7,6 +7,7 @@ import com.core.nativeplugin.NativePluginManager
 import com.galstruo.app.engine.plugin.EnginePluginBootstrap
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 引擎调度器 —— 把「扫描结果」变成「真正启动」。
@@ -110,6 +111,9 @@ object EngineDispatcher {
 
         return try {
             when (result.engine) {
+                // PC（Windows .exe）游戏：内置 Winlator，详见下方「PC 游戏」一节
+                EngineType.PC -> launchPc(context, result, gameDir)
+
                 // ============================================================
                 // KiriKiri —— 最主流的 galgame 引擎
                 // ============================================================
@@ -413,7 +417,6 @@ object EngineDispatcher {
                 EngineType.IMPACTO,
                 EngineType.SHIINARIO,
                 EngineType.RUNTIME_MODULE,
-                EngineType.PC,
                 EngineType.ANDROID_APP,
                 EngineType.PSP,
                 EngineType.NINTENDO_SWITCH,
@@ -430,6 +433,243 @@ object EngineDispatcher {
                 else -> e.message ?: e::class.java.simpleName
             }
             LaunchOutcome.Failed(msg, e)
+        }
+    }
+
+    // ================================================================
+    // PC 游戏（Windows .exe）—— 内置 Winlator
+    // ================================================================
+
+    /** MissingRuntime 里用的 packId：UI 看到它就去下载 PC 运行包。 */
+    const val PC_PACK_ID = "winlator"
+
+    /** 和 Winlator 的 Container.MAX_DRIVE_LETTERS 保持一致。 */
+    private const val PC_MAX_DRIVES = 8
+
+    /** 防连点：同一时间只允许一个 PC 游戏处于“准备启动”状态。 */
+    private val pcLaunching = AtomicBoolean(false)
+
+    /** 「非骁龙提示」只弹一次：记在这个 SharedPreferences 里。 */
+    private const val PC_PREFS = "galaether_pc"
+    private const val KEY_SOC_WARNED = "soc_warned_v1"
+
+    /**
+     * 判断手机是不是高通骁龙芯片（纯函数，方便测试）。
+     *
+     * Winlator 的图形驱动（Turnip）只支持骁龙的 Adreno 显卡；
+     * 天玑 / 麒麟 / Exynos / Tensor 也能试，但可能黑屏、很卡或闪退。
+     * - Android 12+：优先看 SOC_MANUFACTURER（骁龙机上是 "QTI"）
+     * - 更老的系统：看 SOC_MODEL / HARDWARE / BOARD 里有没有 qcom、sm8550 这类字样
+     */
+    internal fun isLikelySnapdragon(
+        socManufacturer: String?,
+        socModel: String?,
+        hardware: String?,
+        board: String?,
+    ): Boolean {
+        val soc = socManufacturer?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (soc.isNotEmpty() && soc != "unknown") {
+            return soc == "qti" || soc.contains("qualcomm") || soc.contains("qcom")
+        }
+        return looksQcom(socModel) || looksQcom(hardware) || looksQcom(board)
+    }
+
+    private fun looksQcom(v: String?): Boolean {
+        val s = v?.trim()?.lowercase(Locale.ROOT) ?: return false
+        if (s.contains("qcom") || s.contains("qualcomm") || s.contains("snapdragon")) return true
+        for (p in arrayOf("sm", "sdm", "msm", "apq")) {
+            if (s.length > p.length && s.startsWith(p) && s[p.length].isDigit()) return true
+        }
+        return false
+    }
+
+    /** 第一次玩电脑游戏时，如果不是骁龙，弹一句提示（只弹一次，不拦着启动）。 */
+    private fun warnNonSnapdragonOnce(app: Context) {
+        try {
+            val sp = app.getSharedPreferences(PC_PREFS, Context.MODE_PRIVATE)
+            if (sp.getBoolean(KEY_SOC_WARNED, false)) return
+            val s31 = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+            val snapdragon = isLikelySnapdragon(
+                if (s31) android.os.Build.SOC_MANUFACTURER else null,
+                if (s31) android.os.Build.SOC_MODEL else null,
+                android.os.Build.HARDWARE,
+                android.os.Build.BOARD,
+            )
+            sp.edit().putBoolean(KEY_SOC_WARNED, true).apply()
+            if (!snapdragon) {
+                toastOnMain(
+                    app,
+                    "提示：你的手机可能不是高通骁龙芯片。电脑游戏在骁龙上最稳定，其他芯片也能试，但可能黑屏、很卡或闪退（这个提示只出现一次）",
+                )
+            }
+        } catch (ignored: Throwable) {
+            // 检测失败就当没提示过，不影响启动
+        }
+    }
+
+    /**
+     * PC 游戏启动入口（UI 线程，只做快速检查）。
+     *
+     * 慢的步骤（首次解压运行环境、建容器、挂载盘符、拉起 Winlator 界面）
+     * 全部放进后台线程 [runPcLaunch]，主线程不会卡住。
+     */
+    private fun launchPc(
+        context: Context,
+        result: GameScanner.ScanResult,
+        gameDir: File,
+    ): LaunchOutcome {
+        val app = context.applicationContext
+        val exe = resolvePcExe(result, gameDir)
+            ?: return LaunchOutcome.Failed("这个文件夹里没找到能运行的 .exe，请确认游戏已经解压完整", null)
+        if (!com.winlator.core.AssetSource.isPackReady(app)) {
+            return LaunchOutcome.MissingRuntime(PC_PACK_ID, "首次玩 PC 游戏需要先下载 PC 运行包")
+        }
+        val exeFile = canonicalOf(exe)
+        val dirFile = canonicalOf(gameDir)
+        val mountDir = if (isUnderDir(exeFile, dirFile)) dirFile else (exeFile.parentFile ?: dirFile)
+        val exePath = exeFile.absolutePath
+        val mountPath = mountDir.absolutePath
+        if (exePath.contains(':') || mountPath.contains(':')) {
+            return LaunchOutcome.Failed("游戏路径里有冒号「:」，PC 运行环境识别不了，请把文件夹名里的冒号去掉后再试", null)
+        }
+        if (!pcLaunching.compareAndSet(false, true)) {
+            toastOnMain(app, "PC 游戏正在启动，请稍等…")
+            return LaunchOutcome.Started
+        }
+        warnNonSnapdragonOnce(app)
+        toastOnMain(app, "正在准备 PC 运行环境…")
+        return try {
+            Thread({ runPcLaunch(app, exePath, mountPath) }, "galaether-pc-launch").start()
+            LaunchOutcome.Started
+        } catch (t: Throwable) {
+            pcLaunching.set(false)
+            LaunchOutcome.Failed("PC 游戏启动失败：${t.message ?: t::class.java.simpleName}", null)
+        }
+    }
+
+    /** 后台线程：准备运行环境 → 取默认容器 → 挂载游戏目录 → 拉起 Winlator。 */
+    private fun runPcLaunch(app: Context, exePath: String, mountPath: String) {
+        try {
+            if (com.winlator.xenvironment.RootFSInstaller.isInstallNeeded(app)) {
+                toastOnMain(app, "第一次启动要解压 PC 运行环境，大约需要 1～3 分钟，请不要退出应用…")
+            }
+            var halfShown = false
+            val ok = com.winlator.xenvironment.RootFSInstaller.installIfNeededHeadless(app) { p ->
+                if (p >= 50 && !halfShown) {
+                    halfShown = true
+                    toastOnMain(app, "PC 运行环境准备中…已完成一半")
+                }
+            }
+            if (!ok) {
+                toastOnMain(app, "PC 运行环境准备失败，请重新下载 PC 运行包后再试")
+                return
+            }
+            val container = com.winlator.container.ContainerManager(app).getOrCreateDefaultContainer()
+            if (container == null) {
+                toastOnMain(app, "找不到 PC 运行容器，请重试")
+                return
+            }
+            val current: String = container.drives ?: ""
+            val newDrives = pcDrivesFor(current, mountPath)
+            if (newDrives == null) {
+                toastOnMain(app, "PC 运行环境识别不了这个游戏的位置，请把游戏文件夹移动到手机的 Download 文件夹后再试")
+                return
+            }
+            if (newDrives != current) {
+                container.drives = newDrives
+                container.saveData()
+            }
+            val intent = android.content.Intent(app, com.winlator.XServerDisplayActivity::class.java)
+                .putExtra("container_id", container.id)
+                .putExtra("exec_path", exePath)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            app.startActivity(intent)
+        } catch (t: Throwable) {
+            toastOnMain(app, "PC 游戏启动失败：${t.message ?: t::class.java.simpleName}")
+        } finally {
+            pcLaunching.set(false)
+        }
+    }
+
+    /** 找到要运行的 exe：优先用扫描结果里的 launchTarget，不行就重新扫一次这个文件夹。 */
+    private fun resolvePcExe(result: GameScanner.ScanResult, gameDir: File): File? {
+        val target = result.launchTarget
+        if (!target.isNullOrBlank() && target != "DIR") {
+            val f = File(target).let { if (it.isAbsolute) it else File(gameDir, target) }
+            if (f.isFile && f.name.endsWith(".exe", ignoreCase = true)) return f
+        }
+        val again = runCatching { GameScanner.scan(gameDir) }.getOrNull() ?: return null
+        if (again.engine != EngineType.PC) return null
+        val t2 = again.launchTarget
+        if (t2.isNullOrBlank() || t2 == "DIR") return null
+        val f2 = File(t2).let { if (it.isAbsolute) it else File(gameDir, t2) }
+        return if (f2.isFile && f2.name.endsWith(".exe", ignoreCase = true)) f2 else null
+    }
+
+    /**
+     * 计算挂载后的盘符串（Winlator 格式：`D:/path1E:/path2`）。
+     *
+     * Winlator 的 unixToDOSPath 取“第一个路径是目标前缀”的盘符，所以：
+     * - 第一个命中的盘符正好是游戏目录或它的上级目录 → 原样返回；
+     * - 已有盘符正好指向游戏目录 → 把它挪到最前；
+     * - 否则分配一个空闲字母（D..Y）放到最前；8 个都占满时，
+     *   踢掉最后一个不是 D:/E: 的映射。
+     * 路径为空或含冒号返回 null（冒号会破坏盘符串格式）。
+     */
+    internal fun pcDrivesFor(drives: String?, mountPath: String): String? {
+        val target = mountPath.trimEnd('/')
+        if (target.isEmpty() || target.contains(':')) return null
+        val list = parseDrives(drives ?: "").toMutableList()
+        val first = list.firstOrNull { target.startsWith(it.second) }
+        if (first != null) {
+            val p = first.second.trimEnd('/')
+            if (p.isEmpty() || p == target || target.startsWith("$p/")) return drives ?: ""
+        }
+        val same = list.indexOfFirst { it.second.trimEnd('/') == target }
+        if (same >= 0) {
+            val e = list.removeAt(same)
+            list.add(0, e)
+            return joinDrives(list)
+        }
+        val used = list.map { it.first.uppercaseChar() }.toSet()
+        var letter: Char? = if (list.size < PC_MAX_DRIVES) ('D'..'Y').firstOrNull { it !in used } else null
+        if (letter == null) {
+            val idx = list.indexOfLast { it.first.uppercaseChar() != 'D' && it.first.uppercaseChar() != 'E' }
+            if (idx < 0) return null
+            letter = list.removeAt(idx).first
+        }
+        list.add(0, letter to target)
+        return joinDrives(list)
+    }
+
+    /** 和 Winlator Container.drivesIterator 相同的解析方式。 */
+    internal fun parseDrives(drives: String): List<Pair<Char, String>> {
+        val out = ArrayList<Pair<Char, String>>()
+        var index = drives.indexOf(':')
+        while (index > 0) {
+            val next = drives.indexOf(':', index + 1)
+            val end = if (next != -1) next - 1 else drives.length
+            if (end < index + 1) break
+            out.add(drives[index - 1] to drives.substring(index + 1, end))
+            index = next
+        }
+        return out
+    }
+
+    private fun joinDrives(list: List<Pair<Char, String>>): String =
+        list.joinToString("") { "${it.first}:${it.second}" }
+
+    private fun isUnderDir(child: File, dir: File): Boolean {
+        val d = dir.path.trimEnd('/')
+        return child.path.startsWith("$d/")
+    }
+
+    private fun canonicalOf(f: File): File =
+        runCatching { f.canonicalFile }.getOrDefault(f.absoluteFile)
+
+    private fun toastOnMain(app: Context, msg: String) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            runCatching { android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show() }
         }
     }
 

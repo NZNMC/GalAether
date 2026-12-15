@@ -53,3 +53,14 @@ include(":engine")
 // 许可：LGPL-2.1+（Rar* 解码器附 unRAR 限制），与 GPL-2.0 兼容。
 // 源码必须随仓库提交（LGPL 源码提供义务）。
 include(":archive7z")
+
+// ============================================================
+// Winlator PC 游戏模块（1.7.4）
+// ============================================================
+// brunodev85/winlator-app @ ecd5ab2980de79eb955621cef26a3b4672013875
+// Wine + Box64 + X 服务器，让 Windows galgame 在应用内一键启动。
+// 大体积运行包（rootfs / box64 / dxvk / zink 等 .tzst）不打进 APK，
+// 首次玩 PC 游戏时单独下载。
+// 许可：LGPL-2.1，与 GPL-2.0 兼容。源码必须随仓库提交，
+// 我们对 Winlator 文件的每一处修改都要写进 NOTICE。
+include(":winlator")

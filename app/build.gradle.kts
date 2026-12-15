@@ -55,8 +55,8 @@ android {
         minSdk = 26
         targetSdk = 28
         // 1.2.0：接入 Tyranor 引擎（GPL-2.0），可以直接在游戏库里启动本地 galgame
-        versionCode = 44
-        versionName = "1.7.3"
+        versionCode = 45
+        versionName = "1.7.4"
         // 1.7.3：只打包 arm64-v8a。引擎与 nativeplugins 本身只有 arm64，
         // 去掉 androidx 依赖带进来的 armeabi-v7a / x86 / x86_64 零散 .so（约 41 KB），不影响功能
         ndk {
@@ -280,7 +280,7 @@ dependencies {
     // 报 `Unresolved reference: tukaani` —— 编译期就失败。
     //
     // 所以必须自己声明，版本与 engine 一致（1.10），避免同库双版本。
-    implementation("org.tukaani:xz:1.10")
+    implementation("org.tukaani:xz:1.12")
 
     // ============================================================
     // 多格式解压（用户要求：「加各种后缀的智能解压例如 rar 7z」）
@@ -309,7 +309,7 @@ dependencies {
     // 遇到 RAR5 时 `ArchiveExtractor` 会识别出文件头是 RAR5，
     // 给出明确提示（「这个 RAR 是 5.x 新格式，请用 MT 管理器解压」），
     // 而不是像现在这样给一个看不懂的异常。
-    implementation("org.apache.commons:commons-compress:1.26.2")
+    implementation("org.apache.commons:commons-compress:1.28.0")
     implementation("com.github.junrar:junrar:7.5.5")
 
     // ---- slf4j-nop：给 commons-compress 一个空日志实现 ----
@@ -337,6 +337,10 @@ dependencies {
     implementation(project(":engine"))
     // 1.7.2: 7-Zip 26.06 (NDK) for the Extract button: zip/7z/RAR4/RAR5/split/password
     implementation(project(":archive7z"))
+
+    // Winlator（1.7.4）：PC 游戏（Wine + Box64 + X 服务器），LGPL-2.1。
+    // 运行在独立 :winlator 进程，大体积运行包首次使用时下载，不进 APK。
+    implementation(project(":winlator"))
 }
 
 // ============================================================

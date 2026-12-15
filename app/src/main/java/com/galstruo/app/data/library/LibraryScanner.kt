@@ -18,6 +18,8 @@ import kotlinx.coroutines.withContext
  * 1. 找游戏：从每个选中的文件夹往下最多找 [MAX_DEPTH] 层，
  *    用 [GameScanner] 认引擎。认出来就算一个游戏，不再往它里面找
  *    （游戏自己的 save / plugin 子目录不会被当成另一个游戏）。
+ *    例外是 PC（只认出了 .exe）：.exe 不是引擎特征，下载目录里放个安装包
+ *    也会被认成 PC，所以 PC 文件夹还要接着往里找，最后由 [resolvePc] 决定留谁。
  * 2. 对上号，按下面的顺序：
  *    - 这个文件夹本来就关联在某个游戏上：不动，记为「之前就加过」
  *    - 文件夹名和游戏库里某个游戏的名字一致（忽略空格、标点、大小写、
@@ -177,6 +179,7 @@ object LibraryScanner {
         val seen = HashSet<String>()
         var visited = 0
         var truncated = false
+        val rootKeys = roots.map { canonical(it) }.toSet()
         for (root in roots) {
             if (!root.isDirectory) {
                 missing += root.path
@@ -193,7 +196,10 @@ object LibraryScanner {
                 }
                 visited++
                 val engine = detect(dir)
-                if (engine != EngineType.UNKNOWN) {
+                if (engine == EngineType.PC) {
+                    // 先记下，但还要往里找（见 resolvePc）
+                    found += Found(dir, engine)
+                } else if (engine != EngineType.UNKNOWN) {
                     found += Found(dir, engine)
                     continue
                 }
@@ -206,7 +212,35 @@ object LibraryScanner {
             }
             if (truncated) break
         }
-        return Discovery(found, missing, truncated)
+        return Discovery(resolvePc(found, rootKeys), missing, truncated)
+    }
+
+    /**
+     * 决定认出来的 PC 文件夹留哪些（结果保持 [found] 原来的顺序）：
+     * - PC 文件夹里面还找到了别的引擎的游戏：它只是放游戏的上层目录，不算
+     * - 用户选的扫描目录本身是 PC，但里面还找到了游戏：同上，不算
+     * - 其余的就是一个 PC 游戏，它里面的 PC 子目录（工具、启动器）不再单算
+     */
+    private fun resolvePc(found: List<Found>, rootKeys: Set<String>): List<Found> {
+        if (found.none { it.engine == EngineType.PC }) return found
+        val keys = found.map { canonical(it.dir) }
+        fun inside(i: Int, j: Int): Boolean =
+            i != j && keys[i].startsWith(keys[j] + File.separator)
+        val dropped = BooleanArray(found.size)
+        for (j in found.indices) {
+            if (found[j].engine != EngineType.PC) continue
+            val kids = found.indices.filter { inside(it, j) }
+            if (kids.isEmpty()) continue
+            if (keys[j] in rootKeys || kids.any { found[it].engine != EngineType.PC }) dropped[j] = true
+        }
+        for (i in found.indices) {
+            if (dropped[i] || found[i].engine != EngineType.PC) continue
+            val underKeptPc = found.indices.any { j ->
+                !dropped[j] && found[j].engine == EngineType.PC && inside(i, j)
+            }
+            if (underKeptPc) dropped[i] = true
+        }
+        return found.filterIndexed { i, _ -> !dropped[i] }
     }
 
     private fun detectEngine(dir: File): EngineType =

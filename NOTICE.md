@@ -15,8 +15,9 @@
 |---|---|
 | GalAether 自身代码（`app/`、`archive7z/` 等本项目原创模块） | **GPL-2.0**（早期为 MIT，已统一） |
 | Tyranor-Next 引擎（`engine/`） | **GPL-2.0** |
+| Winlator PC 兼容层（`winlator/`） | **LGPL-2.1**（与 GPL-2.0 兼容） |
 
-两者被编译进**同一个 APK**、运行在**同一个进程组**里，通过直接函数调用交互（不是通过进程边界或网络协议）。这在法律上构成 GPL 意义上的「组合作品」（combined work）。
+GalAether 自身代码与 Tyranor-Next 引擎被编译进**同一个 APK**、运行在**同一个进程组**里，通过直接函数调用交互（不是通过进程边界或网络协议）。这在法律上构成 GPL 意义上的「组合作品」（combined work）。Winlator 同样编译进 APK，它的 LGPL-2.1 许可允许这种组合（见下文「Winlator PC 兼容层」一节）。
 
 GPL-2.0 第 2b 条要求：分发基于 GPL 程序的作品时，整个作品必须按 GPL 授权。为了避免「两套许可并存」带来的歧义，作者决定把本项目原创代码也统一为 GPL-2.0。
 
@@ -66,6 +67,26 @@ GPL 代码 → 放进 MIT 项目   ❌ 不允许（GPL 的传染性）
 
 **没有修改任何引擎逻辑代码。** 所有 `.kt` / `.java` / `.cpp` 都是上游原样。
 
+## Winlator PC 兼容层（`winlator/`）
+
+从 1.7.4 起，本项目内置 Winlator，用来运行 Windows（PC）游戏。
+
+- 上游仓库：https://github.com/brunodev85/winlator-app
+- 移植时的提交：`ecd5ab2980de79eb955621cef26a3b4672013875`
+- 上游许可：**LGPL-2.1**。LGPL-2.1 第 3 条允许把这部分代码改按 GPL-2.0 授权，因此可以与本项目的 GPL-2.0 部分组合分发。
+- 本项目对上游的全部修改逐条列在 `winlator/WINLATOR_CHANGES.md`。
+- Winlator 运行在独立的 `:winlator` 进程里。
+
+### APK 里有什么、单独下载的是什么
+
+- **APK 内**：`winlator/` 模块的 Java 代码、资源（res）、由 C/C++ 源码（cpp）编译出的原生库，以及上游自带的预编译原生库（jniLibs）。
+- **不在 APK 内**：Winlator 的运行资源（上游放在 `assets/` 里，包括 rootfs 等）。这部分作为「PC 运行包」，在用户第一次玩 PC 游戏时从本项目 GitHub 预发布版 `pc-runtime-1` 单独下载（60 个文件，共 120,698,592 字节），下载后逐个校验 SHA-256。
+- 运行包内原本写死的路径 `/data/data/com.winlator/files/rootfs` 被替换为等长的 `/data/data/com.galstruo.app/files/rt`，安装时再创建符号链接 `rt -> rootfs`，让替换后的路径指向同一目录。除此之外运行包内容未做修改。
+
+### LGPL 义务
+
+LGPL-2.1 要求用户能够修改库并重新链接。本项目全部源码（包括 `winlator/` 及其修改）公开，任何人都可以自行修改并重新构建整个 APK，因此满足这一要求。
+
 ---
 
 ## app 层新增的代码（GalAether 原创，GPL-2.0）
@@ -75,10 +96,13 @@ GPL 代码 → 放进 MIT 项目   ❌ 不允许（GPL 的传染性）
 | 文件 | 作用 |
 |---|---|
 | `app/.../engine/EngineLauncherLite.kt` | 逐引擎的 Intent 组装（从上游 `EngineLauncher.buildIntent` 提取，去掉了 Room/DataStore 依赖） |
-| `app/.../engine/EngineDispatcher.kt` | 扫描结果 → 启动的分发层 |
+| `app/.../engine/EngineDispatcher.kt` | 扫描结果 → 启动的分发层（含 PC 游戏经 Winlator 启动的路径：检查运行包 → 准备容器 → 启动） |
 | `app/.../engine/GameScanner.kt` | 引擎识别（精简版，覆盖 12 个主流引擎） |
 | `app/.../engine/EngineType.kt` | 引擎枚举（从上游 app 层复制） |
 | `app/.../engine/plugin/EnginePluginBootstrap.kt` | nativeplugins 首次安装（从上游 app 层移植） |
+| `app/.../data/network/PcRuntimePack.kt` | PC 运行包的下载、SHA-256 校验与就绪标记 |
+| `app/.../data/network/PcPackService.kt` | PC 运行包下载的前台服务（通知栏显示进度与结果） |
+| `app/.../ui/components/PcPackUi.kt` | PC 运行包下载对话框与设置页「PC 运行包」入口 |
 
 ---
 

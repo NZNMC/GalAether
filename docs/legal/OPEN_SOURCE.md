@@ -1,6 +1,6 @@
 # GalAether 开源说明
 
-> **文档版本**：v1.0
+> **文档版本**：v1.1
 > **生效日期**：2026-12-05
 > **适用应用**：GalAether（包名 `com.galstruo.app`）
 > **适用版本**：自 `versionName 1.3.1` / `versionCode 35` 起
@@ -204,10 +204,13 @@ GPL-2.0 授予的是**代码层面**的权利，**不包括**：
 | 文件 | 作用 | 来源 |
 |---|---|---|
 | `app/.../engine/EngineLauncherLite.kt` | 逐引擎的 Intent 组装 | 从上游 `EngineLauncher.buildIntent` 提取，去掉 Room/DataStore 依赖 |
-| `app/.../engine/EngineDispatcher.kt` | 扫描结果 → 启动的分发层 | 本项目编写 |
+| `app/.../engine/EngineDispatcher.kt` | 扫描结果 → 启动的分发层（含 PC 游戏经 Winlator 启动的路径） | 本项目编写 |
 | `app/.../engine/GameScanner.kt` | 引擎识别（精简版，覆盖 12 个主流引擎） | 本项目编写 |
 | `app/.../engine/EngineType.kt` | 引擎枚举 | 从上游 app 层复制 |
 | `app/.../engine/plugin/EnginePluginBootstrap.kt` | nativeplugins 首次安装 | 从上游 app 层移植 |
+| `app/.../data/network/PcRuntimePack.kt` | PC 运行包的下载、SHA-256 校验与就绪标记 | 本项目编写 |
+| `app/.../data/network/PcPackService.kt` | PC 运行包下载的前台服务（通知栏显示进度与结果） | 本项目编写 |
+| `app/.../ui/components/PcPackUi.kt` | PC 运行包下载对话框与设置页「PC 运行包」入口 | 本项目编写 |
 
 ### 4.4 支持的游戏引擎
 
@@ -216,6 +219,23 @@ GPL-2.0 授予的是**代码层面**的权利，**不包括**：
 KiriKiri / ONScripter / Siglus / Artemis / Ethornell / FVP / System35 / System4 / CMVS / RealLive / AVG32 / UK2 / SystemNNN / RPG Maker / Tyrano
 
 （具体识别范围见 `GameScanner.kt` 与 `EngineType.kt`。）
+
+### 4.5 另一个上游：Winlator PC 兼容层（LGPL-2.1）
+
+自 1.7.4 起，本项目内置 Winlator，用于运行 Windows（PC）游戏。
+
+| 项目 | 内容 |
+|---|---|
+| 仓库 | https://github.com/brunodev85/winlator-app |
+| 移植提交 | `ecd5ab2980de79eb955621cef26a3b4672013875` |
+| 移植范围 | 上游 `app/src/main/` 下的 `java`、`res`、`cpp`、`jniLibs`，放在本项目 `winlator/` 模块 |
+| 未移植 | 上游 `assets/`（改为单独下载的「PC 运行包」，见 5.4 节） |
+| 上游许可 | LGPL-2.1（第 3 条允许改按 GPL-2.0 授权，与本项目兼容） |
+| 运行方式 | 独立的 `:winlator` 进程 |
+
+**修改清单**：全部修改逐条记录在 `winlator/WINLATOR_CHANGES.md`（满足 LGPL-2.1 第 2a 条「修改须显著标注」）。主要包括：清单文件改为库清单并去掉启动入口、FileProvider 改名以避免与宿主冲突、为适配 NDK r28 补充标准头文件 `#include`、新增本项目的 Gradle 构建脚本。模块内第三方源码、预编译库与 PC 运行包各组件的许可，见 `THIRD_PARTY_LICENSES.md` 2.9 节。
+
+**再分发提示**：如果你再分发包含 `winlator/` 的修改版，除 GPL-2.0 的义务外，还应保留 `winlator/WINLATOR_CHANGES.md` 并在其中追加你自己的修改。
 
 ---
 
@@ -293,6 +313,8 @@ gradlew.bat :app:assembleRelease --console=plain
 这些 `.so` 不在 APK 的 `lib/` 里，而是运行时解压到 `filesDir/` 后按绝对路径 `dlopen`。**没解压 = 引擎启动必失败**（用户看到黑屏或闪退）。
 
 因此首次启动会有一个明显的准备期，之后是幂等的（已安装且版本一致时跳过）。
+
+**PC 运行包（1.7.4 起，按需下载）**：Winlator 的运行资源（rootfs、Box64、DXVK、图形驱动等，上游放在 `assets/` 里）不打进 APK。用户第一次玩 PC 游戏时，应用从本项目 GitHub 预发布版 `pc-runtime-1` 下载这些文件（60 个文件，共 120,698,592 字节，约 115 MB），逐个校验 SHA-256 后写入 `filesDir/winlator_assets/`，全部通过才写入就绪标记 `.pack_ready`。之后第一次启动 PC 游戏时还会安装 rootfs，耗时约 1–3 分钟；以后再玩直接启动。也可以在「设置 → PC 运行包」里手动下载、检查或删除。
 
 ### 5.5 已知构建问题
 

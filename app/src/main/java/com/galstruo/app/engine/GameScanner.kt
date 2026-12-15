@@ -333,6 +333,34 @@ object GameScanner {
             return ScanResult(EngineType.WEB_OTHER, 70, "DIR", dir.name)
         }
 
+        // ============================================================
+        // PC（Windows .exe）—— 最后一道兜底，交给内置的 Winlator 运行
+        // ============================================================
+        //
+        // 只有上面所有 galgame 引擎都没认出来时才走到这里：很多 galgame
+        // 本身就带 .exe（KRKR 的 krkr.exe、Siglus 的 SiglusEngine.exe、
+        // RPG Maker 的 Game.exe……）。如果把 .exe 规则放前面，能用原生引擎跑的
+        // 游戏会被误送进 Windows 兼容层，又慢又耗电。所以它只能排在 WebOther
+        // 之后、UNKNOWN 之前。
+        //
+        // 选哪个 exe：
+        // 1. 先排除安装 / 卸载 / 设置 / 运行库 / 崩溃上报这类工具（见 PC_EXE_SKIP_RE）
+        // 2. 文件名（不含扩展名）和目录名相同的优先 —— 大多数游戏都这样命名
+        // 3. 否则取体积最大的那个（同样大时按文件名排序，保证每次结果一致）
+        //
+        // 置信度给 60：.exe 不是引擎特征，只说明「看起来像 Windows 游戏」。
+        // launchTarget 直接写 exe 的绝对路径，分发侧不用再找一遍。
+        val exeCandidates = files.filter {
+            it.extension.equals("exe", ignoreCase = true) &&
+                !PC_EXE_SKIP_RE.matches(it.nameWithoutExtension)
+        }
+        if (exeCandidates.isNotEmpty()) {
+            val exe = exeCandidates.firstOrNull {
+                it.nameWithoutExtension.equals(dir.name, ignoreCase = true)
+            } ?: exeCandidates.maxWith(compareBy<File>({ it.length() }, { it.name.lowercase() }))
+            return ScanResult(EngineType.PC, 60, exe.absolutePath, dir.name)
+        }
+
         // ---- 认不出来 ----
         return ScanResult(EngineType.UNKNOWN, 0, "DIR", dir.name)
     }
@@ -379,6 +407,19 @@ object GameScanner {
 
     /** AVG32 用 3 位场景号：seen100.txt */
     private val SEEN_AVG32_RE = Regex("""^seen\d{3}\.txt$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * PC 兜底规则要跳过的 exe（对不含扩展名的文件名整名匹配，大小写不敏感）。
+     *
+     * 这些是安装器、卸载器、设置工具、运行库安装包和崩溃上报程序，不是游戏本体：
+     * - unins000：Inno Setup 卸载器的固定命名（编号可能递增）
+     * - UnityCrashHandler64：Unity 游戏自带，体积常常比 Game.exe 还大，
+     *   不排除的话「取最大」会选错
+     */
+    private val PC_EXE_SKIP_RE = Regex(
+        """^(setup.*|uninst.*|unins\d+|config|vcredist.*|dxsetup|dxwebsetup|unitycrashhandler(32|64)?)$""",
+        RegexOption.IGNORE_CASE,
+    )
 }
 
 /**

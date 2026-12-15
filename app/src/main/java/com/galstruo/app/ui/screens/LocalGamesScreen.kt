@@ -55,7 +55,11 @@ fun describeLaunchOutcome(outcome: EngineDispatcher.LaunchOutcome): String = whe
 
     is EngineDispatcher.LaunchOutcome.InvalidPath -> outcome.message
 
-    is EngineDispatcher.LaunchOutcome.MissingRuntime -> buildString {
+    is EngineDispatcher.LaunchOutcome.MissingRuntime -> if (outcome.packId == EngineDispatcher.PC_PACK_ID) {
+        "PC 运行包还没有下载。\n\n" +
+            "玩 Windows（PC）游戏需要先下载一次 PC 运行包（约 120 MB），" +
+            "下载完成后再点「开始游戏」就能玩，以后不用再下载。\n\n详情：${outcome.detail}"
+    } else buildString {
         append("缺少运行时组件「${outcome.packId}」\n\n")
         append("这是随安装包一起提供的引擎运行库，正常情况下会自动解压。\n")
         append("如果反复出现，说明安装包可能损坏 —— 重新安装应用可以修复。\n")

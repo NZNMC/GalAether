@@ -502,6 +502,8 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
 
             // 解压完成 / 需要密码 / 失败 的弹窗（全局只挂一个）
             com.galstruo.app.ui.components.ExtractDialogHost()
+            // 电脑游戏缺 PC 运行包时的下载对话框（全局只挂一个）
+            com.galstruo.app.ui.components.PcPackDialogHost()
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                 // 关键:只让 Scaffold 负责**底部**系统栏 inset。
@@ -712,24 +714,8 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                                         android.widget.Toast.LENGTH_SHORT,
                                     ).show()
                                 } else {
-                                    val outcome = com.galstruo.app.engine.EngineDispatcher
-                                        .scanAndLaunch(
-                                            context = context,
-                                            gameDir = java.io.File(path),
-                                            rootUri = android.net.Uri.fromFile(java.io.File(path))
-                                                .toString(),
-                                        )
-                                    // 成功时不打扰（引擎界面即将覆盖上来）；
-                                    // 失败时把原因说清楚
-                                    if (outcome !is com.galstruo.app.engine.EngineDispatcher
-                                            .LaunchOutcome.Started
-                                    ) {
-                                        android.widget.Toast.makeText(
-                                            context,
-                                            com.galstruo.app.ui.screens.describeLaunchOutcome(outcome),
-                                            android.widget.Toast.LENGTH_LONG,
-                                        ).show()
-                                    }
+                                    // 成功不打扰；缺 PC 运行包弹下载对话框；其他失败 Toast 说原因
+                                    com.galstruo.app.ui.components.launchGameFromUi(context, path)
                                 }
                             },
                         )

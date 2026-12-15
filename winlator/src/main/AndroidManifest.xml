@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Winlator library manifest (GalAether 1.7.4). Changes vs upstream
+  brunodev85/winlator-app@ecd5ab29 are listed in winlator/WINLATOR_CHANGES.md.
+  - no package attribute (AGP uses the namespace from build.gradle.kts)
+  - MainActivity + LAUNCHER removed: GalAether launches XServerDisplayActivity directly
+  - application-level icon/label/extractNativeLibs left to the host app
+  - everything runs in a separate :winlator process so a Wine crash cannot kill the app
+  - FileProvider renamed (WinlatorFileProvider, ${applicationId}.winlator.fileprovider)
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature
+        android:glEsVersion="0x00020000"
+        android:required="true" />
+
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <application>
+        <activity android:name="com.winlator.XServerDisplayActivity"
+            android:process=":winlator"
+            android:exported="false"
+            android:theme="@style/AppThemeFullscreenDark"
+            android:supportsPictureInPicture="true"
+            android:launchMode="singleTask"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation"
+            android:screenOrientation="sensorLandscape" />
+
+        <activity android:name="com.winlator.ControlsEditorActivity"
+            android:process=":winlator"
+            android:exported="false"
+            android:theme="@style/AppThemeFullscreenDark"
+            android:screenOrientation="sensorLandscape" />
+
+        <activity android:name="com.winlator.ExternalControllerBindingsActivity"
+            android:process=":winlator"
+            android:theme="@style/AppThemeDark"
+            android:exported="false"
+            android:screenOrientation="sensor" />
+
+        <!-- Keeps the container alive in background / when the device is locked. -->
+        <service
+            android:name="com.winlator.services.ForegroundService"
+            android:process=":winlator"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback"
+            android:stopWithTask="false" />
+
+        <provider
+            android:name="com.winlator.WinlatorFileProvider"
+            android:authorities="${applicationId}.winlator.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/winlator_file_paths"/>
+        </provider>
+    </application>
+</manifest>

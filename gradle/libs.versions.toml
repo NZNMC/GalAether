@@ -16,7 +16,7 @@
 #   appcompat    1.7.0   （app 里没显式声明，用 engine 上游的）
 #   documentfile 1.0.1   （与 app 一致）
 #   kotlin-stdlib        跟随 Kotlin 插件版本（由 Gradle 自动选，但显式声明更稳）
-#   xz           1.10    （engine 首启解压 LZMA2 需要）
+#   xz           1.12    （engine 首启解压 LZMA2 需要；1.7.4 起与 Winlator 上游对齐）
 #
 # 上游 Tyranor 的完整 catalog 还有 room / miuix / navigation3 / work /
 # biometric 等 —— 那些是它 **app 层**用的，engine 不依赖，不搬。
@@ -28,7 +28,7 @@ androidGradlePlugin = "9.3.3"
 kotlin = "2.4.21"
 appcompat = "1.7.0"
 androidxDocumentFile = "1.0.1"
-xz = "1.10"
+xz = "1.12"
 junit = "4.13.2"
 
 [libraries]

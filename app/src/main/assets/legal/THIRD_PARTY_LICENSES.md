@@ -1,6 +1,6 @@
 # GalAether 第三方开源许可
 
-> **文档版本**：v1.0
+> **文档版本**：v1.1
 > **生效日期**：2026-12-05
 > **适用应用**：GalAether（包名 `com.galstruo.app`）
 > **适用版本**：自 `versionName 1.3.1` / `versionCode 35` 起
@@ -33,6 +33,7 @@
 | 引擎内原生库 | libsndfile | **LGPL-2.1-or-later** | 静态链接，需提供重链接方式（已提供） |
 | 引擎内原生库 | FFmpeg 8.1.3 | **LGPL-2.1-or-later** | 静态链接，需提供源码与重链接方式（已提供） |
 | 引擎内原生库 | 各类图像/音频/字体处理库 | MIT / BSD / Apache-2.0 / MPL-2.0 / Unlicense / IPA-Font | 与 GPL-2.0 兼容 |
+| PC 兼容层 | Winlator（`winlator/` 模块） | **LGPL-2.1** | 与 GPL-2.0 兼容；源码随本项目公开，修改见 `winlator/WINLATOR_CHANGES.md` |
 | 应用层 | GalAether 原创代码 `app/` | **GPL-2.0**（早期为 MIT，自 1.7.4 起统一） | — |
 | 依赖库 | AndroidX / Compose / OkHttp 等 | Apache-2.0 | 与 GPL-2.0 兼容 |
 | 依赖库 | Gson / Coil / SNTP 等 | Apache-2.0 | 兼容 |
@@ -188,6 +189,64 @@ Static relinking instructions: https://github.com/PorisRora/SystemNNN-Emberfall/
 - 图形着色器描述符经 `GenerateGraphicsFilters` 任务生成 Java 源码（项目自带 `buildSrc`）
 - xsystem4 用 CMake + NDK 构建，脚本位于 `engine/xsystem4/scripts/build-xsys4.sh`
 - xsystem35 用 `engine/xsystem35/scripts/build-xsys35.sh`，含对 SDL2 JNI 符号前缀的补丁（`patches/0001-sdl2-jni-prefix-app32.patch`、`0002-sdl2-hidpi-jni-prefix-app32.patch`）
+
+### 2.9 Winlator PC 兼容层（`winlator/` 模块，LGPL-2.1）
+
+自 1.7.4 起，APK 内置 Winlator，用于运行 Windows（PC）游戏。它不属于 Tyranor-Next 引擎，单独列在这里。
+
+| 项目 | 内容 |
+|---|---|
+| **名称** | Winlator |
+| **上游仓库** | https://github.com/brunodev85/winlator-app |
+| **移植提交** | `ecd5ab2980de79eb955621cef26a3b4672013875` |
+| **移植范围** | 上游 `app/src/main/` 下的 `java`、`res`、`cpp`、`jniLibs`；**未**复制 `assets`（见下文「PC 运行包」） |
+| **许可证** | **GNU Lesser General Public License version 2.1（LGPL-2.1）** |
+| **与整体许可的关系** | LGPL-2.1 第 3 条允许改按 GPL-2.0 授权，因此可与本项目组合分发 |
+| **本项目中的位置** | `winlator/` 目录，作为 Android 库模块链接进 APK，运行在独立的 `:winlator` 进程 |
+| **修改清单** | `winlator/WINLATOR_CHANGES.md`（满足 LGPL-2.1 第 2a 条「修改须显著标注」） |
+
+**模块内自带许可的源码（`cpp/`）**，依据各目录的许可文件与文件头：
+
+| 目录 | 许可 | 依据 |
+|---|---|---|
+| `cpp/libadrenotools/`（含 `lib/linkernsbypass/`） | **BSD-2-Clause**，Copyright (c) 2021 Billy Laws | 目录内 `LICENSE` |
+| `cpp/midihandler/fluidsynth/` | **LGPL-2.1** | 目录内 `LICENSE` 与文件头 |
+| `cpp/virglrenderer/` | **MIT**（X11 风格） | 文件头 |
+| `cpp/vortekrenderer/` | 部分文件 **Apache-2.0**（SPDX 标注），部分 **MIT** | 文件头 |
+| `cpp/winlator/`、`cpp/gladiorenderer/` | 随 Winlator 为 **LGPL-2.1**（gladiorenderer 中个别文件为 MIT） | 无独立许可文件 |
+
+**模块内预编译原生库（`jniLibs/arm64-v8a/`，24 个 `.so`）**：上游以二进制形式提供，仓库内未附各自许可文件。下表是这些库的上游项目公开声明的许可，**尚待逐一与上游核对**（处理方式同 2.7 节）：
+
+| 库 | 上游项目 | 上游声明的许可 |
+|---|---|---|
+| libglib / libgio / libgobject / libgmodule / libgthread | GLib | LGPL-2.1-or-later |
+| libpulse / libpulseaudio / libpulsecommon / libpulsecore | PulseAudio | LGPL-2.1-or-later |
+| libsndfile | libsndfile | LGPL-2.1-or-later |
+| libfluidsynth / libfluidsynth-assetloader | FluidSynth | LGPL-2.1-or-later |
+| libinstpatch | libInstPatch | LGPL-2.1 |
+| libltdl | GNU Libtool | LGPL-2.1-or-later |
+| libFLAC / libogg / libvorbis / libvorbisenc / libvorbisfile / libopus | Xiph.Org | BSD-3-Clause |
+| libpcre / libpcreposix | PCRE | BSD-3-Clause |
+| liboboe | Google Oboe | Apache-2.0 |
+| libc++_shared | LLVM libc++（随 NDK） | Apache-2.0 WITH LLVM-exception |
+
+**PC 运行包（不在 APK 内）**：上游 `assets/` 的内容不打进 APK，而是作为「PC 运行包」放在本项目 GitHub 预发布版 `pc-runtime-1`（60 个文件，共 120,698,592 字节），用户第一次玩 PC 游戏时下载，逐个校验 SHA-256。除把写死的路径 `/data/data/com.winlator/files/rootfs` 等长替换为 `/data/data/com.galstruo.app/files/rt` 外，内容与上游一致。包内主要组件及其上游声明的许可（**待核对**）：
+
+| 文件 | 组件 | 上游声明的许可 |
+|---|---|---|
+| `rootfs.tzst` | Wine 及 Linux 用户态组件 | Wine 为 LGPL-2.1-or-later；其余按各自许可 |
+| `box64/` | Box64 | MIT |
+| `dxwrapper/dxvk-*`、`d8vk-*`、`d7vk-*` | DXVK 及其分支 | zlib |
+| `dxwrapper/vkd3d-*` | vkd3d-proton | LGPL-2.1 |
+| `dxwrapper/cnc-ddraw-*` | cnc-ddraw | MIT |
+| `graphics_driver/turnip-*`、`zink-*`、`virgl-*` | Mesa | MIT |
+| `graphics_driver/gladio-*`、`vortek-*`、`rootfs_patches.tzst` 等 | Winlator 自身 | LGPL-2.1 |
+| `pulseaudio.tzst` | PulseAudio | LGPL-2.1-or-later |
+| `soundfont/SONiVOX-EAS-GM-Wavetable.sf2` | SONiVOX EAS | Apache-2.0 |
+
+> ⚠️ **待办**：运行包内的 Wine、vkd3d-proton 等 LGPL 组件属于二进制再分发，还需补充对应版本源码的获取地址（上游 Winlator 仓库同样只以二进制形式提供这些文件）。
+
+**源码获取**：本项目源码 https://github.com/NZNMC/GalAether （含 `winlator/` 及全部修改）；上游 https://github.com/brunodev85/winlator-app （提交 `ecd5ab2`）。本项目全部源码公开、可自行修改并重新构建整个 APK，满足 LGPL-2.1 的重链接要求。
 
 ---
 
@@ -581,6 +640,7 @@ cat app/build.gradle.kts engine/build.gradle
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v1.0 | 2026-12-05 | 初版。基于 `releaseRuntimeClasspath` 的 192 个真实构件核查生成 |
+| v1.1 | 2026-12-15 | 新增 Winlator PC 兼容层（LGPL-2.1）与 PC 运行包（单独下载、不在 APK 内）的说明 |
 
 ---
 

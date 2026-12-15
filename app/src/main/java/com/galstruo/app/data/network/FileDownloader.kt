@@ -37,7 +37,6 @@ object FileDownloader {
     private val mirrors = listOf(
         "https://gh-proxy.com/",
         "https://ghfast.top/",
-        "https://gh-proxy.com/",
     )
 
     /**

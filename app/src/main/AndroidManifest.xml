@@ -66,6 +66,11 @@
             android:name=".data.archive.ExtractService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- PC 运行包下载前台服务（1.7.4）：下载约 120 MB 运行包时挂进度通知 -->
+        <service
+            android:name=".data.network.PcPackService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 
 </manifest>

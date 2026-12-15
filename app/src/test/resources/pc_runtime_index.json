@@ -1,0 +1,368 @@
+{
+  "format": 1,
+  "packVersion": 1,
+  "tag": "pc-runtime-1",
+  "total_bytes": 120698592.0,
+  "files": [
+    {
+      "rel": "box64/box64-0.4.4.tzst",
+      "asset": "box64__box64-0.4.4.tzst",
+      "bytes": 4463635,
+      "sha256": "c1cdf103373cbb296a247a1e8d71c7cc67a905bb79bfdfbdddcf1ba0bb5f4d4b"
+    },
+    {
+      "rel": "box64/default.box64rc",
+      "asset": "box64__default.box64rc",
+      "bytes": 2893,
+      "sha256": "6ebf56aacc64e3befe68c908559c202ec10cc9bca98e0b9dd27b111d642c7872"
+    },
+    {
+      "rel": "box64/env_vars.json",
+      "asset": "box64__env_vars.json",
+      "bytes": 1127,
+      "sha256": "0da519c92f2ffe7570288013e67e1d81424ac041460719747798d31f557e838e"
+    },
+    {
+      "rel": "common_dlls.json",
+      "asset": "common_dlls.json",
+      "bytes": 21049,
+      "sha256": "0aca152f418db3bdeae5171d283b5cfa8e903d1c8ccf6cea8b44b03a104b80de"
+    },
+    {
+      "rel": "container_pattern.tzst",
+      "asset": "container_pattern.tzst",
+      "bytes": 8053658,
+      "sha256": "5a0db16f704f16dbee969bbf37518cf3de79ae8a7c5d51e68efd003a73d30def"
+    },
+    {
+      "rel": "dxwrapper/cnc-ddraw-6.6/Shaders/interpolation/bilinear.glsl",
+      "asset": "dxwrapper__cnc-ddraw-6.6__Shaders__interpolation__bilinear.glsl",
+      "bytes": 1654,
+      "sha256": "e741a3f07096c891bf3edfc89c82e0388acf35cbd832fed42edd5c9c3bc85e79"
+    },
+    {
+      "rel": "dxwrapper/cnc-ddraw-6.6/Shaders/interpolation/catmull-rom-bilinear.glsl",
+      "asset": "dxwrapper__cnc-ddraw-6.6__Shaders__interpolation__catmull-rom-bilinear.glsl",
+      "bytes": 4478,
+      "sha256": "21918fc5249e78826b7965a17f4f450b1515a27227ff8f8002916f781aa35415"
+    },
+    {
+      "rel": "dxwrapper/cnc-ddraw-6.6/Shaders/interpolation/fsr.glsl",
+      "asset": "dxwrapper__cnc-ddraw-6.6__Shaders__interpolation__fsr.glsl",
+      "bytes": 11177,
+      "sha256": "5e4f814de1f7cb5b1ddae857e325fcfcc1868798a03ea782cf06106503ef2c7e"
+    },
+    {
+      "rel": "dxwrapper/cnc-ddraw-6.6/Shaders/interpolation/fsr.glsl.pass1",
+      "asset": "dxwrapper__cnc-ddraw-6.6__Shaders__interpolation__fsr.glsl.pass1",
+      "bytes": 4613,
+      "sha256": "714aefb863d42e21d876dde55b8c2c6748773426ffe6393e36a25b6d6c6e0de8"
+    },
+    {
+      "rel": "dxwrapper/cnc-ddraw-6.6/Shaders/interpolation/jinc2-dedither.glsl",
+      "asset": "dxwrapper__cnc-ddraw-6.6__Shaders__interpolation__jinc2-dedither.glsl",
+      "bytes": 6569,
+      "sha256": "92f847c8e5c45d9ff0bb9bb0eccd91cb078aa533d5434335e9f927ab4ff22614"
+    },
+    {
+      "rel": "dxwrapper/cnc-ddraw-6.6/Shaders/interpolation/lanczos2-sharp.glsl",
+      "asset": "dxwrapper__cnc-ddraw-6.6__Shaders__interpolation__lanczos2-sharp.glsl",
+      "bytes": 6760,
+      "sha256": "31ce41ff6aea6269a36d0b805f651a95646dceb2462b5212e366d39b2d9a8a3d"
+    },
+    {
+      "rel": "dxwrapper/cnc-ddraw-6.6/Shaders/nearest-neighbor.glsl",
+      "asset": "dxwrapper__cnc-ddraw-6.6__Shaders__nearest-neighbor.glsl",
+      "bytes": 1654,
+      "sha256": "e741a3f07096c891bf3edfc89c82e0388acf35cbd832fed42edd5c9c3bc85e79"
+    },
+    {
+      "rel": "dxwrapper/cnc-ddraw-6.6/ddraw.ini",
+      "asset": "dxwrapper__cnc-ddraw-6.6__ddraw.ini",
+      "bytes": 21342,
+      "sha256": "31e6f99daf8e4cc3550912dd09a2c85520f28a6843020e1ee9f26e780218b1db"
+    },
+    {
+      "rel": "dxwrapper/cnc-ddraw-6.6/ddraw.tzst",
+      "asset": "dxwrapper__cnc-ddraw-6.6__ddraw.tzst",
+      "bytes": 166133,
+      "sha256": "eabb2d59ce7060767996d0c9597ee8772059126a3af01698e59a5e7905e49867"
+    },
+    {
+      "rel": "dxwrapper/d7vk-1.11.tzst",
+      "asset": "dxwrapper__d7vk-1.11.tzst",
+      "bytes": 2839791,
+      "sha256": "c737c5ec4c6d4bbbad4e9eafdcc22efda34ae4c274713b40246b3a5fb472c05d"
+    },
+    {
+      "rel": "dxwrapper/d8vk-1.0.tzst",
+      "asset": "dxwrapper__d8vk-1.0.tzst",
+      "bytes": 1851455,
+      "sha256": "da30a104f83f619214a3bc67c971434837e1a11ca30703d0f79041a93f2be246"
+    },
+    {
+      "rel": "dxwrapper/dxvk-1.10.3.tzst",
+      "asset": "dxwrapper__dxvk-1.10.3.tzst",
+      "bytes": 3554248,
+      "sha256": "18ed7c263e0d52c4bbd0e7345b4f22908c10966f37d7d6d80c639ec45123075a"
+    },
+    {
+      "rel": "dxwrapper/dxvk-2.4.1.tzst",
+      "asset": "dxwrapper__dxvk-2.4.1.tzst",
+      "bytes": 4322727,
+      "sha256": "897cc48500241006c15c62f200e9a6e1ea8a674bd285da25df6f68fdcdbfe42e"
+    },
+    {
+      "rel": "dxwrapper/vkd3d-2.14.1.tzst",
+      "asset": "dxwrapper__vkd3d-2.14.1.tzst",
+      "bytes": 2359119,
+      "sha256": "354b43b84df136683c7ad9cb80e125b4a357de7459fab9ac8b56d5fe4a617687"
+    },
+    {
+      "rel": "gamepad_models.json",
+      "asset": "gamepad_models.json",
+      "bytes": 144,
+      "sha256": "417af27bc0a58c72777cfb0df73ce2a21194479b1fde79833b69c5b70f6d5ac1"
+    },
+    {
+      "rel": "gpu_cards.json",
+      "asset": "gpu_cards.json",
+      "bytes": 19642,
+      "sha256": "1ba1c3a2cefa30a3dcf4216ed57d9356e2504fdbc61130a07cafbd3785dde86e"
+    },
+    {
+      "rel": "graphics_driver/gladio-1.1.tzst",
+      "asset": "graphics_driver__gladio-1.1.tzst",
+      "bytes": 107202,
+      "sha256": "9779fbeb3743d5add848ff84fd9d9cae89d98a74332efdf696de5fe6a0eae14e"
+    },
+    {
+      "rel": "graphics_driver/turnip-26.2.0.tzst",
+      "asset": "graphics_driver__turnip-26.2.0.tzst",
+      "bytes": 2636981,
+      "sha256": "92e6333445ab57a91909d7376c717af9b527dc63a6f02166600528b1a4ebb84d"
+    },
+    {
+      "rel": "graphics_driver/virgl-23.1.9.tzst",
+      "asset": "graphics_driver__virgl-23.1.9.tzst",
+      "bytes": 3438859,
+      "sha256": "776bcec234cdad79a5c0309d2b9524e392f7c64678215c8b260322e0a07ab3eb"
+    },
+    {
+      "rel": "graphics_driver/vortek-2.1.tzst",
+      "asset": "graphics_driver__vortek-2.1.tzst",
+      "bytes": 123734,
+      "sha256": "7a92da74417be2148e49eb1457d3e0ba2a66499db68ddc7db97c852ba2ef3c76"
+    },
+    {
+      "rel": "graphics_driver/zink-22.2.5.tzst",
+      "asset": "graphics_driver__zink-22.2.5.tzst",
+      "bytes": 3874501,
+      "sha256": "b9fc365f894a4b837cfd97861972e95c680b5e744691b508f49b9a06d9e3153c"
+    },
+    {
+      "rel": "inputcontrols/icons/0.png",
+      "asset": "inputcontrols__icons__0.png",
+      "bytes": 1210,
+      "sha256": "9c8aca55ecfa0a49b1a9c807c444acdd107bfb8aea1f784494b42ff839488fd2"
+    },
+    {
+      "rel": "inputcontrols/icons/1.png",
+      "asset": "inputcontrols__icons__1.png",
+      "bytes": 367,
+      "sha256": "94a569a5f6f3dfb7b29bf0ff5ec6eaeabc437df0dab65715e5882278cbbf03b7"
+    },
+    {
+      "rel": "inputcontrols/icons/10.png",
+      "asset": "inputcontrols__icons__10.png",
+      "bytes": 558,
+      "sha256": "3405ff392c16ff3d31d295410d7d034306485f9cf5ab31713db3dc865cecc860"
+    },
+    {
+      "rel": "inputcontrols/icons/11.png",
+      "asset": "inputcontrols__icons__11.png",
+      "bytes": 755,
+      "sha256": "503a4bd33b5ecb9d8ab71d626519437974d83ccd993c1406989a4c5f5bde70c6"
+    },
+    {
+      "rel": "inputcontrols/icons/12.png",
+      "asset": "inputcontrols__icons__12.png",
+      "bytes": 879,
+      "sha256": "14ea4d74b1a0dd7584d9aa0ba173e9e9df4e0f9547fba3b1768594744def85f9"
+    },
+    {
+      "rel": "inputcontrols/icons/13.png",
+      "asset": "inputcontrols__icons__13.png",
+      "bytes": 874,
+      "sha256": "6ced208c92ecf95809a95d8630f36b157a8fe96d8b1f8ea838936cf0b80a158a"
+    },
+    {
+      "rel": "inputcontrols/icons/14.png",
+      "asset": "inputcontrols__icons__14.png",
+      "bytes": 785,
+      "sha256": "7358e303bbddcfc54ba78de06a82cee2eaa212973a15dfcabcd732b3b1cf8b59"
+    },
+    {
+      "rel": "inputcontrols/icons/15.png",
+      "asset": "inputcontrols__icons__15.png",
+      "bytes": 295,
+      "sha256": "830838b157f65420610c90c013c1d6d31856da5c51730ed8178cc08903ee0097"
+    },
+    {
+      "rel": "inputcontrols/icons/16.png",
+      "asset": "inputcontrols__icons__16.png",
+      "bytes": 354,
+      "sha256": "94a0ed824a5178139f53df660d3c3d295541bebff98aa6f2cfb44110c2f800c1"
+    },
+    {
+      "rel": "inputcontrols/icons/17.png",
+      "asset": "inputcontrols__icons__17.png",
+      "bytes": 842,
+      "sha256": "08c2443c4bd228bbed7e5055de72a3f66960169ffc35d988772aefe39784364c"
+    },
+    {
+      "rel": "inputcontrols/icons/2.png",
+      "asset": "inputcontrols__icons__2.png",
+      "bytes": 465,
+      "sha256": "f520d24496763f19b84797a7545ea8904496f3ad60146c91ad321676118fd892"
+    },
+    {
+      "rel": "inputcontrols/icons/3.png",
+      "asset": "inputcontrols__icons__3.png",
+      "bytes": 418,
+      "sha256": "d0a965615c5537b7d3db51066f5a18127d927590298ebfedaffa7d6a9f03c012"
+    },
+    {
+      "rel": "inputcontrols/icons/4.png",
+      "asset": "inputcontrols__icons__4.png",
+      "bytes": 396,
+      "sha256": "c8f86f2a3989f020a3098cb7dc22cfc54a2879af47fd81719e5bfe5a96d57792"
+    },
+    {
+      "rel": "inputcontrols/icons/5.png",
+      "asset": "inputcontrols__icons__5.png",
+      "bytes": 411,
+      "sha256": "2f88741c6b661cdc4b0341ae5dc0cd0b025b357eb5703593a592542ec7b71e2b"
+    },
+    {
+      "rel": "inputcontrols/icons/6.png",
+      "asset": "inputcontrols__icons__6.png",
+      "bytes": 1004,
+      "sha256": "6767af56257d491e616f9ae3aa3f16338192158b6769916983c4c7325c4f093c"
+    },
+    {
+      "rel": "inputcontrols/icons/7.png",
+      "asset": "inputcontrols__icons__7.png",
+      "bytes": 961,
+      "sha256": "1d748635ff481779aeebba373d188166b874c3888aab2495228f691a6b3fdcd0"
+    },
+    {
+      "rel": "inputcontrols/icons/8.png",
+      "asset": "inputcontrols__icons__8.png",
+      "bytes": 639,
+      "sha256": "02aeb7fae7228282a517acb8c7de8945cb20e88cfd5a5a7b959b0c3a5c7e8aa2"
+    },
+    {
+      "rel": "inputcontrols/icons/9.png",
+      "asset": "inputcontrols__icons__9.png",
+      "bytes": 761,
+      "sha256": "c40e586c416b9e96f8d476ac369f10353a4de7d8f4d3228cdbc35819012c49a9"
+    },
+    {
+      "rel": "inputcontrols/profiles/controls-1.icp",
+      "asset": "inputcontrols__profiles__controls-1.icp",
+      "bytes": 2979,
+      "sha256": "6fa06bf68a71a2ed2c3e5dc14486303f740434ec4779b69e036b2cc9bb78f822"
+    },
+    {
+      "rel": "inputcontrols/profiles/controls-2.icp",
+      "asset": "inputcontrols__profiles__controls-2.icp",
+      "bytes": 2351,
+      "sha256": "392f969b4c5ae0af01e7ebbe2c3a4388910b1fc10ed867e67195fc6192d2934d"
+    },
+    {
+      "rel": "inputcontrols/profiles/controls-3.icp",
+      "asset": "inputcontrols__profiles__controls-3.icp",
+      "bytes": 3060,
+      "sha256": "7b3a64a1dec9e7827a3c85af20aea05a09c5e37a166ede6e548abc9be78dc91e"
+    },
+    {
+      "rel": "inputcontrols/profiles/controls-4.icp",
+      "asset": "inputcontrols__profiles__controls-4.icp",
+      "bytes": 3023,
+      "sha256": "c3ef3438c3603c324ef980fd9aaf0e964e7e238b4669a25a9fdcf351675bf7dc"
+    },
+    {
+      "rel": "pulseaudio.tzst",
+      "asset": "pulseaudio.tzst",
+      "bytes": 45548,
+      "sha256": "a31d331e1f1ec514d8287b830c1668c1d65a9b34c21010bd918eca43d2f4947f"
+    },
+    {
+      "rel": "rootfs.tzst",
+      "asset": "rootfs.tzst",
+      "bytes": 77179297,
+      "sha256": "d80fc19a18dff630fa4ef52250520b5dee3a84b7c146107e9b98bce0d2322c4d"
+    },
+    {
+      "rel": "rootfs_patches.tzst",
+      "asset": "rootfs_patches.tzst",
+      "bytes": 4137028,
+      "sha256": "23739877f5124a8a3cffe271aa941634a0ec5d2556e90be80996ec86cc6cd1bd"
+    },
+    {
+      "rel": "soundfont/SONiVOX-EAS-GM-Wavetable.sf2",
+      "asset": "soundfont__SONiVOX-EAS-GM-Wavetable.sf2",
+      "bytes": 1351896,
+      "sha256": "4978cf37e7164206f2d22dc4fdf4020ffe040787210bf781e31bdc79961f59ef"
+    },
+    {
+      "rel": "wallpapers/wallpaper-1/config.json",
+      "asset": "wallpapers__wallpaper-1__config.json",
+      "bytes": 99,
+      "sha256": "1df4696271d49f4ceac67953b8f4ff169fecb212e492c76c573cf6ff67cac332"
+    },
+    {
+      "rel": "wallpapers/wallpaper-1/image.png",
+      "asset": "wallpapers__wallpaper-1__image.png",
+      "bytes": 17885,
+      "sha256": "2d55627cbf99a72d86be1c10af844b4ef6e670b80a39c057daff7a69847c3c9b"
+    },
+    {
+      "rel": "wallpapers/wallpaper-2/config.json",
+      "asset": "wallpapers__wallpaper-2__config.json",
+      "bytes": 117,
+      "sha256": "8888c3b2e966746c96325b7f2d680fa5b63f9883de2d13dfc6b719d31c09b94c"
+    },
+    {
+      "rel": "wallpapers/wallpaper-2/image.png",
+      "asset": "wallpapers__wallpaper-2__image.png",
+      "bytes": 24759,
+      "sha256": "346b65fbd08575cd2d8b19d0fd1acf74b3369a56f3f7764180c339081bef1e37"
+    },
+    {
+      "rel": "wallpapers/wallpaper-3/config.json",
+      "asset": "wallpapers__wallpaper-3__config.json",
+      "bytes": 99,
+      "sha256": "601a147600fe8f1668f7cee09cb6ae5f28593fbe136c6639d269f81a884be6cf"
+    },
+    {
+      "rel": "wallpapers/wallpaper-3/image.png",
+      "asset": "wallpapers__wallpaper-3__image.png",
+      "bytes": 14622,
+      "sha256": "c39a537b4f008207b95d6005233c6270984eded851a1fee20e5910ce2dd3b2d1"
+    },
+    {
+      "rel": "wine_debug_channels.json",
+      "asset": "wine_debug_channels.json",
+      "bytes": 5812,
+      "sha256": "517530bf0e6431fadc36ec4461504c5abc4b424b2555e610934b519b192020ea"
+    },
+    {
+      "rel": "wine_startmenu.json",
+      "asset": "wine_startmenu.json",
+      "bytes": 2898,
+      "sha256": "1e0a1ee02565d7d157a7dd8470666f18af1e6e78f42ea5f7fa76afa9fa06b812"
+    }
+  ]
+}

@@ -1046,6 +1046,8 @@ fun ThemeSettingsScreen(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
+                com.galstruo.app.ui.components.PcPackSettingsRow()
+                Spacer(Modifier.height(12.dp))
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1690,8 +1692,8 @@ fun ThemeSettingsScreen(
                         append("包名:${BuildConfig.APPLICATION_ID}\n")
                         append("开发者:NZNMC\n")
                         append("代码仓库:github.com/NZNMC/GalAether\n")
-                        append("开源协议:GNU GPL-2.0(含 Tyranor-Next 引擎,不可改为其他协议)\n")
-                        append("系统要求:安卓 8.0 及以上 · arm64-v8a(minSdk 26 / targetSdk 37)\n")
+                        append("开源协议:GNU GPL-2.0(含 Tyranor-Next 引擎、Winlator(LGPL-2.1),不可改为其他协议)\n")
+                        append("系统要求:安卓 8.0 及以上 · arm64-v8a(minSdk 26 / targetSdk 28)\n")
                         append("构建环境:Kotlin 2.4.21 · Jetpack Compose · AGP 9.3.3\n")
                         append("\n数据来源:\n")
                         append("· 月幕Galgame(ymgal.games)— 游戏资料\n")
@@ -1905,7 +1907,8 @@ private const val LICENSE_TEXT =
         "本应用移植了 Tyranor-Next 的引擎模块（GPL-2.0）。GPL 的传染性\n" +
         "要求：凡是把 GPL 代码编译进同一程序的，整个程序都必须以 GPL 发布。\n" +
         "本应用的原创代码也已统一为 GPL-2.0。你可以自由使用、修改、再分发，\n" +
-        "但再分发时必须同样采用 GPL-2.0 并提供完整源码。\n\n" +
+        "但再分发时必须同样采用 GPL-2.0 并提供完整源码。\n" +
+        "内置的 Winlator（PC 兼容层）采用 LGPL-2.1，与 GPL-2.0 兼容，可合并在本程序中发布。\n\n" +
         "【本应用不提供游戏】\n" +
         "本应用是空壳工具，不含任何游戏本体、破解补丁或汉化补丁。\n" +
         "游戏资料来自第三方公开接口，资源链接来自第三方公开分享。\n" +
@@ -1923,6 +1926,8 @@ private const val LICENSE_TEXT =
         "· Tyranor-Next（引擎模块）— GPL-2.0\n" +
         "· xsystem4 / libsys4 — GPL-2.0\n" +
         "· libsndfile / FFmpeg — LGPL-2.1-or-later\n" +
+        "· Winlator（PC 兼容层）— LGPL-2.1\n" +
+        "· PC 运行包（Wine / Box64 / DXVK / Mesa 等）为单独下载，许可见 THIRD_PARTY_LICENSES.md §2.9\n" +
         "完整清单（192 个构件逐个核对）见文档目录 docs/legal/THIRD_PARTY_LICENSES.md\n\n" +
         "【字体许可】\n" +
         "本应用使用 HarmonyOS Sans SC 字体，依据\n" +

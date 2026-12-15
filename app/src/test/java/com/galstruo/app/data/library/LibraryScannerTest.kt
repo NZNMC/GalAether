@@ -372,7 +372,75 @@ class LibraryScannerTest {
         assertFalse(s.contains("打不开"))
     }
 
+    // ============================================================
+    // PC（只认出 .exe）的文件夹
+    // ============================================================
+
+    /** 放了 [MARK] 的算原生引擎游戏，放了 [PC_MARK] 的算 PC */
+    private val pcDetect: (File) -> EngineType = { d ->
+        when {
+            File(d, MARK).isFile -> engine
+            File(d, PC_MARK).isFile -> EngineType.PC
+            else -> EngineType.UNKNOWN
+        }
+    }
+
+    private fun pc(parent: File, name: String): File {
+        val d = File(parent, name)
+        d.mkdirs()
+        File(d, PC_MARK).writeText("x")
+        return d
+    }
+
+    @Test
+    fun pcRootWithGamesInsideIsOnlyAContainer() {
+        val root = pc(tmp.root, "Download")              // 根目录里有个安装包
+        game(root, "GameA")
+        pc(root, "PcGame")
+        val found = LibraryScanner.discover(listOf(root), pcDetect).found
+        assertEquals(listOf("GameA", "PcGame"), found.map { it.dir.name })
+        assertEquals(EngineType.PC, found[1].engine)
+    }
+
+    @Test
+    fun pcFolderHoldingEngineGameIsDropped() {
+        val root = tmp.newFolder("root")
+        val stash = pc(root, "stash")                    // 不是根目录，但里面是原生游戏
+        game(stash, "GameA")
+        val names = LibraryScanner.discover(listOf(root), pcDetect).found.map { it.dir.name }
+        assertEquals(listOf("GameA"), names)
+    }
+
+    @Test
+    fun pcGameKeepsItsToolFoldersInside() {
+        val root = tmp.newFolder("root")
+        val g = pc(root, "PcGame")
+        pc(g, "tools")                                   // 游戏自带的工具 exe，不能算另一个游戏
+        pc(dir(g, "redist"), "launcher")
+        val found = LibraryScanner.discover(listOf(root), pcDetect).found
+        assertEquals(listOf("PcGame"), found.map { it.dir.name })
+    }
+
+    @Test
+    fun pcRootWithNothingInsideIsAGame() {
+        val root = pc(tmp.root, "MyPcGame")
+        dir(root, "save")
+        val found = LibraryScanner.discover(listOf(root), pcDetect).found
+        assertEquals(listOf("MyPcGame"), found.map { it.dir.name })
+        assertEquals(EngineType.PC, found.single().engine)
+    }
+
+    @Test
+    fun engineGameStillStopsDescending() {
+        val root = tmp.newFolder("root")
+        val g = game(root, "GameA")
+        pc(g, "tools")                                   // 原生游戏里的 exe 子目录不能单算
+        val names = LibraryScanner.discover(listOf(root), pcDetect).found.map { it.dir.name }
+        assertEquals(listOf("GameA"), names)
+    }
+
     companion object {
         const val MARK = "game.marker"
+        const val PC_MARK = "pc.marker"
     }
 }
