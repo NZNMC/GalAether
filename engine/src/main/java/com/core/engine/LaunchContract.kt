@@ -261,4 +261,18 @@ object LaunchContract {
     const val LAUNCH_MODE_FRAMEBUFFER = "internal.framebuffer"
     const val LAUNCH_MODE_XSYS35 = "internal.xsys35"
     const val LAUNCH_MODE_XSYS4 = "internal.xsys4"
+
+    // ---------- 失败页「用电脑模式运行」（1.7.6） ----------
+
+    /** App 下发：游戏库里这个游戏的原文件夹（绝对路径）；失败页据此判断有没有电脑版 .exe。 */
+    const val PC_FALLBACK_PATH = "pcFallbackPath"
+
+    /** 引擎 → App：请求按电脑模式重新启动这个游戏。 */
+    const val ACTION_RUN_AS_PC = "com.galstruo.app.action.RUN_AS_PC"
+
+    /** 引擎 → App：要按电脑模式运行的游戏文件夹（绝对路径）。 */
+    const val PC_MODE_GAME_PATH = "pcModeGamePath"
+
+    /** 接收上面请求的 App 入口（engine 模块看不到 app 模块的类，只能写类名）。 */
+    const val PC_MODE_ACTIVITY = "com.galstruo.app.MainActivity"
 }

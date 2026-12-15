@@ -1136,6 +1136,18 @@ object EngineLauncherLite {
      */
     private fun startEngine(context: Context, intent: Intent) {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // 1.7.6：把游戏库里的原始文件夹也带给引擎。引擎启动失败时，失败页会用它判断
+        // 「这个文件夹里有没有 .exe」，有就显示「用电脑模式运行」按钮（安卓引擎认错游戏时的退路）。
+        if (!intent.hasExtra(LaunchContract.PC_FALLBACK_PATH)) {
+            runCatching {
+                intent.getStringExtra(LaunchContract.ROOT_URI)
+                    ?.let { Uri.parse(it) }
+                    ?.takeIf { it.scheme == "file" }
+                    ?.path
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { intent.putExtra(LaunchContract.PC_FALLBACK_PATH, it) }
+            }
+        }
         // 上一次启动留下的错误文件会干扰 CMVS 的 1800ms 兜底读取，先清掉
         runCatching { File(context.filesDir, "launch-error.txt").delete() }
         context.startActivity(intent)

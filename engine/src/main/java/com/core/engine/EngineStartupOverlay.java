@@ -24,6 +24,9 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.content.ActivityNotFoundException;
+import android.graphics.drawable.GradientDrawable;
+import java.util.regex.Pattern;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -48,6 +51,8 @@ public final class EngineStartupOverlay extends FrameLayout
     private final View loadingPanel;
     private final View failurePanel;
     private final TextView failureHint;
+    private final TextView pcModeButton;
+    private File pcGameDir;
     private final StartupSpectrumView spectrum;
     private final boolean animateSpectrum;
     private final ImageView cover;
@@ -149,6 +154,27 @@ public final class EngineStartupOverlay extends FrameLayout
         LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(-1, -2);
         hintParams.topMargin = dp(12);
         error.addView(failureHint, hintParams);
+        // 1.7.6：电脑游戏被误认成安卓引擎时，失败页直接给「用电脑模式运行」（没下运行包会弹下载框）
+        int accent = palette.getPrimary();
+        pcModeButton = new TextView(activity);
+        pcModeButton.setText(EngineUiText.get(activity, R.string.engine_run_as_pc));
+        pcModeButton.setTextColor(Color.luminance(accent) > 0.5f ? Color.BLACK : Color.WHITE);
+        pcModeButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        pcModeButton.setTypeface(null, android.graphics.Typeface.BOLD);
+        pcModeButton.setGravity(Gravity.CENTER);
+        pcModeButton.setMinHeight(dp(44));
+        pcModeButton.setPadding(dp(24), dp(10), dp(24), dp(10));
+        GradientDrawable pcBackground = new GradientDrawable();
+        pcBackground.setColor(accent);
+        pcBackground.setCornerRadius(dp(22));
+        pcModeButton.setBackground(pcBackground);
+        pcModeButton.setFocusable(true);
+        pcModeButton.setOnClickListener(v -> runAsPc());
+        pcModeButton.setVisibility(View.GONE);
+        LinearLayout.LayoutParams pcParams = new LinearLayout.LayoutParams(-2, -2);
+        pcParams.gravity = Gravity.CENTER_HORIZONTAL;
+        pcParams.topMargin = dp(20);
+        error.addView(pcModeButton, pcParams);
         error.setVisibility(View.GONE);
         failurePanel = error;
         page.addView(error, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
@@ -365,9 +391,96 @@ public final class EngineStartupOverlay extends FrameLayout
         loadingPanel.setVisibility(View.GONE);
         failureHint.setText(message == null || message.length() == 0
                 ? EngineUiText.get(activity, R.string.engine_return_and_retry) : message);
+        pcGameDir = resolvePcGameDir();
+        pcModeButton.setVisibility(pcGameDir != null ? View.VISIBLE : View.GONE);
         failurePanel.setVisibility(View.VISIBLE);
         setVisibility(View.VISIBLE);
         Log.w(TAG, "fail host=" + hostName() + " messageLength=" + failureHint.length());
+    }
+
+    private static final Pattern PC_EXE_SKIP = Pattern.compile(
+            "^(setup.*|uninst.*|unins\\d+|config|vcredist.*|dxsetup|dxwebsetup|unitycrashhandler(32|64)?)$",
+            Pattern.CASE_INSENSITIVE);
+
+    /** 找到这次启动对应的原游戏文件夹；里面（或下一层）有能跑的 .exe 才返回，否则 null。 */
+    private File resolvePcGameDir() {
+        Intent intent = activity.getIntent();
+        if (intent == null) return null;
+        String[] keys = {
+                LaunchContract.PC_FALLBACK_PATH,
+                LaunchContract.ORIGINAL_PROJECT_ROOT,
+                LaunchContract.RUNTIME_MODULE_SOURCE_IDENTITY_PATH,
+                LaunchContract.GAME_PATH,
+                LaunchContract.PROJECT_ROOT,
+                LaunchContract.GAME_DIR,
+                LaunchContract.PATH,
+                LaunchContract.RUNTIME_MODULE_FOLDER_PATH,
+                LaunchContract.ROOT_URI,
+        };
+        for (String key : keys) {
+            try {
+                File dir = toDirectory(intent.getStringExtra(key));
+                if (dir != null && hasPcExe(dir)) return dir;
+            } catch (RuntimeException ignored) {
+                // 读不了的路径直接跳过
+            }
+        }
+        return null;
+    }
+
+    /** 把 extra 里的绝对路径 / file:// 地址变成文件夹；指向文件时取所在文件夹。 */
+    private static File toDirectory(String value) {
+        if (TextUtils.isEmpty(value)) return null;
+        String path;
+        if (value.startsWith("file:")) path = Uri.parse(value).getPath();
+        else if (value.startsWith("/")) path = value;
+        else return null;
+        if (TextUtils.isEmpty(path)) return null;
+        File file = new File(path);
+        if (file.isFile()) file = file.getParentFile();
+        return file != null && file.isDirectory() ? file : null;
+    }
+
+    /** 和 app 侧 GameScanner.hasPcExe 一样：本层或下一层有不是安装/卸载/运行库的 .exe。 */
+    static boolean hasPcExe(File dir) {
+        if (containsPcExe(dir)) return true;
+        File[] children = dir.listFiles();
+        if (children == null) return false;
+        for (File child : children) {
+            if (child.isDirectory() && containsPcExe(child)) return true;
+        }
+        return false;
+    }
+
+    private static boolean containsPcExe(File dir) {
+        File[] files = dir.listFiles();
+        if (files == null) return false;
+        for (File file : files) {
+            String name = file.getName();
+            if (!file.isFile() || name.length() <= 4) continue;
+            if (!name.regionMatches(true, name.length() - 4, ".exe", 0, 4)) continue;
+            if (!PC_EXE_SKIP.matcher(name.substring(0, name.length() - 4)).matches()) return true;
+        }
+        return false;
+    }
+
+    /** 交给 App 按电脑模式重新启动（缺运行包时 App 会弹下载框），然后关掉这个引擎界面。 */
+    private void runAsPc() {
+        File dir = pcGameDir;
+        if (dir == null) return;
+        Intent open = new Intent(LaunchContract.ACTION_RUN_AS_PC)
+                .setClassName(activity.getPackageName(), LaunchContract.PC_MODE_ACTIVITY)
+                .putExtra(LaunchContract.PC_MODE_GAME_PATH, dir.getAbsolutePath())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        try {
+            activity.startActivity(open);
+        } catch (ActivityNotFoundException | SecurityException failure) {
+            Log.w(TAG, "run as pc failed host=" + hostName(), failure);
+            return;
+        }
+        Log.i(TAG, "run as pc host=" + hostName());
+        activity.finish();
     }
 
     public void dispose() {

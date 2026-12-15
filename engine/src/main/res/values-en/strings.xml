@@ -26,6 +26,7 @@
     <string name="engine_krkr_initialization_failed">Failed to initialize the KRKR engine</string>
     <string name="engine_launch_failed">Failed to start</string>
     <string name="engine_return_and_retry">Go back and try again</string>
+    <string name="engine_run_as_pc">Run in PC mode</string>
     <string name="engine_another_game_running">Another game is running. Save and exit it before starting a new game.</string>
 
     <string name="engine_tyrano_empty_game_directory">Tyrano failed to start: the game folder is empty</string>
