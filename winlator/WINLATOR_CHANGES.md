@@ -34,9 +34,10 @@ All modifications made by GalAether (2026-12, version 1.7.4):
    XServerDisplayActivity: switch statements on R.id.* converted to equivalent if/else
    chains (R ids are not compile-time constants in a library module). Fall-through
    cases merged with ||, default branches became the final else. No logic changed.
-10. Added java/com/winlator/core/NativeLibExtractor.java (new file). The host APK keeps
+10. Added java/com/winlator/core/NativeLibExtractor.java (new file). Earlier host APKs kept
    native libraries uncompressed inside the APK (extractNativeLibs=false), so
-   nativeLibraryDir holds no real files. The helper copies the 11 libraries that must
+   nativeLibraryDir held no real files. Since 1.7.7 they are stored deflated
+   (useLegacyPackaging=true); the helper reads them from the APK either way. The helper copies the 11 libraries that must
    exist on disk (libc++_shared, the 4 adrenotools hook libraries, libpulseaudio and its
    5 dependencies) out of the APK into filesDir/winlator_lib, once per installed build.
    xenvironment/components/PulseAudioComponent.java and VortekRendererComponent.java now

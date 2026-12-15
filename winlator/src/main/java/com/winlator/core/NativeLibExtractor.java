@@ -19,8 +19,10 @@ import java.util.zip.ZipFile;
 
 /*
  * GalAether change (see WINLATOR_CHANGES.md, entry 10):
- * The host app keeps native libraries uncompressed inside the APK
- * (extractNativeLibs=false), so nativeLibraryDir holds no real files.
+ * Earlier builds kept native libraries uncompressed inside the APK
+ * (extractNativeLibs=false), so nativeLibraryDir held no real files. Since
+ * 1.7.7 the host app stores them deflated (useLegacyPackaging=true); this
+ * helper still reads them straight from the APK, so it works either way.
  * PulseAudio is started as an executable and adrenotools loads its hook
  * libraries from a plain directory, so both need the libraries on disk.
  * This helper copies only the required libraries out of the APK into

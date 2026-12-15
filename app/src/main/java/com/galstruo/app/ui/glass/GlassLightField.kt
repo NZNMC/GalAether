@@ -5,8 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -81,75 +82,69 @@ fun GlassLightField(
     val c2 = if (lightTheme) Color(0xFFFFE3EC) else Color(0xFF241428)
     val c3 = if (lightTheme) Color(0xFFE2F5E9) else Color(0xFF0E1E1B)
 
+    // ============================================================
+    // 性能：画笔按「尺寸 + 主题」缓存，不再每帧新建
+    // ============================================================
+    //
+    // 之前用 drawBehind，每一帧都会 new 三个 radialGradient + 一个 verticalGradient
+    // （每个都会分配 Shader 对象）。底栏玻璃每帧都要重新录制这一层，
+    // 低端机上这就是持续的 GC 抖动。
+    //
+    // drawWithCache 只在尺寸变化、或主题变化导致重组时重建画笔；
+    // 平时每帧只是用现成的画笔画 4 次，外观与之前**逐像素一致**。
     Box(
-        modifier.drawBehind {
-            drawLightSpots(lightTheme, c1, c2, c3)
+        modifier.drawWithCache {
+            val spots = buildLightSpots(size, lightTheme, c1, c2, c3)
+            onDrawBehind { drawLightSpots(spots) }
         }
     )
 }
 
+/** 一团光斑：画笔 + 圆心 + 半径，全部预先算好。 */
+private class LightSpot(val brush: Brush, val center: Offset, val radius: Float)
+
+/** 缓存好的整套光斑（3 团径向 + 1 层全局竖向渐变）。 */
+private class LightSpots(val spots: List<LightSpot>, val wash: Brush)
+
+private fun radialSpot(color: Color, alpha: Float, center: Offset, radius: Float) = LightSpot(
+    brush = Brush.radialGradient(
+        colors = listOf(color.copy(alpha = alpha), color.copy(alpha = 0f)),
+        center = center,
+        radius = radius,
+    ),
+    center = center,
+    radius = radius,
+)
+
 /**
- * 画光斑。抽成独立函数方便复用（比如平板的侧栏背景也想用同一套）。
+ * 预先构建光斑。参数、位置、半径、透明度与旧版 drawLightSpots 完全相同。
  */
-private fun DrawScope.drawLightSpots(
+private fun buildLightSpots(
+    size: Size,
     lightTheme: Boolean,
     c1: Color,
     c2: Color,
     c3: Color,
-) {
+): LightSpots {
     val w = size.width
     val h = size.height
 
     // 半径按屏幕短边算，保证不同尺寸下比例一致
     val r = minOf(w, h)
 
-    // ---- 光斑 1：左上偏中，冷色 ----
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                c1.copy(alpha = if (lightTheme) 0.90f else 0.55f),
-                c1.copy(alpha = 0f),
-            ),
-            center = Offset(w * 0.22f, h * 0.18f),
-            radius = r * 1.15f,
-        ),
-        radius = r * 1.15f,
-        center = Offset(w * 0.22f, h * 0.18f),
-    )
-
-    // ---- 光斑 2：右中，暖色。和 1 重叠 → 形成连续的明度过渡 ----
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                c2.copy(alpha = if (lightTheme) 0.80f else 0.45f),
-                c2.copy(alpha = 0f),
-            ),
-            center = Offset(w * 0.92f, h * 0.46f),
-            radius = r * 1.05f,
-        ),
-        radius = r * 1.05f,
-        center = Offset(w * 0.92f, h * 0.46f),
-    )
-
-    // ---- 光斑 3：左下，绿色。压在最下面，给底部导航栏那一带一点变化 ----
-    //
-    // 这团最重要：底部导航栏就浮在这里。如果底部是均匀的纯色，
-    // 玻璃滑过去毫无变化 —— 这一团让玻璃在底部也能显出流动感。
-    //
-    // 深色下这团的 alpha 特意比另两团**更低**（0.42）：
-    // 它正好在底栏正下方，alpha 高了会把胶囊染成一块绿雾，
-    // 而那恰恰是用户抱怨的"观感有问题"。
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                c3.copy(alpha = if (lightTheme) 0.85f else 0.42f),
-                c3.copy(alpha = 0f),
-            ),
-            center = Offset(w * 0.30f, h * 0.97f),
-            radius = r * 1.25f,
-        ),
-        radius = r * 1.25f,
-        center = Offset(w * 0.30f, h * 0.97f),
+    val spots = listOf(
+        // ---- 光斑 1：左上偏中，冷色 ----
+        radialSpot(c1, if (lightTheme) 0.90f else 0.55f, Offset(w * 0.22f, h * 0.18f), r * 1.15f),
+        // ---- 光斑 2：右中，暖色。和 1 重叠 → 形成连续的明度过渡 ----
+        radialSpot(c2, if (lightTheme) 0.80f else 0.45f, Offset(w * 0.92f, h * 0.46f), r * 1.05f),
+        // ---- 光斑 3：左下，绿色。压在最下面，给底部导航栏那一带一点变化 ----
+        //
+        // 这团最重要：底部导航栏就浮在这里。如果底部是均匀的纯色，
+        // 玻璃滑过去毫无变化 —— 这一团让玻璃在底部也能显出流动感。
+        //
+        // 深色下这团的 alpha 特意比另两团**更低**（0.42）：
+        // 它正好在底栏正下方，alpha 高了会把胶囊染成一块绿雾。
+        radialSpot(c3, if (lightTheme) 0.85f else 0.42f, Offset(w * 0.30f, h * 0.97f), r * 1.25f),
     )
 
     // ---- 一层极淡的垂直渐变：制造"上亮下暗"的整体光向 ----
@@ -157,16 +152,31 @@ private fun DrawScope.drawLightSpots(
     // 光斑本身是局部的圆，没有全局方向。加这一层之后，
     // 玻璃在不同高度会呈现不同的明度 —— 这是"厚度"的暗示。
     //
-    // 深色下底部那个 0.18 的黑影要降到 0.12：
+    // 深色下底部那个黑影是 0.12（不是 0.18）：
     // 页面底已经是 #0A0B0C，再压一层黑会让底栏所在区域变成纯黑，
-    // 玻璃的容器色（0x121212 @ 0.72）反而比背景亮 —— 看着像贴上去的补丁。
-    drawRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = if (lightTheme) 0.22f else 0.045f),
-                Color.Transparent,
-                Color.Black.copy(alpha = if (lightTheme) 0.03f else 0.12f),
-            ),
-        )
+    // 玻璃的容器色反而比背景亮 —— 看着像贴上去的补丁。
+    //
+    // 注意：旧版 verticalGradient 未指定 startY/endY，默认就是 0 → 绘制区高度，
+    // 这里显式写成 0f..h，效果相同。
+    val wash = Brush.verticalGradient(
+        colors = listOf(
+            Color.White.copy(alpha = if (lightTheme) 0.22f else 0.045f),
+            Color.Transparent,
+            Color.Black.copy(alpha = if (lightTheme) 0.03f else 0.12f),
+        ),
+        startY = 0f,
+        endY = h,
     )
+    return LightSpots(spots, wash)
+}
+
+/**
+ * 画光斑。只用缓存好的画笔，不做任何分配。
+ */
+private fun DrawScope.drawLightSpots(spots: LightSpots) {
+    for (i in spots.spots.indices) {
+        val s = spots.spots[i]
+        drawCircle(brush = s.brush, radius = s.radius, center = s.center)
+    }
+    drawRect(brush = spots.wash)
 }

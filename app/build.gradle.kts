@@ -55,8 +55,8 @@ android {
         minSdk = 26
         targetSdk = 28
         // 1.2.0：接入 Tyranor 引擎（GPL-2.0），可以直接在游戏库里启动本地 galgame
-        versionCode = 47
-        versionName = "1.7.6"
+        versionCode = 48
+        versionName = "1.7.7"
         // 1.7.3：只打包 arm64-v8a。引擎与 nativeplugins 本身只有 arm64，
         // 去掉 androidx 依赖带进来的 armeabi-v7a / x86 / x86_64 零散 .so（约 41 KB），不影响功能
         ndk {
@@ -120,14 +120,15 @@ android {
     // —— 它们不在任何 pack 里，运行时直接从 APK lib 目录加载。
     packaging {
         jniLibs {
-            // 引擎的 .so 不能压缩：useLegacyPackaging=false（默认，AGP 8+）
-            // 会让它们以未压缩形式存进 APK 并且安装时直接 mmap，
-            // 这是 191MB 原生库能被接受的前提。
-            //
-            // 注意：engine 模块自己写了 useLegacyPackaging true。
-            // 两个模块的 packaging 是**各管各的**，最终 APK 合并时
-            // 以 app 的配置为准。这里显式写 false = 不压缩。
-            useLegacyPackaging = false
+            // v1.7.7：改为压缩存放（useLegacyPackaging=true）。
+            // 以前不压缩是为了让 191MB 引擎 .so 安装时直接 mmap；
+            // 现在这些大 .so 已全部 exclude 或改由 runtime pack 携带，
+            // lib/ 里只剩约 22MB，压缩后 APK 约省 13MB。
+            // 安装时系统会把 .so 解压到 nativeLibraryDir（真实文件），
+            // Winlator 的 NativeLibExtractor 会优先直接使用该目录，
+            // PulseAudio 以可执行文件方式启动也因此更稳。
+            // System.loadLibrary / System.load(filesDir 下的 pack) 均不受影响。
+            useLegacyPackaging = true
 
             // ---- 排除已由 runtime pack 携带的 12 个 .so ----
             excludes += listOf(

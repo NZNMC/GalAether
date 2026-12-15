@@ -1,0 +1,10 @@
+# GalAether 应用自身的启动/滚动热点（AGP 合并进 assets/dexopt/baseline.prof）
+# 只影响 ART 预编译哪些方法，不改变任何界面与功能。
+HSPLcom/galstruo/app/MainActivity;->**(**)**
+Lcom/galstruo/app/MainActivity;
+HSPLcom/galstruo/app/ui/**;->**(**)**
+Lcom/galstruo/app/ui/**;
+HSPLcom/kyant/backdrop/**;->**(**)**
+Lcom/kyant/backdrop/**;
+HSPLcom/kyant/shapes/**;->**(**)**
+HSPLcoil/**;->**(**)**
