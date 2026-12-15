@@ -13,7 +13,7 @@
 //   Large assets (rootfs, box64, dxvk, zink ... .tzst) are NOT bundled:
 //   they ship as a separately downloaded runtime pack to keep the APK small.
 //
-// Licence: LGPL-2.1 (see NOTICE.md / THIRD_PARTY_LICENSES.md).
+// Licence: upstream Winlator is LGPL-2.1; GalAether distributes this module under GPL-2.0 (LGPL-2.1 §3). See NOTICE.md / THIRD_PARTY_LICENSES.md.
 //   Compatible with the app's GPL-2.0. Source MUST stay committed, and
 //   every change we make to Winlator files must be listed in the notice.
 //

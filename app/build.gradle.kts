@@ -341,7 +341,7 @@ dependencies {
     // 1.7.2: 7-Zip 26.06 (NDK) for the Extract button: zip/7z/RAR4/RAR5/split/password
     implementation(project(":archive7z"))
 
-    // Winlator（1.7.4）：PC 游戏（Wine + Box64 + X 服务器），LGPL-2.1。
+    // Winlator（1.7.4）：PC 游戏（Wine + Box64 + X 服务器），上游 LGPL-2.1，本项目依其第 3 条改按 GPL-2.0。
     // 运行在独立 :winlator 进程，大体积运行包首次使用时下载，不进 APK。
     implementation(project(":winlator"))
 }

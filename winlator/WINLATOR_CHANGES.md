@@ -1,4 +1,10 @@
-# Changes to Winlator (LGPL-2.1 section 2 notice)
+# Changes to Winlator (modification notice)
+
+License: upstream Winlator is licensed LGPL-2.1. As permitted by LGPL-2.1 section 3,
+GalAether distributes this copy under the GNU General Public License version 2
+(GPL-2.0, see ../LICENSE), the same license as the rest of the project. Third-party
+code and prebuilt libraries inside this module keep their own licenses (see
+THIRD_PARTY_LICENSES.md section 2.9).
 
 Upstream: https://github.com/brunodev85/winlator-app
 Base commit: ecd5ab2980de79eb955621cef26a3b4672013875

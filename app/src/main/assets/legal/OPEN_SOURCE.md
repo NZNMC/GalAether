@@ -1,6 +1,6 @@
 # GalAether 开源说明
 
-> **文档版本**：v1.1
+> **文档版本**：v1.2
 > **生效日期**：2026-12-05
 > **适用应用**：GalAether（包名 `com.galstruo.app`）
 > **适用版本**：自 `versionName 1.3.1` / `versionCode 35` 起
@@ -220,7 +220,7 @@ KiriKiri / ONScripter / Siglus / Artemis / Ethornell / FVP / System35 / System4 
 
 （具体识别范围见 `GameScanner.kt` 与 `EngineType.kt`。）
 
-### 4.5 另一个上游：Winlator PC 兼容层（LGPL-2.1）
+### 4.5 另一个上游：Winlator PC 兼容层（GPL-2.0，上游 LGPL-2.1）
 
 自 1.7.4 起，本项目内置 Winlator，用于运行 Windows（PC）游戏。
 
@@ -230,10 +230,10 @@ KiriKiri / ONScripter / Siglus / Artemis / Ethornell / FVP / System35 / System4 
 | 移植提交 | `ecd5ab2980de79eb955621cef26a3b4672013875` |
 | 移植范围 | 上游 `app/src/main/` 下的 `java`、`res`、`cpp`、`jniLibs`，放在本项目 `winlator/` 模块 |
 | 未移植 | 上游 `assets/`（改为单独下载的「PC 运行包」，见 5.4 节） |
-| 上游许可 | LGPL-2.1（第 3 条允许改按 GPL-2.0 授权，与本项目兼容） |
+| 上游许可 | LGPL-2.1；本项目依其第 3 条改按 **GPL-2.0** 授权，与项目整体统一 |
 | 运行方式 | 独立的 `:winlator` 进程 |
 
-**修改清单**：全部修改逐条记录在 `winlator/WINLATOR_CHANGES.md`（满足 LGPL-2.1 第 2a 条「修改须显著标注」）。主要包括：清单文件改为库清单并去掉启动入口、FileProvider 改名以避免与宿主冲突、为适配 NDK r28 补充标准头文件 `#include`、新增本项目的 Gradle 构建脚本。模块内第三方源码、预编译库与 PC 运行包各组件的许可，见 `THIRD_PARTY_LICENSES.md` 2.9 节。
+**修改清单**：全部修改逐条记录在 `winlator/WINLATOR_CHANGES.md`（满足 GPL-2.0 第 2a 条「修改须显著标注」）。主要包括：清单文件改为库清单并去掉启动入口、FileProvider 改名以避免与宿主冲突、为适配 NDK r28 补充标准头文件 `#include`、新增本项目的 Gradle 构建脚本。模块内第三方源码、预编译库与 PC 运行包各组件的许可，见 `THIRD_PARTY_LICENSES.md` 2.9 节。
 
 **再分发提示**：如果你再分发包含 `winlator/` 的修改版，除 GPL-2.0 的义务外，还应保留 `winlator/WINLATOR_CHANGES.md` 并在其中追加你自己的修改。
 
