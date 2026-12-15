@@ -194,7 +194,8 @@ private fun openGameRoute(game: GameItem): String =
             }
         }
         com.galstruo.app.data.ymgal.GameSource.YMGAL ->
-            "game/${game.gameId}?orgName=${Uri.encode(game.orgName.orEmpty())}"
+            "game/${game.gameId}?orgName=${Uri.encode(game.orgName.orEmpty())}" +
+                titleQuery(com.galstruo.app.core.DetailTitle.cardTitleOf(game.mainName, game.chineseName, game.name))
     }
 
 /**
@@ -267,8 +268,17 @@ private fun androidx.navigation.NavHostController.getApplicationContext(): andro
  * 于是从库里点进去看不到同会社作品,从首页点进去却能看到 —— 行为不一致。
  * 这里允许传入已知的 orgName,拿不到时留空(详情页会自己从 detail 里补)。
  */
-private fun gameRoute(gid: Long, orgName: String? = null): String =
-    "game/$gid?orgName=${Uri.encode(orgName.orEmpty())}"
+private fun gameRoute(gid: Long, orgName: String? = null, title: String? = null): String =
+    "game/$gid?orgName=${Uri.encode(orgName.orEmpty())}" + titleQuery(title)
+
+/**
+ * v1.7.5：把卡片上的名字带进详情页（可选参数，没有就不拼）。
+ * 详情页主标题用它，避免「外面叫命运石之门，点进去叫 STEINS;GATE」。
+ * 路由 `game/{gid}?orgName={orgName}&title={title}` 里 title 是可选参数，
+ * 不带它的旧链接照样能匹配，不会因为未注册路由崩溃。见 [com.galstruo.app.core.DetailTitle]。
+ */
+private fun titleQuery(title: String?): String =
+    if (title.isNullOrBlank()) "" else "&title=${Uri.encode(title.trim())}"
 
 @Composable
 fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
@@ -679,8 +689,8 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             // 下载卡片点进详情页。
                             // gid 来自 DownloadRecord（下载时从详情页带过来的），
                             // 所以这里能精确跳回那个游戏 —— 而不是靠文件名瞎猜。
-                            onOpenGame = { gid, org ->
-                                navController.navigate(gameRoute(gid, org))
+                            onOpenGame = { gid, gameName ->
+                                if (gid > 0) navController.navigate(gameRoute(gid, null, gameName))
                             },
                         )
                     }
@@ -689,7 +699,7 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                         // 在 composable 作用域里取，不能提到外面（那里还没有 Composition）。
                         val context = androidx.compose.ui.platform.LocalContext.current
                         LibraryScreen(
-                            onOpenGame = { gid, org -> navController.navigate(gameRoute(gid, org)) },
+                            onOpenGame = { gid, org, name -> if (gid > 0) navController.navigate(gameRoute(gid, org, name)) },
                             onOpenStats = { navController.navigate("stats") },
                             uiSettings = uiSettings,
                             settings = settings,
@@ -723,7 +733,7 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                     composable("history") {
                         HistoryScreen(
                             onBack = { navController.popBackStack() },
-                            onOpenGame = { gid -> navController.navigate(gameRoute(gid)) },
+                            onOpenGame = { gid, name -> if (gid > 0) navController.navigate(gameRoute(gid, null, name)) },
                         )
                     }
                     composable("category") {
@@ -1054,9 +1064,14 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                         )
                     }
                     composable(
-                        route = "game/{gid}?orgName={orgName}",
+                        route = "game/{gid}?orgName={orgName}&title={title}",
                         arguments = listOf(
                             navArgument("gid") { type = NavType.LongType },
+                            navArgument("title") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
                             navArgument("orgName") {
                                 type = NavType.StringType
                                 nullable = true
@@ -1067,6 +1082,7 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                         GameDetailScreen(
                             gid = entry.arguments?.getLong("gid") ?: 0L,
                             orgName = entry.arguments?.getString("orgName"),
+                            titleOverride = entry.arguments?.getString("title"),
                             onBack = { navController.popBackStack() },
                             onOpenGame = { navController.navigateToGame(it) },
                             uiSettings = uiSettings,

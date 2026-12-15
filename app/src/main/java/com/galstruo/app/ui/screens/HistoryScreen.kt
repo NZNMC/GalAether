@@ -68,7 +68,7 @@ import com.galstruo.app.ui.kit.springClickable
 @Composable
 fun HistoryScreen(
     onBack: () -> Unit,
-    onOpenGame: (Long) -> Unit,
+    onOpenGame: (gid: Long, title: String?) -> Unit,
 ) {
     val history by HistoryStore.history.collectAsStateWithLifecycle()
     var confirmClear by remember { mutableStateOf(false) }
@@ -113,7 +113,7 @@ fun HistoryScreen(
                     )
                 }
                 items(history, key = { it.gid }) { entry ->
-                    HistoryRow(entry, onClick = { onOpenGame(entry.gid) })
+                    HistoryRow(entry, onClick = { onOpenGame(entry.gid, entry.name) })
                     RowDivider()
                 }
             }

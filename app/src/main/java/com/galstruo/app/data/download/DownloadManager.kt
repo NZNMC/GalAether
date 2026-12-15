@@ -146,6 +146,12 @@ data class DownloadRecord(
 
     /** 能不能点进详情页 */
     val hasGame: Boolean get() = gid != null && gid > 0
+
+    /**
+     * 有没有游戏库条目可以关联（解压后自动挂到游戏库）。
+     * 比 [hasGame] 宽：负数 gid 的「未识别」条目也算 —— 它在游戏库里，只是没有详情页。
+     */
+    val linksLibrary: Boolean get() = gid != null && gid != 0L
 }
 
 /**
@@ -294,6 +300,44 @@ object DownloadManager {
         upsertRecord(rec.copy(savedPath = path, savedUri = uri, archived = true))
     }
 
+    /**
+     * 下载完成后重新认定了「这个文件到底是哪部游戏」（见 DownloadGameResolver）：
+     * 改写任务和记录里的 gid / 游戏名 / 封面。之后解压、关联游戏库都按新的来。
+     *
+     * gid 为负数 = 「未识别」条目（月幕上查不到），在游戏库里但没有详情页。
+     */
+    fun setRecordGame(url: String, gid: Long, gameName: String?, coverUrl: String?) {
+        _tasks.value.forEach { (taskId, t) ->
+            if (t.url == url && (t.gid != gid || t.gameName != gameName || t.coverUrl != coverUrl)) {
+                set(taskId, t.copy(gid = gid, gameName = gameName, coverUrl = coverUrl))
+            }
+        }
+        val rec = _records.value.find { it.url == url } ?: return
+        if (rec.gid == gid && rec.gameName == gameName && rec.coverUrl == coverUrl) return
+        upsertRecord(rec.copy(gid = gid, gameName = gameName, coverUrl = coverUrl))
+    }
+
+    /**
+     * 游戏库里把一个条目「改成正确的游戏」之后（LibraryStore.rekey），
+     * 把所有挂在旧 gid 上的下载任务 / 记录改到新游戏名下 ——
+     * 否则下载页的「来自」还指着旧游戏，点进去是错的详情页。
+     *
+     * 返回改动的记录条数。
+     */
+    fun rekeyGame(oldGid: Long, newGid: Long, gameName: String?, coverUrl: String?): Int {
+        if (oldGid == 0L || newGid == 0L || oldGid == newGid) return 0
+        _tasks.value.forEach { (taskId, t) ->
+            if (t.gid == oldGid) {
+                set(taskId, t.copy(gid = newGid, gameName = gameName ?: t.gameName, coverUrl = coverUrl ?: t.coverUrl))
+            }
+        }
+        val (list, changed) = rekeyRecordList(_records.value, oldGid, newGid, gameName, coverUrl)
+        if (changed > 0) {
+            _records.value = list
+            saveRecords()
+        }
+        return changed
+    }
     /** 开始下载一个资源文件(同 URL 已在任务列表中则忽略) */
     fun start(
         file: ShinnkuFile,
@@ -728,4 +772,26 @@ object DownloadManager {
     private fun set(id: String, task: DownloadTask) {
         _tasks.value = _tasks.value + (id to task)
     }
+}
+
+/**
+ * 把记录里挂在 [oldGid] 上的全部改到 [newGid]（顺序不变）。
+ * 拆成顶层函数是为了单元测试不用初始化 DownloadManager（它要 Context）。
+ * 新名字 / 封面为 null 时保留原来的。
+ */
+internal fun rekeyRecordList(
+    records: List<DownloadRecord>,
+    oldGid: Long,
+    newGid: Long,
+    gameName: String?,
+    coverUrl: String?,
+): Pair<List<DownloadRecord>, Int> {
+    var changed = 0
+    val out = records.map { r ->
+        if (r.gid == oldGid) {
+            changed++
+            r.copy(gid = newGid, gameName = gameName ?: r.gameName, coverUrl = coverUrl ?: r.coverUrl)
+        } else r
+    }
+    return out to changed
 }

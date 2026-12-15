@@ -153,8 +153,11 @@ class LibraryScannerTest {
         game(root, "命运石之门")
         val store = FakeStore(listOf(LibraryEntry(gid = 3, name = "命运石之门 比翼恋理のだーりん")))
         val r = scan(listOf(root), store)
-        assertTrue(r.outcomes.single() is LibraryScanner.Outcome.Unmatched)
-        assertTrue(store.links.isEmpty())
+        val o = r.outcomes.single()
+        assertTrue(o is LibraryScanner.Outcome.Unmatched)
+        // 不能关联到「比翼恋理」那部上，只能作为未识别条目单独加入
+        assertTrue(store.links.none { it.first == 3L })
+        assertTrue((o as LibraryScanner.Outcome.Unmatched).gid < 0)
     }
 
     @Test
@@ -203,8 +206,14 @@ class LibraryScannerTest {
         game(root, "某游戏")
         val store = FakeStore()
         val r = scan(listOf(root), store) { GameItem(name = "某游戏") }
-        assertTrue(r.outcomes.single() is LibraryScanner.Outcome.Unmatched)
-        assertTrue(store.added.isEmpty())
+        val o = r.outcomes.single()
+        assertTrue(o is LibraryScanner.Outcome.Unmatched)
+        // Q4=X: unmatched folders are still added, but only as a local-only entry (negative gid),
+        // never linked to gid 0 or to the id-less online hit.
+        assertTrue((o as LibraryScanner.Outcome.Unmatched).gid < 0)
+        assertEquals(1, store.added.size)
+        assertTrue(store.added.single().gid < 0)
+        assertTrue(store.links.none { it.first >= 0L })
     }
 
     @Test
@@ -284,6 +293,46 @@ class LibraryScannerTest {
         assertEquals(LibraryScanner.MAX_ONLINE_LOOKUPS + 5, r.unmatched.size)
     }
 
+    @Test
+    fun unmatchedFolderIsAddedAsLocalOnlyEntry() {
+        val root = tmp.newFolder("root")
+        val g = game(root, "某个冷门游戏 汉化版")
+        val store = FakeStore()
+        val r = scan(listOf(root), store)
+        val o = r.outcomes.single() as LibraryScanner.Outcome.Unmatched
+        assertTrue(o.gid < 0)
+        assertEquals("某个冷门游戏", o.name)
+        val e = store.added.single()
+        assertEquals(o.gid, e.gid)
+        assertEquals("某个冷门游戏", e.name)
+        assertEquals(GameNameMatch.localOnlyGid("某个冷门游戏"), e.gid)
+        assertEquals(listOf(Triple(o.gid, g.absolutePath, engine.name)), store.links)
+    }
+
+    @Test
+    fun unmatchedFolderIsNotAddedTwice() {
+        val root = tmp.newFolder("root")
+        game(root, "某个冷门游戏")
+        val store = FakeStore()
+        scan(listOf(root), store)
+        val r2 = scan(listOf(root), store)
+        assertEquals(1, r2.already)
+        assertEquals(1, store.added.size)
+        assertTrue(r2.unmatched.isEmpty())
+    }
+
+    @Test
+    fun unmatchedGenericFolderUsesParentName() {
+        val root = tmp.newFolder("root")
+        val parent = dir(root, "冷门游戏甲")
+        game(parent, "game")
+        val store = FakeStore()
+        val r = scan(listOf(root), store)
+        val o = r.outcomes.single() as LibraryScanner.Outcome.Unmatched
+        assertEquals("冷门游戏甲", o.name)
+        assertTrue(o.gid < 0)
+    }
+
     // ============================================================
     // 名字处理
     // ============================================================
@@ -351,7 +400,7 @@ class LibraryScannerTest {
         assertTrue(s, s.contains("和游戏库里已有的游戏对上 1 个"))
         assertTrue(s, s.contains("之前就加过 1 个"))
         assertTrue(s, s.contains("「甲」"))
-        assertTrue(s, s.contains("关联本地文件"))
+        assertTrue(s, s.contains("长按"))
         assertTrue(s, s.contains("已经关联了别的文件夹"))
         assertTrue(s, s.contains("1 个文件夹打不开"))
         assertTrue(s, s.contains("只扫了一部分"))

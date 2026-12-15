@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,11 +28,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.galstruo.app.data.library.LibraryStore
+import com.galstruo.app.data.library.RunMode
 import com.galstruo.app.data.network.PcPackPhase
 import com.galstruo.app.data.network.PcPackProgress
 import com.galstruo.app.data.network.PcPackService
 import com.galstruo.app.data.network.PcRuntimePack
 import com.galstruo.app.engine.EngineDispatcher
+import com.galstruo.app.engine.GameScanner
 import com.galstruo.app.ui.screens.describeLaunchOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -74,24 +78,107 @@ internal fun isPcPackMissing(outcome: EngineDispatcher.LaunchOutcome): Boolean =
     outcome is EngineDispatcher.LaunchOutcome.MissingRuntime &&
         outcome.packId == EngineDispatcher.PC_PACK_ID
 
+// ============================================================
+// 「用电脑模式运行」提示（1.7.5）
+// ============================================================
+//
+// 用户点「开始游戏」，按「自动 / 安卓引擎」没跑起来，但文件夹里其实有电脑游戏的 .exe：
+// 直接弹对话框问一句「用电脑模式运行？」，不用让用户自己去游戏库里找「运行方式」。
+
+/** 等着问「用电脑模式运行」的那个游戏；reason 是一句短的失败原因 */
+data class PcModeAsk(val path: String, val reason: String)
+
+object PcModePrompt {
+    private val _pending = MutableStateFlow<PcModeAsk?>(null)
+    val pending: StateFlow<PcModeAsk?> = _pending.asStateFlow()
+
+    fun request(path: String, reason: String) {
+        _pending.value = PcModeAsk(path, reason)
+    }
+
+    fun dismiss() {
+        _pending.value = null
+    }
+}
+
+/**
+ * 这次失败值不值得问「用电脑模式运行」（纯函数，方便测试；文件夹里有没有 .exe 由调用方另外判断）：
+ * - 已经是电脑模式还失败 → 不问（再问一遍还是同样的结果）
+ * - 认不出引擎 / 引擎不支持 → 问
+ * - 启动出错 → 只有用户手动选了「安卓引擎」时才问；
+ *   「自动」下出错有可能本来就是按电脑游戏跑的，再问电脑模式没意义
+ * - 缺运行包、路径不对 → 不问（换模式也解决不了）
+ */
+internal fun shouldOfferPcMode(outcome: EngineDispatcher.LaunchOutcome, runMode: String?): Boolean =
+    when (RunMode.normalize(runMode)) {
+        RunMode.PC -> false
+        RunMode.ANDROID -> outcome is EngineDispatcher.LaunchOutcome.UnknownEngine ||
+            outcome is EngineDispatcher.LaunchOutcome.Unsupported ||
+            outcome is EngineDispatcher.LaunchOutcome.Failed
+        else -> outcome is EngineDispatcher.LaunchOutcome.UnknownEngine ||
+            outcome is EngineDispatcher.LaunchOutcome.Unsupported
+    }
+
+/** 对话框里那句短的失败原因（纯函数，方便测试） */
+internal fun pcModeReason(outcome: EngineDispatcher.LaunchOutcome): String = when (outcome) {
+    is EngineDispatcher.LaunchOutcome.Unsupported -> "「${outcome.engine.displayName}」引擎暂时还不支持。"
+    is EngineDispatcher.LaunchOutcome.Failed -> "用安卓引擎没能启动：${outcome.message}"
+    else -> "没认出这是哪种安卓引擎的游戏。"
+}
+
+/** 按本地文件夹找游戏库里对应条目的 gid；不在库里就是 null */
+internal fun libraryGidForPath(path: String): Long? {
+    val key = normalizeLocalPath(path) ?: return null
+    return LibraryStore.entries.value
+        .firstOrNull { normalizeLocalPath(it.localPath) == key }
+        ?.gid
+}
+
 /**
  * 游戏库 / 详情页的「开始游戏」统一走这里：
  * - 启动成功 → 不打扰（引擎界面马上盖上来）
  * - 缺 PC 运行包 → 弹下载对话框
  * - 其他失败 → Toast 说清原因（Toast 跨 Activity 可见，Snackbar 会被引擎界面盖住）
  */
-fun launchGameFromUi(context: Context, path: String) {
+fun launchGameFromUi(
+    context: Context,
+    path: String,
+    // 运行方式（见 RunMode）。不传就按游戏库里这个文件夹对应条目的设置来，
+    // 这样所有入口（游戏库 / 详情页 / 运行包下好后的「开始游戏」）都自动遵守同一个设置。
+    runMode: String? = runModeForPath(path),
+) {
     val dir = File(path)
     val outcome = EngineDispatcher.scanAndLaunch(
         context = context,
         gameDir = dir,
         rootUri = Uri.fromFile(dir).toString(),
+        runMode = runMode,
     )
     when {
         outcome is EngineDispatcher.LaunchOutcome.Started -> Unit
         isPcPackMissing(outcome) -> PcPackPrompt.request(path)
+        shouldOfferPcMode(outcome, runMode) && GameScanner.hasPcExe(dir) ->
+            PcModePrompt.request(path, pcModeReason(outcome))
         else -> Toast.makeText(context, describeLaunchOutcome(outcome), Toast.LENGTH_LONG).show()
     }
+}
+
+/**
+ * 按本地文件夹路径找游戏库里对应条目的运行方式；找不到就是 null（自动）。
+ * 比较前把路径规整一下（去掉末尾的 /），避免同一个文件夹因为写法不同对不上。
+ */
+internal fun runModeForPath(path: String): String? {
+    val key = normalizeLocalPath(path) ?: return null
+    return com.galstruo.app.data.library.LibraryStore.entries.value
+        .firstOrNull { normalizeLocalPath(it.localPath) == key }
+        ?.runMode
+        ?.let { com.galstruo.app.data.library.RunMode.normalize(it) }
+}
+
+/** 纯函数，方便测试：空 → null，去掉末尾的 / 和 \ */
+internal fun normalizeLocalPath(path: String?): String? {
+    val p = path?.trim()?.trimEnd('/', '\\') ?: return null
+    return p.ifEmpty { null }
 }
 
 /** 字节数 → 「12.3 MB」（按 1000 进位，和「约 120 MB」的说法一致；纯函数，方便测试） */
@@ -126,6 +213,7 @@ internal fun pcPackFraction(p: PcPackProgress): Float = when (p.phase) {
 /** 全局只挂一个：GalStoreApp 里和 ExtractDialogHost 放在一起 */
 @Composable
 fun PcPackDialogHost() {
+    PcModeAskDialog()
     val pending by PcPackPrompt.pending.collectAsState()
     val progress by PcRuntimePack.progress.collectAsState()
     val path = pending ?: return
@@ -184,6 +272,48 @@ private fun PcPackAskDialog() {
             ) { Text(if (starting) "正在开始…" else "下载") }
         },
         dismissButton = { TextButton(onClick = { PcPackPrompt.dismiss() }) { Text("取消") } },
+    )
+}
+
+/** 「用电脑模式运行？」对话框（见 [PcModePrompt]） */
+@Composable
+private fun PcModeAskDialog() {
+    val ask by PcModePrompt.pending.collectAsState()
+    val a = ask ?: return
+    val context = LocalContext.current
+    val exeName = remember(a.path) { GameScanner.pickPcExe(File(a.path))?.name }
+    val gid = remember(a.path) { libraryGidForPath(a.path) }
+    var keep by remember(a.path) { mutableStateOf(true) }
+    AlertDialog(
+        onDismissRequest = { PcModePrompt.dismiss() },
+        title = { Text("用电脑模式运行？") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(a.reason, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "这个文件夹里有电脑游戏的程序" + (exeName?.let { "（$it）" } ?: "") +
+                        "，可以用应用自带的电脑模式运行试试。",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (gid != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = keep, onCheckedChange = { keep = it })
+                        Text("以后这个游戏都用电脑模式", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val path = a.path
+                    if (keep && gid != null) LibraryStore.setRunMode(gid, RunMode.PC)
+                    PcModePrompt.dismiss()
+                    launchGameFromUi(context, path, RunMode.PC)
+                },
+            ) { Text("用电脑模式运行") }
+        },
+        dismissButton = { TextButton(onClick = { PcModePrompt.dismiss() }) { Text("取消") } },
     )
 }
 

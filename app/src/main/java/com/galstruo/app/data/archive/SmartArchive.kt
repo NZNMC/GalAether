@@ -14,6 +14,8 @@ import com.galstruo.app.data.download.DownloadManager
 import com.galstruo.app.data.download.DownloadPlacement
 import com.galstruo.app.data.download.DownloadService
 import com.galstruo.app.data.download.DownloadTask
+import com.galstruo.app.data.library.DownloadGameResolver
+import com.galstruo.app.data.library.ResolvedGame
 import java.io.File
 
 /**
@@ -52,36 +54,48 @@ object SmartArchive {
      * 登记失败（JSON 写盘出错等）不应该影响下载本身的归档流程。
      * 用户要的是"文件下好了"，库记录是附带的便利。
      */
-    private fun registerToLibrary(task: DownloadTask) {
-        val gid = task.gid ?: return
-        if (gid <= 0) return
+    private fun registerToLibrary(resolved: ResolvedGame?) {
+        val r = resolved ?: return
+        if (r.gid == 0L) return
         runCatching {
             val library = com.galstruo.app.data.library.LibraryStore
-            if (library.find(gid) != null) return@runCatching
-            library.upsert(
-                com.galstruo.app.data.library.LibraryEntry(
-                    gid = gid,
-                    name = task.gameName?.takeIf { it.isNotBlank() } ?: task.fileName,
-                    // 封面必须带上 —— 不带的话游戏库里是一片灰块，认不出是哪个游戏
-                    coverUrl = task.coverUrl?.takeIf { it.isNotBlank() },
-                    status = com.galstruo.app.data.library.PlayStatus.NONE,
-                )
-            )
+            if (library.find(r.gid) != null) return@runCatching
+            // 封面必须带上 —— 不带的话游戏库里是一片灰块，认不出是哪个游戏
+            library.upsert(r.toEntry())
         }
+    }
+
+    /**
+     * 认定这个文件到底是哪部游戏。
+     *
+     * 用户报：「在命运石之门的资源页下了个别的游戏的资源，下载好之后游戏库显示的却是命运石之门」。
+     * 规则见 [DownloadGameResolver]；认定结果写回下载记录，之后解压 / 关联游戏库都按它来。
+     * 出任何错都退回「按发起下载的页面算」（和以前一样）。
+     */
+    private fun resolveGame(task: DownloadTask): Pair<DownloadTask, ResolvedGame?> {
+        val resolved = runCatching { DownloadGameResolver.Live.resolveBlocking(task) }.getOrNull()
+            ?: return task to null
+        if (resolved.gid == task.gid && resolved.name == task.gameName && resolved.coverUrl == task.coverUrl) {
+            return task to resolved
+        }
+        runCatching { DownloadManager.setRecordGame(task.url, resolved.gid, resolved.name, resolved.coverUrl) }
+        return task.copy(gid = resolved.gid, gameName = resolved.name, coverUrl = resolved.coverUrl) to resolved
     }
     /** 下载完成时由 [DownloadManager] 在后台线程调用 */
     fun handleCompleted(id: String, completed: DownloadTask) {
         val context = GalAetherApp.appContext
-        val task = DownloadManager.tasks.value[id] ?: completed
-        val src = DownloadManager.fileOf(task)
+        val pageTask = DownloadManager.tasks.value[id] ?: completed
+        val src = DownloadManager.fileOf(pageTask)
         if (!src.exists()) {
-            notify(context, task, "下载完成，但文件找不到了")
+            notify(context, pageTask, "下载完成，但文件找不到了")
             return
         }
 
         // 下载完成 → 自动加入游戏库（用户报：「下载过的 gal 游戏库不显示」）。
         // 已在库里就完全不动 —— 绝不覆盖用户填过的评分/进度/备注。
-        registerToLibrary(task)
+        // 先认定是哪部游戏（文件名明显是别的游戏时不再算到页面那部头上）
+        val (task, resolved) = resolveGame(pageTask)
+        registerToLibrary(resolved)
 
         try {
             if (task.fileName.endsWith(".apk", true)) {
@@ -125,7 +139,8 @@ object SmartArchive {
      */
     internal fun linkExtractedToLibrary(task: DownloadTask, dir: File) {
         val gid = task.gid ?: return
-        if (gid <= 0) return
+        // 负数 = 「未识别」条目，也在游戏库里，照样挂上文件夹
+        if (gid == 0L) return
         runCatching {
             val library = com.galstruo.app.data.library.LibraryStore
             val scan = com.galstruo.app.engine.GameScanner.scan(dir)

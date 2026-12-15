@@ -81,7 +81,7 @@ import kotlinx.coroutines.launch
 fun rememberExtractableRecordId(gid: Long?): String? {
     val records by DownloadManager.records.collectAsState()
     return remember(records, gid) {
-        if (gid == null || gid <= 0) null else ExtractManager.extractableRecordFor(gid)?.id
+        if (gid == null || gid == 0L) null else ExtractManager.extractableRecordFor(gid)?.id
     }
 }
 

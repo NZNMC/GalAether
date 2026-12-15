@@ -31,6 +31,40 @@ object PlayStatus {
 }
 
 /**
+ * 游戏的运行方式（1.7.5，用户答 Q5=①）。存进本地 JSON，取值只能加不能改。
+ *
+ * - null = 自动：先认内置安卓引擎（KRKR / ONS / Siglus …），认不出再交给电脑模式
+ * - [ANDROID] = 只用内置安卓引擎，认不出也不走电脑模式
+ * - [PC] = 直接用电脑模式（内置 Winlator）运行文件夹里的 .exe
+ */
+object RunMode {
+    const val ANDROID = "ANDROID"
+    const val PC = "PC"
+
+    /** 不认识的值一律当「自动」（null），防止旧版 / 手改的 JSON 带进奇怪的值 */
+    fun normalize(mode: String?): String? = when (mode) {
+        ANDROID, PC -> mode
+        else -> null
+    }
+
+    fun label(mode: String?): String = when (normalize(mode)) {
+        ANDROID -> "安卓引擎"
+        PC -> "电脑模式"
+        else -> "自动"
+    }
+
+    /** 操作表里给用户看的说明（大白话） */
+    fun hint(mode: String?): String = when (normalize(mode)) {
+        ANDROID -> "只用应用自带的安卓引擎运行"
+        PC -> "当成电脑游戏，用自带的电脑模式运行 .exe"
+        else -> "应用自己判断（推荐）"
+    }
+
+    /** 选项顺序：自动 / 安卓引擎 / 电脑模式 */
+    val choices: List<String?> = listOf(null, ANDROID, PC)
+}
+
+/**
  * 库里的一条游戏记录 —— **本应用真正的核心数据**。
  *
  * 一部游戏的全部个人数据都收在这一个对象里:状态、评分、时长、路线、备注、标签。
@@ -106,6 +140,12 @@ data class LibraryEntry(
      * `null` = 还没扫过，显示按钮时再扫。
      */
     val localEngine: String? = null,
+
+    /**
+     * 这个游戏的运行方式，见 [RunMode]。null = 自动。
+     * 老数据没有这个字段，读出来是 null，正好等于「自动」，不用迁移。
+     */
+    val runMode: String? = null,
 ) {
     val isTracked: Boolean get() = status != PlayStatus.NONE
 
@@ -394,6 +434,18 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
                 _entries.value.filterNot { it.gid == gid }
         )
     }
+    /**
+     * 设置运行方式（自动 / 安卓引擎 / 电脑模式）。
+     * 原地替换，不改变条目在库里的顺序。库里没有这个游戏就什么也不做。
+     */
+    fun setRunMode(gid: Long, mode: String?) {
+        val old = find(gid) ?: return
+        val m = RunMode.normalize(mode)
+        if (old.runMode == m) return
+        val updated = old.copy(runMode = m, updatedAt = System.currentTimeMillis())
+        commit(_entries.value.map { if (it.gid == gid) updated else it })
+    }
+
     /** 手动补时长(计时器不可靠:锁屏、被杀、忘点停,所以必须允许手改) */
     fun addPlaytime(gid: Long, minutes: Int, seed: LibraryEntry) {
         val now = System.currentTimeMillis()
@@ -472,6 +524,85 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
         )
         commit(listOf(next) + _entries.value.filterNot { it.gid == gid })
         return next
+    }
+
+    // ============================================================
+    // 改成正确的游戏（1.7.5，用户答 Q3=c）
+    // ============================================================
+    //
+    // 扫描 / 下载时认错了游戏，或者认不出来（负数 gid 的「未识别」条目），
+    // 用户在游戏库长按 →「改成正确的游戏」→ 搜月幕选一个。
+    // 这里把旧条目换成新 gid：**只换游戏身份**（gid/名字/封面/发售日/会社），
+    // 用户自己的东西（进度、时长、评分、备注、路线、标签、本地目录、加入时间）全部保留。
+    // 目标游戏已经在库里 → 两条合并成一条，不会出现两个同名条目。
+
+    /**
+     * 把 [oldGid] 条目改成 [target] 这部游戏。
+     * @return 合并后的条目；旧条目不存在或 gid 没变时返回 null（什么都不做）。
+     */
+    fun rekey(oldGid: Long, target: LibraryEntry): LibraryEntry? {
+        if (target.gid == 0L || target.gid == oldGid) return null
+        val old = find(oldGid) ?: return null
+        val existing = find(target.gid)
+        val merged = mergeRekey(old, existing, target, System.currentTimeMillis())
+        commit(
+            listOf(merged) +
+                _entries.value.filterNot { it.gid == oldGid || it.gid == target.gid }
+        )
+        return merged
+    }
+
+    /**
+     * [rekey] 的合并规则（纯函数，单测直接测它）。
+     *
+     * - 游戏身份取 [target]；target 没给的字段（比如封面）用库里已有条目的补。
+     * - 进度类：旧条目（用户正在操作的那条）优先，它是空的才用 [existing] 的。
+     * - 时长取较大值（和 [upsert] 一样「只增不减」，避免重复累加）。
+     * - 首次通关取更早的那个；加入时间取更早的；最近游玩取更晚的。
+     * - 标签取并集；被用户否掉的标签不会因为合并又冒出来。
+     * - 本地目录：旧条目有就用旧条目的（用户就是从这个目录来改的），否则保留 existing 的。
+     */
+    internal fun mergeRekey(
+        old: LibraryEntry,
+        existing: LibraryEntry?,
+        target: LibraryEntry,
+        now: Long,
+    ): LibraryEntry {
+        val e = existing
+        fun earliest(a: Long, b: Long): Long = when {
+            a == 0L -> b
+            b == 0L -> a
+            else -> minOf(a, b)
+        }
+        val oldHasPath = !old.localPath.isNullOrBlank()
+        val removed = (old.removedTags + (e?.removedTags ?: emptyList())).distinct().take(50)
+        val tags = (old.userTags + (e?.userTags ?: emptyList()))
+            .distinct()
+            .filterNot { it in removed }
+            .take(20)
+        return LibraryEntry(
+            gid = target.gid,
+            name = target.name.ifBlank { e?.name ?: old.name },
+            coverUrl = target.coverUrl?.takeIf { it.isNotBlank() } ?: e?.coverUrl,
+            releaseDate = target.releaseDate ?: e?.releaseDate,
+            orgName = target.orgName ?: e?.orgName,
+            status = if (old.status != PlayStatus.NONE) old.status else (e?.status ?: PlayStatus.NONE),
+            lastPlayedAt = maxOf(old.lastPlayedAt, e?.lastPlayedAt ?: 0L),
+            finishedAt = earliest(old.finishedAt, e?.finishedAt ?: 0L),
+            playtimeMinutes = maxOf(old.playtimeMinutes, e?.playtimeMinutes ?: 0),
+            timerStartedAt = old.timerStartedAt.takeIf { it != 0L } ?: (e?.timerStartedAt ?: 0L),
+            rating = if (old.rating > 0) old.rating else (e?.rating ?: 0),
+            note = old.note.ifBlank { e?.note ?: "" },
+            route = old.route.ifBlank { e?.route ?: "" },
+            userTags = tags,
+            removedTags = removed,
+            addedAt = earliest(old.addedAt, e?.addedAt ?: 0L).takeIf { it != 0L } ?: now,
+            updatedAt = now,
+            localPath = if (oldHasPath) old.localPath else e?.localPath,
+            localEngine = if (oldHasPath) old.localEngine else e?.localEngine,
+            // 运行方式跟着本地文件走：用的是谁的文件夹，就用谁的设置
+            runMode = if (oldHasPath) old.runMode else (e?.runMode ?: old.runMode),
+        )
     }
 
     fun remove(gid: Long) {

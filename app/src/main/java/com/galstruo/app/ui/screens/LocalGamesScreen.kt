@@ -37,21 +37,23 @@ fun describeLaunchOutcome(outcome: EngineDispatcher.LaunchOutcome): String = whe
     is EngineDispatcher.LaunchOutcome.Unsupported ->
         buildString {
             append("「${outcome.engine.displayName}」引擎暂未接入。")
-            append("\n\n当前支持：")
+            append("\n\n应用自带的引擎：")
             append(EngineDispatcher.supportedEngineNames().joinToString(" / "))
-            append("\n\n你可以用外部模拟器打开这个游戏目录 —— ")
-            append("在游戏库里长按那一项，选「打开所在目录」，")
-            append("然后用 KRKR2 / ONScripter / Tyrano 等独立模拟器加载。")
+            append("，另外电脑（Windows）游戏可以用自带的电脑模式运行。")
+            append("\n\n如果这其实是电脑游戏（文件夹里有 .exe），")
+            append("可以在游戏库里打开这个游戏的操作菜单，把「运行方式」改成「电脑模式」再试。")
         }
 
     EngineDispatcher.LaunchOutcome.UnknownEngine ->
         "没认出这个目录是什么引擎。\n\n" +
-            "确认你选的是**游戏的根目录**（不是它的上一层，也不是压缩包）：\n" +
+            "确认你选的是「游戏的根目录」（不是它的上一层，也不是没解压的压缩包）：\n" +
             "• KiriKiri 应该有 .xp3 文件\n" +
             "• ONScripter 应该有 0.txt 或 nscript.dat\n" +
             "• Siglus 应该有 scene.pck\n" +
-            "• Artemis 应该有 root.pfs\n\n" +
-            "如果目录是对的，可能是这个引擎还没有适配。"
+            "• Artemis 应该有 root.pfs\n" +
+            "• 电脑（Windows）游戏应该有 .exe 文件\n\n" +
+            "如果目录是对的，可以在游戏库里打开这个游戏的操作菜单，" +
+            "把「运行方式」改成「电脑模式」或「安卓引擎」再试。"
 
     is EngineDispatcher.LaunchOutcome.InvalidPath -> outcome.message
 

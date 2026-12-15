@@ -81,6 +81,8 @@ object EngineDispatcher {
         context: Context,
         gameDir: File,
         rootUri: String = Uri.fromFile(gameDir).toString(),
+        // 运行方式（见 RunMode）：null = 自动，"ANDROID" = 只用安卓引擎，"PC" = 直接电脑模式
+        runMode: String? = null,
     ): LaunchOutcome {
         if (!gameDir.isDirectory) {
             return LaunchOutcome.InvalidPath("目录不存在或无法访问：${gameDir.absolutePath}")
@@ -90,7 +92,27 @@ object EngineDispatcher {
         // 扫描器只能回 UNKNOWN，用户看到「认不出引擎」，真实原因是没授权。
         // 这里提前把原因说清楚，比让他去猜「为什么这个游戏识别不出来」有用得多。
         sharedStorageBlocked(context, gameDir)?.let { return it }
+        val mode = com.galstruo.app.data.library.RunMode.normalize(runMode)
+        if (mode == com.galstruo.app.data.library.RunMode.PC) {
+            // 用户指定电脑模式：跳过引擎识别，直接找 exe 交给内置 Winlator
+            val exe = GameScanner.pickPcExe(gameDir)
+                ?: return LaunchOutcome.Failed(
+                    "运行方式是「电脑模式」，但这个文件夹里没找到能运行的 .exe。" +
+                        "可以在游戏库长按这个游戏，把运行方式改回「自动」",
+                    null,
+                )
+            val forced = GameScanner.ScanResult(EngineType.PC, 60, exe.absolutePath, gameDir.name)
+            return launch(context, forced, gameDir, rootUri)
+        }
         val result = GameScanner.scan(gameDir)
+        if (mode == com.galstruo.app.data.library.RunMode.ANDROID && result.engine == EngineType.PC) {
+            // 用户指定只用安卓引擎：认不出就说清楚，不偷偷走电脑模式
+            return LaunchOutcome.Failed(
+                "运行方式是「安卓引擎」，但自带的安卓引擎认不出这个游戏。" +
+                    "可以在游戏库长按这个游戏，把运行方式改成「自动」或「电脑模式」",
+                null,
+            )
+        }
         return launch(context, result, gameDir, rootUri)
     }
 
@@ -151,16 +173,31 @@ object EngineDispatcher {
                 // `encoding = "gbk"`：中文汉化的 ONS 游戏绝大多数是 GBK。
                 // 日文原版是 sjis。选错会全是乱码 —— 如果用户报乱码，
                 // 这里改成 sjis 或让用户在设置里选。
-                EngineType.ONS -> dispatch(context, result.engine) {
-                    EngineLauncherLite.launchOns(
-                        context = context,
-                        gameDir = dir,
-                        rootUri = rootUri,
-                        title = title,
-                        encoding = "gbk",
-                        scopedSaveDir = true,
-                        ignoreCutout = true,
-                    )
+                EngineType.ONS -> {
+                    // 1.7.5：素材包不完整（只剩脚本、缺 arc.nsa 等）时 ONScripter 只会一直黑屏。
+                    // 启动前先查一下，不完整就直接告诉用户，别让他对着黑屏猜。
+                    // 检查本身出任何问题都放行（宁可漏报，不能拦住能玩的游戏）。
+                    val assets = runCatching { OnsAssetCheck.check(File(dir.toString())) }.getOrNull()
+                    if (assets != null && assets.incomplete) {
+                        android.util.Log.w(
+                            "EngineDispatcher",
+                            "ONS assets incomplete: ${assets.found}/${assets.referenced} " +
+                                "archives=${assets.archives} missing=${assets.missingSamples}",
+                        )
+                        LaunchOutcome.Failed(OnsAssetCheck.userMessage(assets), null)
+                    } else {
+                        dispatch(context, result.engine) {
+                            EngineLauncherLite.launchOns(
+                                context = context,
+                                gameDir = dir,
+                                rootUri = rootUri,
+                                title = title,
+                                encoding = "gbk",
+                                scopedSaveDir = true,
+                                ignoreCutout = true,
+                            )
+                        }
+                    }
                 }
 
                 // ============================================================

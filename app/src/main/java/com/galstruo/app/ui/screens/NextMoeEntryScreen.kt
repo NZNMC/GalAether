@@ -162,7 +162,7 @@ fun NextMoeEntryScreen(
         }.getOrNull()
 
         state = if (match != null) {
-            EntryState.Resolved(match)
+            EntryState.Resolved(match.copy(mainName = primary)) // v1.7.5：卡片上的名字带进详情页当标题
         } else {
             EntryState.NotFound(
                 // 文案要说清「是名字对不上，不是我们没有」——

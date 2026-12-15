@@ -193,4 +193,50 @@ class GameSourceRoutingTest {
         val b = NextMoeRepository.toGameItem(nmWork(id = "21606"))
         assertNotEquals("不同作品的 gid 不应相同（列表去重要用）", a.gid, b.gid)
     }
-}
+
+    // ============================================================
+    // v1.7.5：卡片名字带进详情页（title 是可选参数）
+    // ============================================================
+    //
+    // 镜像 GalStoreApp.kt 里的 gameRoute / titleQuery（那边用 Uri.encode，纯 JVM 跑不了）。
+
+    private fun titleQueryOf(title: String?): String =
+        if (title.isNullOrBlank()) "" else "&title=" + java.net.URLEncoder.encode(title.trim(), "UTF-8")
+
+    private fun gameRouteOf(gid: Long, orgName: String? = null, title: String? = null): String =
+        "game/$gid?orgName=" + java.net.URLEncoder.encode(orgName.orEmpty(), "UTF-8") + titleQueryOf(title)
+
+    /** 与 NavHost 注册的 game/{gid}?orgName={orgName}&title={title} 对应：title 可有可无 */
+    private val routePattern = Regex("""^game/(\d+)\?orgName=([^&]*)(&title=([^&]+))?$""")
+
+    @Test
+    fun `空标题不拼 title 参数`() {
+        assertEquals("game/11843?orgName=", gameRouteOf(11843))
+        assertEquals("game/11843?orgName=", gameRouteOf(11843, null, "   "))
+        assertEquals("game/11843?orgName=", gameRouteOf(11843, null, ""))
+    }
+
+    @Test
+    fun `有标题时追加 title 参数并能解回原名`() {
+        val r = gameRouteOf(11843, null, " 命运石之门 ")
+        assertTrue(r.startsWith("game/11843?orgName=&title="))
+        val m = routePattern.matchEntire(r)
+        assertTrue("带 title 的路由必须能匹配：$r", m != null)
+        assertEquals("命运石之门", java.net.URLDecoder.decode(m!!.groupValues[4], "UTF-8"))
+    }
+
+    @Test
+    fun `不带 title 的旧链接仍能匹配`() {
+        val m = routePattern.matchEntire(gameRouteOf(11843, "5pb."))
+        assertTrue("旧链接必须仍能匹配", m != null)
+        assertEquals("11843", m!!.groupValues[1])
+        assertEquals("", m.groupValues[4])
+    }
+
+    @Test
+    fun `标题里的特殊符号被编码不会截断路由`() {
+        val r = gameRouteOf(1, null, "A&B?C")
+        val m = routePattern.matchEntire(r)
+        assertTrue("特殊符号不能破坏路由：$r", m != null)
+        assertEquals("A&B?C", java.net.URLDecoder.decode(m!!.groupValues[4], "UTF-8"))
+    }}

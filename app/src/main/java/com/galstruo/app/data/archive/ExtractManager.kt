@@ -303,9 +303,10 @@ object ExtractManager {
         val engine = runCatching { GameScanner.scan(root).engine }.getOrNull()
         val recognized = engine != null && engine != EngineType.UNKNOWN
         val gid = rec.gid
-        val hasGame = gid != null && gid > 0
+        // 负数 gid = 「未识别」条目，也在游戏库里，同样要挂上文件夹
+        val hasGame = gid != null && gid != 0L
         var linked = false
-        if (gid != null && gid > 0) {
+        if (gid != null && gid != 0L) {
             SmartArchive.linkExtractedToLibrary(taskOf(rec), root)
             linked = LibraryStore.find(gid)?.localPath == root.absolutePath
         }

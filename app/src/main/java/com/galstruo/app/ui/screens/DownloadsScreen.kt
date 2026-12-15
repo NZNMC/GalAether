@@ -106,7 +106,7 @@ fun DownloadsScreen(
      * 现在 `DownloadRecord` 加了 `gid` / `gameName`（下载时从详情页带进来），
      * 老记录这两个字段是 null，此时卡片不可点 —— 这比点了跳到错误页面好。
      */
-    onOpenGame: ((gid: Long, orgName: String?) -> Unit)? = null,
+    onOpenGame: ((gid: Long, gameName: String?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val tasks by DownloadManager.tasks.collectAsStateWithLifecycle()
@@ -521,17 +521,19 @@ private fun DoneRow(
             Spacer(Modifier.height(6.dp))
             // ---- 来源游戏（用户报：下载页点不进详情页）----
             //
-            // 有 gid 才显示。旧记录没有 gid（那时还没存），
-            // 所以这里对它们保持沉默 —— 显示一个点不动的「来自 xxx」
-            // 比不显示更让人困惑。
-            if (rec.hasGame && !rec.gameName.isNullOrBlank()) {
+            // 正数 gid：可点的「来自 xxx」，点了进详情页。
+            // 负数 gid（游戏库里「未识别」的本地条目）：没有详情页，
+            // 只显示一行灰色、点不动的「来自 xxx」，告诉用户它挂在哪个条目上。
+            // 旧记录没有 gid（那时还没存）→ 不显示。
+            if (rec.linksLibrary && !rec.gameName.isNullOrBlank()) {
                 Text(
                     "来自「${rec.gameName}」",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = if (rec.hasGame) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = if (onOpenGame != null) {
+                    modifier = if (rec.hasGame && onOpenGame != null) {
                         Modifier.clickable(onClick = onOpenGame)
                     } else {
                         Modifier

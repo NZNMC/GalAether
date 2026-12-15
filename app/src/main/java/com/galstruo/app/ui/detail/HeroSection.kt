@@ -78,15 +78,26 @@ fun HeroSection(
     restricted: Boolean = detail.restricted,
     nsfwUnlocked: Boolean = true,
     onReveal: (() -> Unit)? = null,
+    /** v1.7.5：卡片上的名字（路由参数 title），见 DetailTitle。 */
+    titleOverride: String? = null,
 ) {
     val useJp = LocalShowJapaneseNames.current
-    val mainTitle = if (useJp && !detail.name.isNullOrBlank()) detail.name.orEmpty()
-    else detail.displayName
-    val subTitle = if (useJp) detail.displayName else detail.name.orEmpty()
+    val (mainTitle, subTitle) = remember(detail, titleOverride, useJp) {
+        com.galstruo.app.core.DetailTitle.resolve(titleOverride, detail.displayName, detail.name, useJp)
+    }
     val chinese = remember(detail) { ChineseStatusEngine.infer(detail) }
 
     // 需要遮住封面的唯一情形：这是限制级作品，而用户没有解锁。
-    val masked = restricted && !nsfwUnlocked
+    // v1.7.5：分级按日文 / 中文发行版算（见 NsfwPolicy.detailGrade）。
+    // 命运石之门这类「只有海外主机版是 R18」的作品，详情页显示 R17+，
+    // 不遮封面、不挂红条；日中版本身就是 R18 的作品照旧遮罩。
+    val grade = remember(detail, restricted) {
+        com.galstruo.app.core.NsfwPolicy.detailGrade(
+            releases = detail.releases.orEmpty().map { it.releaseLanguage to it.restrictionLevel },
+            restricted = restricted,
+        )
+    }
+    val masked = grade.adult && !nsfwUnlocked
 
     Column(Modifier.fillMaxWidth()) {
     Row(
@@ -135,7 +146,7 @@ fun HeroSection(
                     onReveal = onReveal,
                 )
             }
-            if (restricted) {
+            if (grade.adult) {
                 NsfwCoverCornerMark(
                     unlocked = nsfwUnlocked,
                     modifier = Modifier
@@ -184,12 +195,11 @@ fun HeroSection(
                 // detailGradeLabel 的优先级：
                 //   具体发行版分级（R15+ / R18+ / 全年龄）
                 //   → 都没有时退回「含 R18 版」（准确措辞，不是断言）
-                val gradeText = com.galstruo.app.core.NsfwPolicy.detailGradeLabel(
-                    restrictionLevel = detail.restrictionLevel,
-                    restricted = restricted,
-                )
+                val gradeText = grade.label
                 if (gradeText != null) {
-                    NsfwBadge(text = gradeText)
+                    // 成人级用红色徽章；R17+ / R15+ / 全年龄用普通灰色徽章
+                    if (grade.adult) NsfwBadge(text = gradeText)
+                    else Badge(gradeText, BadgeTone.Neutral)
                 }
                 if (chinese != com.galstruo.app.data.library.ChineseStatus.NONE) {
                     Badge(chinese.short, BadgeTone.Primary)
@@ -197,6 +207,17 @@ fun HeroSection(
                 detail.platforms.firstOrNull()?.let {
                     Badge(platformLabel(it), BadgeTone.Neutral)
                 }
+            }
+            // 分级补充说明，例如「部分海外版为 R18」
+            grade.note?.let { note ->
+                Spacer(Modifier.height(Sp.tight))
+                Text(
+                    note,
+                    style = AppText.meta,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -209,7 +230,7 @@ fun HeroSection(
         // - 详情页可能被截图分享出去，标记随截图一起走
         //
         // 只在 restricted 时出现 —— 全年龄作品顶部放一条红色警示是噪音。
-        if (restricted) {
+        if (grade.adult) {
             NsfwGradeBanner(
                 detail = if (masked) {
                     "本作含成人向内容，仅限年满 18 周岁者查看。当前未开启显示，封面与简介已隐藏。"

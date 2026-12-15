@@ -102,7 +102,7 @@ private enum class LibrarySort(val label: String) {
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
-    onOpenGame: (Long, String?) -> Unit,
+    onOpenGame: (gid: Long, orgName: String?, title: String?) -> Unit,
     onOpenStats: () -> Unit,
     uiSettings: UiSettings,
     /**
@@ -170,7 +170,7 @@ fun LibraryScreen(
                     // 走 Repository 而不是 Api：它带缓存，
                     // 详情页刚看过的话这里直接命中，不会重复打网络。
                     val detail = com.galstruo.app.data.ymgal.YmgalRepository.detail(gid)
-                    val cover = detail?.mainImg
+                    val cover = detail.mainImg
                     if (!cover.isNullOrBlank()) {
                         LibraryStore.setCoverIfMissing(gid, cover)
                     }
@@ -187,6 +187,8 @@ fun LibraryScreen(
     }
     // 长按/点击后要操作哪个条目 —— null 表示没弹菜单
     var actionTarget by remember { mutableStateOf<LibraryEntry?>(null) }
+    // 「改成正确的游戏」弹层的对象（和操作表分开：操作表先关，再开搜索弹层）
+    var rekeyTarget by remember { mutableStateOf<LibraryEntry?>(null) }
 
     var sortMenuOpen by remember { mutableStateOf(false) }
 
@@ -467,12 +469,58 @@ fun LibraryScreen(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                     )
 
-                    // 打开详情
-                    SheetAction("打开详情", tint = null) {
-                        actionTarget = null
-                        onOpenGame(target.gid, target.orgName)
+                    // 打开详情 —— 「未识别」条目（gid 为负数，月幕上没查到）没有详情页，不显示
+                    if (target.gid > 0) {
+                        SheetAction("打开详情", tint = null) {
+                            actionTarget = null
+                            onOpenGame(target.gid, target.orgName, target.name)
+                        }
+                    } else {
+                        Text(
+                            "这个游戏在月幕上没认出来，所以没有详情页。",
+                            style = AppText.metaTiny,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = Sp.wide, vertical = Sp.item),
+                        )
                     }
 
+                    // 认错游戏 / 没认出来：让用户自己在月幕上搜正确的那一个
+                    SheetAction(
+                        if (target.gid > 0) "认错了？改成正确的游戏" else "改成正确的游戏",
+                        tint = MaterialTheme.colorScheme.primary,
+                    ) {
+                        rekeyTarget = target
+                        actionTarget = null
+                    }
+
+                    // 运行方式（1.7.5，Q5=①）：只对已经关联了本地文件夹的游戏有意义
+                    val sheetCtx = androidx.compose.ui.platform.LocalContext.current
+                    if (!target.localPath.isNullOrBlank()) {
+                        val curMode = com.galstruo.app.data.library.RunMode.normalize(target.runMode)
+                        Text(
+                            "运行方式（现在：" + com.galstruo.app.data.library.RunMode.label(curMode) + "）",
+                            style = AppText.metaTiny,
+                            color = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.padding(start = Sp.wide, top = Sp.item, bottom = Sp.tight),
+                        )
+                        com.galstruo.app.data.library.RunMode.choices.forEach { m ->
+                            if (m != curMode) {
+                                SheetAction(
+                                    "改成「" + com.galstruo.app.data.library.RunMode.label(m) + "」 · " +
+                                        com.galstruo.app.data.library.RunMode.hint(m),
+                                    tint = null,
+                                ) {
+                                    LibraryStore.setRunMode(target.gid, m)
+                                    android.widget.Toast.makeText(
+                                        sheetCtx,
+                                        "运行方式已改成「" + com.galstruo.app.data.library.RunMode.label(m) + "」",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                    actionTarget = null
+                                }
+                            }
+                        }
+                    }
                     // 改状态：所有可选状态列出来，当前状态标出来
                     Text(
                         "改状态",
@@ -498,6 +546,10 @@ fun LibraryScreen(
                     }
                 }
             }
+        }
+
+        rekeyTarget?.let { t ->
+            LibraryRekeySheet(target = t, onDismiss = { rekeyTarget = null })
         }
     }
 }

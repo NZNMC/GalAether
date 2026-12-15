@@ -375,4 +375,94 @@ object NsfwPolicy {
         // 没有具体分级时退回聚合标记，但用准确措辞
         return if (restricted) BADGE_HAS_ADULT_RELEASE else null
     }
+
+    // ============================================================
+    // 详情页分级：按日文 / 中文发行版来算（v1.7.5，用户决定 Q1 = A）
+    // ============================================================
+    //
+    // 用户报：首页精品区命运石之门是全年龄，点进去却挂 R18。
+    // 月幕 gid=11843 的发行版里，日文最高 R17+、中文最高 R17+，
+    // 只有两条韩文 PS3/PS4 版是 R18+。旧逻辑取「第一条非空分级」，
+    // 遮罩/红条又直接看聚合布尔 restricted，于是整页按成人作品处理。
+    //
+    // 新规则：
+    // 1. 只看 Japanese / Chinese / 多语言 发行版，取其中**最高**的分级；
+    // 2. 这几种语言一条有效分级都没有时，退回看全部发行版；
+    // 3. 全部发行版都没有有效分级时，退回聚合布尔 restricted（保守）。
+    // 首页过滤**不走这里**，仍然用 restricted，保持严格（未保法第七十五条）。
+
+    /** 详情页分级的计算结果 */
+    data class DetailGrade(
+        /** 徽章文字，如 `R17+`；没有任何信息时为 null（不编造） */
+        val label: String?,
+        /** 是否按成人内容处理：遮封面、红色告知条、封面角标 */
+        val adult: Boolean,
+        /** 徽章旁的小字补充，如「部分海外版为 R18」；没有时为 null */
+        val note: String?,
+    )
+
+    const val NOTE_OVERSEAS_ADULT: String = "部分海外版为 R18"
+    const val NOTE_SOME_ADULT: String = "部分版本为 R18"
+
+    /**
+     * 把分级文字换成年龄数字，方便比大小。
+     * `R18+` → 18，`R17+` → 17，`全年龄` → 0，`未分级` / 空 → null（等于没有信息）。
+     */
+    fun gradeAge(level: String?): Int? {
+        val s = level?.trim().orEmpty()
+        if (s.isEmpty() || s == "未分级" || s.equals("unrated", true)) return null
+        if (s.contains("全年龄") || s.contains("all age", true) || s.equals("all", true)) return 0
+        Regex("[0-9]{1,2}").find(s)?.let { return it.value.toInt() }
+        if (s.contains("成人") || s.contains("限制级") || s.contains("adult", true)) return 18
+        return null
+    }
+
+    /** 这条分级是不是成人级（18 岁及以上） */
+    fun isAdultLevel(level: String?): Boolean = (gradeAge(level) ?: -1) >= 18
+
+    /** 是不是日文 / 中文 / 多语言发行版 */
+    fun isPrimaryLanguage(language: String?): Boolean {
+        val s = language?.trim().orEmpty()
+        if (s.isEmpty()) return false
+        return s.contains("Japanese", true) || s.contains("日") ||
+            s.contains("Chinese", true) || s.contains("中") ||
+            s.contains("多语言") || s.contains("Multi", true)
+    }
+
+    /**
+     * 详情页分级。
+     *
+     * @param releases 每个发行版的 (releaseLanguage, restrictionLevel)
+     * @param restricted 月幕的聚合布尔，只在完全没有分级信息时兜底
+     */
+    fun detailGrade(
+        releases: List<Pair<String?, String?>>,
+        restricted: Boolean,
+    ): DetailGrade {
+        fun rated(list: List<Pair<String?, String?>>) =
+            list.mapNotNull { r -> gradeAge(r.second)?.let { age -> age to r.second!!.trim() } }
+
+        val primaryRated = rated(releases.filter { isPrimaryLanguage(it.first) })
+        val usedPrimary = primaryRated.isNotEmpty()
+        val pool = if (usedPrimary) primaryRated else rated(releases)
+
+        if (pool.isEmpty()) {
+            return DetailGrade(
+                label = if (restricted) BADGE_HAS_ADULT_RELEASE else null,
+                adult = restricted,
+                note = null,
+            )
+        }
+
+        val top = pool.maxByOrNull { it.first }!!
+        val adult = top.first >= 18
+        val adultSomewhere = releases.any { isAdultLevel(it.second) }
+        val note = when {
+            adult -> null
+            usedPrimary && adultSomewhere -> NOTE_OVERSEAS_ADULT
+            adultSomewhere || restricted -> NOTE_SOME_ADULT
+            else -> null
+        }
+        return DetailGrade(label = top.second, adult = adult, note = note)
+    }
 }

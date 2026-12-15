@@ -333,4 +333,95 @@ class NsfwPolicyTest {
         assertNull(NsfwPolicy.detailGradeLabel(restrictionLevel = null, restricted = false))
         assertNull(NsfwPolicy.detailGradeLabel(restrictionLevel = "", restricted = false))
     }
+
+    // ============================================================
+    // v1.7.5 详情页分级：按日文 / 中文 / 多语言发行版的最高分级
+    // ============================================================
+
+    /** 月幕 gid=11843 命运石之门的真实发行版分级分布 */
+    private val steinsGateReleases: List<Pair<String?, String?>> =
+        listOf("Japanese" to "未分级") +
+            List(21) { "Japanese" to "R15+" } +
+            List(5) { "Japanese" to "R17+" } +
+            listOf("Chinese" to "R12+") +
+            List(6) { "Chinese" to "R15+" } +
+            List(2) { "Chinese" to "R17+" } +
+            listOf("多语言" to "R15+") +
+            List(2) { "Korean" to "R18+" }
+
+    @Test
+    fun `命运石之门详情页显示 R17+ 不按成人作品处理`() {
+        val g = NsfwPolicy.detailGrade(steinsGateReleases, restricted = true)
+        assertEquals("R17+", g.label)
+        assertFalse("只有韩文主机版是 R18，详情页不能遮封面、不能挂红条", g.adult)
+        assertEquals(NsfwPolicy.NOTE_OVERSEAS_ADULT, g.note)
+    }
+
+    @Test
+    fun `日文版本身是 R18 时照旧按成人作品处理`() {
+        val g = NsfwPolicy.detailGrade(
+            listOf("Japanese" to "R18+", "Chinese" to "R15+"),
+            restricted = true,
+        )
+        assertEquals("R18+", g.label)
+        assertTrue(g.adult)
+        assertNull("已经是 R18 了，不需要再补一句「部分版本为 R18」", g.note)
+    }
+
+    @Test
+    fun `中文版是 R18 也按成人作品处理`() {
+        val g = NsfwPolicy.detailGrade(
+            listOf("Japanese" to "R15+", "Chinese" to "R18+"),
+            restricted = true,
+        )
+        assertEquals("R18+", g.label)
+        assertTrue(g.adult)
+    }
+
+    @Test
+    fun `没有日中版分级时退回看全部发行版`() {
+        val g = NsfwPolicy.detailGrade(
+            listOf("Japanese" to "未分级", "Korean" to "R18+"),
+            restricted = true,
+        )
+        assertEquals("R18+", g.label)
+        assertTrue("兜底要保守：只剩海外 R18 分级时照旧遮罩", g.adult)
+    }
+
+    @Test
+    fun `完全没有分级信息时退回聚合布尔`() {
+        val adult = NsfwPolicy.detailGrade(emptyList(), restricted = true)
+        assertEquals(NsfwPolicy.BADGE_HAS_ADULT_RELEASE, adult.label)
+        assertTrue(adult.adult)
+
+        val clean = NsfwPolicy.detailGrade(emptyList(), restricted = false)
+        assertNull(clean.label)
+        assertFalse(clean.adult)
+        assertNull(clean.note)
+    }
+
+    @Test
+    fun `全年龄作品没有补充说明`() {
+        val g = NsfwPolicy.detailGrade(
+            listOf("Japanese" to "全年龄", "Chinese" to "全年龄"),
+            restricted = false,
+        )
+        assertEquals("全年龄", g.label)
+        assertFalse(g.adult)
+        assertNull(g.note)
+    }
+
+    @Test
+    fun `分级文字换算年龄`() {
+        assertEquals(18, NsfwPolicy.gradeAge("R18+"))
+        assertEquals(17, NsfwPolicy.gradeAge("R17+"))
+        assertEquals(15, NsfwPolicy.gradeAge(" R15+ "))
+        assertEquals(0, NsfwPolicy.gradeAge("全年龄"))
+        assertNull(NsfwPolicy.gradeAge("未分级"))
+        assertNull(NsfwPolicy.gradeAge(""))
+        assertNull(NsfwPolicy.gradeAge(null))
+        assertFalse(NsfwPolicy.isPrimaryLanguage("Korean"))
+        assertTrue(NsfwPolicy.isPrimaryLanguage("Japanese"))
+        assertTrue(NsfwPolicy.isPrimaryLanguage("多语言"))
+    }
 }

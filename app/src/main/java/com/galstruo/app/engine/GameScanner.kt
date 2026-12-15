@@ -420,6 +420,36 @@ object GameScanner {
         """^(setup.*|uninst.*|unins\d+|config|vcredist.*|dxsetup|dxwebsetup|unitycrashhandler(32|64)?)$""",
         RegexOption.IGNORE_CASE,
     )
+
+    /**
+     * 「电脑模式」强制运行时挑 exe —— **不看**扫描器的引擎判断
+     * （用户已经明确说了要当电脑游戏跑）。
+     *
+     * 挑法和上面的 PC 兜底一样（排除安装/卸载/运行库，同名优先，否则取最大）；
+     * 这一层没有就往下找一层子文件夹（很多压缩包解出来会多套一层目录）。
+     */
+    fun pickPcExe(dir: File): File? {
+        fun pickIn(d: File): File? {
+            val c = (d.listFiles() ?: return null).filter {
+                it.isFile && it.extension.equals("exe", ignoreCase = true) &&
+                    !PC_EXE_SKIP_RE.matches(it.nameWithoutExtension)
+            }
+            if (c.isEmpty()) return null
+            return c.firstOrNull { it.nameWithoutExtension.equals(d.name, ignoreCase = true) }
+                ?: c.maxWith(compareBy<File>({ it.length() }, { it.name.lowercase() }))
+        }
+        return try {
+            pickIn(dir) ?: (dir.listFiles() ?: emptyArray())
+                .filter { it.isDirectory }
+                .sortedBy { it.name.lowercase() }
+                .firstNotNullOfOrNull { pickIn(it) }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** 文件夹里有没有能当电脑游戏运行的 .exe（失败提示里决定要不要给「用电脑模式运行」） */
+    fun hasPcExe(dir: File): Boolean = pickPcExe(dir) != null
 }
 
 /**

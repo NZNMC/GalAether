@@ -110,6 +110,8 @@ fun GameDetailScreen(
      * 依然遮住内容 —— 宁可不给入口，也不给一个点了没反应的入口。
      */
     settings: SettingsStore? = null,
+    /** v1.7.5：卡片上的名字（路由参数 title）。有就当主标题，没有照旧。见 DetailTitle。 */
+    titleOverride: String? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -169,8 +171,8 @@ fun GameDetailScreen(
     }
     val useJp = com.galstruo.app.ui.components.LocalShowJapaneseNames.current
     val barTitle = detail?.let { d ->
-        if (useJp && !d.name.isNullOrBlank()) d.name.orEmpty() else d.displayName
-    } ?: "游戏详情"
+        com.galstruo.app.core.DetailTitle.resolve(titleOverride, d.displayName, d.name, useJp).first
+    } ?: titleOverride?.takeIf { it.isNotBlank() } ?: "游戏详情"
 
     Box(Modifier.fillMaxSize()) {
         when {
@@ -260,6 +262,7 @@ fun GameDetailScreen(
                         // 有 settings 才给"点击了解"入口 —— 没有的话遮罩退化为
                         // 静态（宁可不给入口，也不给一个点了没反应的入口）。
                         onReveal = onRevealNsfw,
+                        titleOverride = titleOverride,
                     )
                 }
                 item { SummarySection(detailViewModel) }
@@ -364,7 +367,7 @@ fun GameDetailScreen(
                             // 限制级 + 未解锁 → 简介区出遮罩。
                             // 与 HeroSection 的 nsfwUnlocked 用同一个判据，
                             // 两处必须一致，否则会出现"封面遮了简介没遮"的错配。
-                            nsfwMasked = detail.restricted && !uiSettings.nsfwAllowed,
+                            nsfwMasked = detail.detailGrade.adult && !uiSettings.nsfwAllowed,
                             onReveal = onRevealNsfw,
                         )
                     }

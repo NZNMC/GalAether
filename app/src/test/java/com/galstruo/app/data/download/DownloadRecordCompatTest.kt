@@ -59,4 +59,47 @@ class DownloadRecordCompatTest {
         assertEquals(rec.savedUri, back[0].savedUri)
         assertEquals(rec.id, back[0].id)
     }
-}
+
+    // ---- 1.7.5：负数 gid = 游戏库里「未识别」的本地条目 ----
+
+    @Test
+    fun negativeGid_linksLibraryButHasNoDetailPage() {
+        val r = DownloadRecord(
+            url = "https://x/d.7z", fileName = "d.7z", typeLabel = "游戏本体",
+            gid = -12345L, gameName = "未识别游戏",
+        )
+        assertTrue(r.linksLibrary)
+        assertFalse(r.hasGame)
+    }
+
+    @Test
+    fun positiveGid_linksLibraryAndHasDetailPage() {
+        val r = DownloadRecord(
+            url = "https://x/e.7z", fileName = "e.7z", typeLabel = "游戏本体",
+            gid = 11843L, gameName = "命运石之门",
+        )
+        assertTrue(r.linksLibrary)
+        assertTrue(r.hasGame)
+    }
+
+    @Test
+    fun zeroOrMissingGid_linksNothing() {
+        val zero = DownloadRecord(url = "https://x/f.7z", fileName = "f.7z", typeLabel = "游戏本体", gid = 0L)
+        assertFalse(zero.linksLibrary)
+        assertFalse(zero.hasGame)
+        val none = DownloadRecord(url = "https://x/g.7z", fileName = "g.7z", typeLabel = "游戏本体")
+        assertFalse(none.linksLibrary)
+        assertFalse(none.hasGame)
+    }
+
+    @Test
+    fun negativeGid_roundTrips() {
+        val rec = DownloadRecord(
+            url = "https://x/h.7z", fileName = "h.7z", typeLabel = "游戏本体",
+            gid = -987654321L, gameName = "女装山脉",
+        )
+        val back: List<DownloadRecord> = gson.fromJson(gson.toJson(listOf(rec)), listType)
+        assertEquals(-987654321L, back[0].gid)
+        assertTrue(back[0].linksLibrary)
+        assertFalse(back[0].hasGame)
+    }}

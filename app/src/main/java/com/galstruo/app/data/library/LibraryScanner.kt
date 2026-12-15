@@ -27,7 +27,8 @@ import kotlinx.coroutines.withContext
  *    - 都不是：拿文件夹名去月幕查，只有「同名」（分数不低于
  *      [YmgalRepository.SCORE_SAME_NAME]）且只有一部时才认，
  *      然后新建游戏库条目，带上封面
- *    - 还是认不出：不加，告诉用户可以去详情页手动关联
+ *    - 还是认不出：也加入游戏库（v1.7.5 起），编号用负数、没有详情页，
+ *      名字用文件夹名；用户可以在游戏库长按改成正确的游戏
  *
  * ## 绝不覆盖用户的数据
  * - 只写 localPath / localEngine，评分、进度、备注、时长一律不碰
@@ -85,8 +86,17 @@ object LibraryScanner {
             val existingPath: String,
         ) : Outcome()
 
-        /** 认不出是哪部游戏 */
-        data class Unmatched(override val dir: File, val engine: EngineType) : Outcome()
+        /**
+         * 认不出是哪部游戏。
+         * v1.7.5 起也会加入游戏库：[gid] 是负数（见 [GameNameMatch.localOnlyGid]），
+         * 没有详情页，[name] 用文件夹名。用户可以在游戏库长按改成正确的游戏。
+         */
+        data class Unmatched(
+            override val dir: File,
+            val engine: EngineType,
+            val gid: Long = 0L,
+            val name: String = dir.name,
+        ) : Outcome()
     }
 
     data class Report(
@@ -117,10 +127,10 @@ object LibraryScanner {
                 append("。")
                 val un = unmatched.size
                 if (un > 0) {
-                    append("\n有 ").append(un).append(" 个认不出是哪部游戏，没有加入：")
+                    append("\n有 ").append(un).append(" 个认不出是哪部游戏，也先加进游戏库了：")
                     append(unmatched.take(5).joinToString("、") { "「" + it.dir.name + "」" })
                     if (un > 5) append(" 等")
-                    append("。可以在那部游戏的详情页，用「关联本地文件」手动加。")
+                    append("。在游戏库里长按它，可以改成正确的游戏。")
                 }
                 if (conflicts > 0) {
                     append("\n有 ").append(conflicts)
@@ -307,7 +317,23 @@ object LibraryScanner {
                 }
                 val gid = item?.let { gidOf(it) }?.takeIf { it > 0 }
                 if (item == null || gid == null) {
-                    outcomes += Outcome.Unmatched(f.dir, f.engine)
+                    // v1.7.5（用户选 X）：认不出也加入游戏库，免得「扫到了却没加进来」。
+                    // 编号用名字算出的负数：同名文件夹每次都得到同一个编号，重复扫描不会加两遍；
+                    // 负数没有月幕详情页，界面上不会往详情页跳。
+                    val title = names.firstOrNull() ?: cleanName(f.dir.name)
+                    val localGid = GameNameMatch.localOnlyGid(title)
+                    val old = byGid[localGid]
+                    val oldPath = old?.localPath?.takeIf { it.isNotBlank() }
+                    if (old != null && oldPath != null && canonical(File(oldPath)) != path && File(oldPath).isDirectory) {
+                        outcomes += Outcome.Conflict(f.dir, old.gid, old.name, oldPath)
+                        continue
+                    }
+                    val entry = old ?: LibraryEntry(gid = localGid, name = title, status = PlayStatus.NONE)
+                    if (old == null) store.add(entry)
+                    store.link(localGid, f.dir.absolutePath, f.engine.name, entry)
+                    byGid[localGid] = entry.copy(localPath = f.dir.absolutePath, localEngine = f.engine.name)
+                    pathOwner[path] = localGid
+                    outcomes += Outcome.Unmatched(f.dir, f.engine, localGid, entry.name)
                     continue
                 }
                 target = byGid[gid] ?: newEntry(gid, item, f.dir.name).also { isNew = true }

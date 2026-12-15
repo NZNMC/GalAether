@@ -229,6 +229,16 @@ data class GameDetail(
         get() = releases.orEmpty().mapNotNull { it.restrictionLevel?.takeIf { l -> l.isNotBlank() } }
             .firstOrNull()
 
+    /**
+     * 详情页分级（v1.7.5）：只看日文 / 中文 / 多语言发行版里的最高分级。
+     * 详情页的遮罩、红条、简介遮挡都用它；首页过滤仍用 [restricted]。
+     */
+    val detailGrade: com.galstruo.app.core.NsfwPolicy.DetailGrade
+        get() = com.galstruo.app.core.NsfwPolicy.detailGrade(
+            releases = releases.orEmpty().map { it.releaseLanguage to it.restrictionLevel },
+            restricted = restricted,
+        )
+
     /** 剧本/原画/音乐等 staff,按 jobName 分组 */
     fun staffByJob(): Map<String, List<String>> =
         staff.orEmpty()

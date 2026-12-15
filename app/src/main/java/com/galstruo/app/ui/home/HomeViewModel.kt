@@ -691,7 +691,10 @@ class HomeViewModel : ViewModel() {
                 LibraryStore.entries.value.take(2).map { it.gid } +
                     FavoriteStore.favorites.value.take(2).map { it.gid } +
                     HistoryStore.history.value.take(2).map { it.gid }
-                ).distinct()
+                )
+                // 负数 gid = 月幕没认出来的本地条目，没有会社可查，跳过
+                .filter { it > 0 }
+                .distinct()
             val seen = (
                 LibraryStore.entries.value.map { it.gid } +
                     FavoriteStore.favorites.value.map { it.gid } +
