@@ -174,7 +174,31 @@ public class WineRegistryEditor implements Closeable {
     }
 
     public void setHexValue(String key, String name, String value) {
-        int start = (int)Mathf.roundTo(name.length(), 2) + 7;
+        setPrefixedHexValue(key, name, "hex:", value);
+    }
+
+    /** GalAether: REG_MULTI_SZ (hex(7)) writer for FontLink SystemLink. UTF-16LE, each string NUL-terminated, plus a final NUL. */
+    public void setMultiStringValue(String key, String name, String... values) {
+        StringBuilder data = new StringBuilder();
+        for (String value : values) {
+            if (value == null || value.isEmpty()) continue;
+            for (byte b : (value+"\0").getBytes(java.nio.charset.StandardCharsets.UTF_16LE)) data.append(String.format(Locale.ENGLISH, "%02x", Byte.toUnsignedInt(b)));
+        }
+        data.append("0000");
+        setPrefixedHexValue(key, name, "hex(7):", data.toString());
+    }
+
+    public String[] getMultiStringValue(String key, String name) {
+        byte[] bytes = getHexValues(key, name);
+        if (bytes == null) return null;
+        String joined = new String(bytes, java.nio.charset.StandardCharsets.UTF_16LE);
+        ArrayList<String> items = new ArrayList<>();
+        for (String item : joined.split("\0")) if (!item.isEmpty()) items.add(item);
+        return items.toArray(new String[0]);
+    }
+
+    private void setPrefixedHexValue(String key, String name, String prefix, String value) {
+        int start = (int)Mathf.roundTo(name.length(), 2) + 3 + prefix.length();
         StringBuilder lines = new StringBuilder();
         for (int i = 0, j = start; i < value.length(); i++) {
             if (i > 0 && (i % 2) == 0) lines.append(",");
@@ -184,7 +208,7 @@ public class WineRegistryEditor implements Closeable {
             }
             lines.append(value.charAt(i));
         }
-        setRawValue(key, name, "hex:"+lines);
+        setRawValue(key, name, prefix+lines);
     }
 
     public void setHexValues(String key, String name, byte[] bytes) {

@@ -243,9 +243,9 @@ public class ContainerManager {
      */
     public synchronized Container getOrCreateDefaultContainer() {
         for (Container container : containers) {
-            if (container.getExtra(EXTRA_GALAETHER_DEFAULT).equals("t")) return container;
+            if (container.getExtra(EXTRA_GALAETHER_DEFAULT).equals("t")) return migrateGalAetherDefaults(container);
         }
-        if (!containers.isEmpty()) return containers.get(0);
+        if (!containers.isEmpty()) return migrateGalAetherDefaults(containers.get(0));
 
         try {
             JSONObject data = new JSONObject();
@@ -256,16 +256,35 @@ public class ContainerManager {
             data.put("cpuListWoW64", Container.getFallbackCPUList());
             data.put("wincomponents", Container.FALLBACK_WINCOMPONENTS);
             data.put("drives", Container.DEFAULT_DRIVES);
+            data.put("dxwrapper", DXWrappers.WINED3D);
 
             Container container = createContainer(data);
             if (container == null) return null;
             container.putExtra(EXTRA_GALAETHER_DEFAULT, "t");
+            container.setDXWrapper(DXWrappers.WINED3D);
+            container.setDXWrapperConfig("");
+            container.putExtra(EXTRA_WRAPPER_MIGRATED, "t");
             container.saveData();
             return container;
         }
         catch (JSONException e) {
             return null;
         }
+    }
+
+    // GalAether: galgames are mostly D3D9/DirectDraw 2D titles. DXVK needs a working Vulkan driver and gives a
+    // black screen on many phones, so the built-in container uses WineD3D. Migrated once, so a later manual
+    // choice in the container settings is kept.
+    private static final String EXTRA_WRAPPER_MIGRATED = "galaetherWrapperMigrated";
+
+    private Container migrateGalAetherDefaults(Container container) {
+        if (!"t".equals(container.getExtra(EXTRA_WRAPPER_MIGRATED))) {
+            container.setDXWrapper(DXWrappers.WINED3D);
+            container.setDXWrapperConfig("");
+            container.putExtra(EXTRA_WRAPPER_MIGRATED, "t");
+            container.saveData();
+        }
+        return container;
     }
 
     private void copyCommonDlls(String srcName, String dstName, JSONObject commonDlls, File containerDir) throws JSONException {

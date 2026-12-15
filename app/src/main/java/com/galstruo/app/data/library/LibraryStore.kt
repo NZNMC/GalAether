@@ -65,6 +65,44 @@ object RunMode {
 }
 
 /**
+ * 电脑模式下游戏用的系统语言。默认日文（大部分 galgame 是日文的，
+ * 用别的语言会乱码 / 显示方块）。汉化版可以改成简体或繁体，英文版 / 韩文版也能选。
+ * 值会原样传给内置 Winlator（galaether_locale）。
+ */
+object PcLocale {
+    const val JA = "ja_JP"
+    const val ZH_CN = "zh_CN"
+    const val ZH_TW = "zh_TW"
+    const val EN = "en_US"
+    const val KO = "ko_KR"
+    const val DEFAULT = JA
+
+    /** 不认识的值（含 null）一律当日文 */
+    fun normalize(v: String?): String = when (v) {
+        JA, ZH_CN, ZH_TW, EN, KO -> v
+        else -> DEFAULT
+    }
+
+    fun label(v: String?): String = when (normalize(v)) {
+        ZH_CN -> "简体中文"
+        ZH_TW -> "繁体中文"
+        EN -> "英文"
+        KO -> "韩文"
+        else -> "日文"
+    }
+
+    fun hint(v: String?): String = when (normalize(v)) {
+        ZH_CN -> "简体汉化版用这个"
+        ZH_TW -> "繁体汉化版用这个"
+        EN -> "英文版用这个"
+        KO -> "韩文版用这个"
+        else -> "日文原版用这个（默认）"
+    }
+
+    val choices: List<String> = listOf(JA, ZH_CN, ZH_TW, EN, KO)
+}
+
+/**
  * 库里的一条游戏记录 —— **本应用真正的核心数据**。
  *
  * 一部游戏的全部个人数据都收在这一个对象里:状态、评分、时长、路线、备注、标签。
@@ -146,6 +184,12 @@ data class LibraryEntry(
      * 老数据没有这个字段，读出来是 null，正好等于「自动」，不用迁移。
      */
     val runMode: String? = null,
+
+    /**
+     * 电脑模式下的游戏语言，见 [PcLocale]。null = 默认日文。
+     * 老数据没有这个字段，读出来是 null，不用迁移。
+     */
+    val pcLocale: String? = null,
 ) {
     val isTracked: Boolean get() = status != PlayStatus.NONE
 
@@ -446,6 +490,16 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
         commit(_entries.value.map { if (it.gid == gid) updated else it })
     }
 
+    /** 设置电脑模式的游戏语言（日文 / 简体 / 繁体）。存的时候日文记成 null，保持老数据干净。 */
+    fun setPcLocale(gid: Long, locale: String?) {
+        val old = find(gid) ?: return
+        val n = PcLocale.normalize(locale)
+        val v = if (n == PcLocale.DEFAULT) null else n
+        if (old.pcLocale == v) return
+        val updated = old.copy(pcLocale = v, updatedAt = System.currentTimeMillis())
+        commit(_entries.value.map { if (it.gid == gid) updated else it })
+    }
+
     /** 手动补时长(计时器不可靠:锁屏、被杀、忘点停,所以必须允许手改) */
     fun addPlaytime(gid: Long, minutes: Int, seed: LibraryEntry) {
         val now = System.currentTimeMillis()
@@ -602,6 +656,7 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
             localEngine = if (oldHasPath) old.localEngine else e?.localEngine,
             // 运行方式跟着本地文件走：用的是谁的文件夹，就用谁的设置
             runMode = if (oldHasPath) old.runMode else (e?.runMode ?: old.runMode),
+            pcLocale = if (oldHasPath) old.pcLocale else (e?.pcLocale ?: old.pcLocale),
         )
     }
 

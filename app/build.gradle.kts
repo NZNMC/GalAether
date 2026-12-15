@@ -176,6 +176,8 @@ android {
     // NativeRuntimePack 用的正是流式读取。
     androidResources {
         noCompress += "xz"
+        // pc_locales.tzst 已是 zstd 压缩，同理不再 deflate。
+        noCompress += "tzst"
 
         // ============================================================
         // 语言资源裁剪（体积优化 C 项）

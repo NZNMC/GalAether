@@ -146,6 +146,8 @@ fun launchGameFromUi(
     // 运行方式（见 RunMode）。不传就按游戏库里这个文件夹对应条目的设置来，
     // 这样所有入口（游戏库 / 详情页 / 运行包下好后的「开始游戏」）都自动遵守同一个设置。
     runMode: String? = runModeForPath(path),
+    // 电脑模式语言（见 PcLocale）。不传就按游戏库里这个游戏的设置来（默认日语）
+    pcLocale: String? = pcLocaleForPath(path),
 ) {
     val dir = File(path)
     val outcome = EngineDispatcher.scanAndLaunch(
@@ -153,6 +155,7 @@ fun launchGameFromUi(
         gameDir = dir,
         rootUri = Uri.fromFile(dir).toString(),
         runMode = runMode,
+        pcLocale = pcLocale,
     )
     when {
         outcome is EngineDispatcher.LaunchOutcome.Started -> Unit
@@ -173,6 +176,16 @@ internal fun runModeForPath(path: String): String? {
         .firstOrNull { normalizeLocalPath(it.localPath) == key }
         ?.runMode
         ?.let { com.galstruo.app.data.library.RunMode.normalize(it) }
+}
+
+/**
+ * 按本地文件夹路径找游戏库里对应条目的电脑模式语言；找不到就是 null（日语）。
+ */
+internal fun pcLocaleForPath(path: String): String? {
+    val key = normalizeLocalPath(path) ?: return null
+    return com.galstruo.app.data.library.LibraryStore.entries.value
+        .firstOrNull { normalizeLocalPath(it.localPath) == key }
+        ?.pcLocale
 }
 
 /** 纯函数，方便测试：空 → null，去掉末尾的 / 和 \ */

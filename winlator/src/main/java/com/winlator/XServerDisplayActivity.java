@@ -48,6 +48,7 @@ import com.winlator.core.AppUtils;
 import com.winlator.core.DefaultVersion;
 import com.winlator.core.EnvVars;
 import com.winlator.core.FileUtils;
+import com.winlator.core.GalAetherPcLocale;
 import com.winlator.core.GeneralComponents;
 import com.winlator.core.KeyValueSet;
 import com.winlator.core.LocaleHelper;
@@ -175,6 +176,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 return;
             }
             containerManager.activateContainer(container);
+            pcLocale = GalAetherPcLocale.normalize(getIntent().getStringExtra(GalAetherPcLocale.EXTRA_LOCALE));
 
             boolean wineprefixNeedsUpdate = container.getExtra("wineprefixNeedsUpdate").equals("t");
             if (wineprefixNeedsUpdate) {
@@ -447,6 +449,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         ForegroundService.stopSession(this);
     }
 
+    // GalAether: per-game PC language (default Japanese), see GalAetherPcLocale.
+    private String pcLocale = GalAetherPcLocale.DEFAULT_LOCALE;
+
     private void setupWineSystemFiles() {
         String appVersion = String.valueOf(AppUtils.getVersionCode(this));
         String rfsVersion = String.valueOf(rootFS.getVersion());
@@ -462,6 +467,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         if (verifyUserRegistry()) containerDataChanged = true;
         if (extractDXWrapperFiles()) containerDataChanged = true;
+
+        // GalAether: CJK locale + fonts so Japanese/Chinese games do not show garbled text or boxes.
+        File galRootDir = rootFS.getRootDir();
+        GalAetherPcLocale.ensureLocalePack(this, galRootDir);
+        if (GalAetherPcLocale.ensureCjkFonts(galRootDir)) containerDataChanged = true;
+        GalAetherPcLocale.applyPerLaunch(galRootDir, pcLocale);
+        applyGalAetherDllOverrides();
 
         if (!wincomponents.equals(container.getExtra("wincomponents"))) {
             extractWinComponentFiles();
@@ -568,6 +580,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             wineInfo = getIntent().getParcelableExtra("wine_info");
             if (wineInfo != null) WineInstaller.generateWineprefix(wineInfo, environment);
         }
+        if (!isGenerateWineprefix()) GalAetherPcLocale.putEnvVars(envVars, rootFS.getRootDir(), pcLocale);
         if (overrideEnvVars != null) {
             envVars.putAll(overrideEnvVars);
             overrideEnvVars = null;
@@ -808,6 +821,27 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     public InputControlsView getInputControlsView() {
         return inputControlsView;
+    }
+
+    // GalAether: WineD3D black-screen fix. With the bundled (main) WineD3D the d3d/ddraw
+    // DLLs must load as builtin; stale native copies left by another wrapper can give a
+    // black window. Other wrappers (DXVK, cnc-ddraw, d7vk) keep native,builtin.
+    private void applyGalAetherDllOverrides() {
+        File userRegFile = new File(rootFS.getRootDir(), RootFS.WINEPREFIX+"/user.reg");
+        if (!userRegFile.isFile()) return;
+        boolean useBuiltin = DXWrappers.WINED3D.equals(dxwrapper)
+            && WineInfo.MAIN_WINE_VERSION.equals(dxwrapperConfig[0].get("version", DefaultVersion.WINED3D));
+        String ddrawWrapper = dxwrapperConfig[0].get("ddrawWrapper", DXWrappers.WINED3D);
+        final String key = "Software\\Wine\\DllOverrides";
+        final String[] libs = {"d3d8", "d3d9", "d3d10", "d3d10_1", "d3d10core", "d3d11", "dxgi", "wined3d"};
+        String mode = useBuiltin ? "builtin" : "native,builtin";
+        boolean ddrawBuiltin = useBuiltin && DXWrappers.WINED3D.equals(ddrawWrapper);
+        try (WineRegistryEditor r = new WineRegistryEditor(userRegFile)) {
+            r.setCreateKeyIfNotExist(true);
+            for (String name : libs) r.setStringValue(key, name, mode);
+            r.setStringValue(key, "ddraw", ddrawBuiltin ? "builtin" : "native,builtin");
+        }
+        catch (Exception ignored) {}
     }
 
     private boolean extractDXWrapperFiles() {

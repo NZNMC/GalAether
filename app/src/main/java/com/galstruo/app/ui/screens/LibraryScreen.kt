@@ -520,6 +520,33 @@ fun LibraryScreen(
                                 }
                             }
                         }
+                        // 电脑模式语言（1.7.7）：日语 / 简体中文 / 繁体中文。只在「自动」和「电脑模式」下显示
+                        if (curMode == null || curMode == com.galstruo.app.data.library.RunMode.PC) {
+                            val curLoc = com.galstruo.app.data.library.PcLocale.normalize(target.pcLocale)
+                            Text(
+                                "电脑模式语言（现在：" + com.galstruo.app.data.library.PcLocale.label(curLoc) + "）",
+                                style = AppText.metaTiny,
+                                color = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.padding(start = Sp.wide, top = Sp.item, bottom = Sp.tight),
+                            )
+                            com.galstruo.app.data.library.PcLocale.choices.forEach { loc ->
+                                if (loc != curLoc) {
+                                    SheetAction(
+                                        "改成「" + com.galstruo.app.data.library.PcLocale.label(loc) + "」 · " +
+                                            com.galstruo.app.data.library.PcLocale.hint(loc),
+                                        tint = null,
+                                    ) {
+                                        LibraryStore.setPcLocale(target.gid, loc)
+                                        android.widget.Toast.makeText(
+                                            sheetCtx,
+                                            "电脑模式语言已改成「" + com.galstruo.app.data.library.PcLocale.label(loc) + "」，下次启动生效",
+                                            android.widget.Toast.LENGTH_SHORT,
+                                        ).show()
+                                        actionTarget = null
+                                    }
+                                }
+                            }
+                        }
                     }
                     // 改状态：所有可选状态列出来，当前状态标出来
                     Text(
