@@ -85,6 +85,8 @@ object EngineDispatcher {
         runMode: String? = null,
         // 电脑模式的系统语言（见 PcLocale）：null = 日语
         pcLocale: String? = null,
+        // 电脑模式「画面居中放大」：true = 把小窗口游戏放大并居中（默认）
+        pcCenterScale: Boolean = true,
     ): LaunchOutcome {
         if (!gameDir.isDirectory) {
             return LaunchOutcome.InvalidPath("目录不存在或无法访问：${gameDir.absolutePath}")
@@ -104,7 +106,7 @@ object EngineDispatcher {
                     null,
                 )
             val forced = GameScanner.ScanResult(EngineType.PC, 60, exe.absolutePath, gameDir.name)
-            return launch(context, forced, gameDir, rootUri, pcLocale)
+            return launch(context, forced, gameDir, rootUri, pcLocale, pcCenterScale)
         }
         val result = GameScanner.scan(gameDir)
         if (mode == com.galstruo.app.data.library.RunMode.ANDROID && result.engine == EngineType.PC) {
@@ -115,7 +117,7 @@ object EngineDispatcher {
                 null,
             )
         }
-        return launch(context, result, gameDir, rootUri, pcLocale)
+        return launch(context, result, gameDir, rootUri, pcLocale, pcCenterScale)
     }
 
     /**
@@ -130,6 +132,7 @@ object EngineDispatcher {
         gameDir: File,
         rootUri: String,
         pcLocale: String? = null,
+        pcCenterScale: Boolean = true,
     ): LaunchOutcome {
         val dir = gameDir.absolutePath
         val title = result.titleHint ?: gameDir.name
@@ -137,7 +140,7 @@ object EngineDispatcher {
         return try {
             when (result.engine) {
                 // PC（Windows .exe）游戏：内置 Winlator，详见下方「PC 游戏」一节
-                EngineType.PC -> launchPc(context, result, gameDir, pcLocale)
+                EngineType.PC -> launchPc(context, result, gameDir, pcLocale, pcCenterScale)
 
                 // ============================================================
                 // KiriKiri —— 最主流的 galgame 引擎
@@ -558,6 +561,7 @@ object EngineDispatcher {
         result: GameScanner.ScanResult,
         gameDir: File,
         pcLocale: String?,
+        pcCenterScale: Boolean = true,
     ): LaunchOutcome {
         val app = context.applicationContext
         val exe = resolvePcExe(result, gameDir)
@@ -580,7 +584,7 @@ object EngineDispatcher {
         warnNonSnapdragonOnce(app)
         toastOnMain(app, "正在准备 PC 运行环境…")
         return try {
-            Thread({ runPcLaunch(app, exePath, mountPath, pcLocale) }, "galaether-pc-launch").start()
+            Thread({ runPcLaunch(app, exePath, mountPath, pcLocale, pcCenterScale) }, "galaether-pc-launch").start()
             LaunchOutcome.Started
         } catch (t: Throwable) {
             pcLaunching.set(false)
@@ -589,7 +593,7 @@ object EngineDispatcher {
     }
 
     /** 后台线程：准备运行环境 → 取默认容器 → 挂载游戏目录 → 拉起 Winlator。 */
-    private fun runPcLaunch(app: Context, exePath: String, mountPath: String, pcLocale: String?) {
+    private fun runPcLaunch(app: Context, exePath: String, mountPath: String, pcLocale: String?, pcCenterScale: Boolean) {
         try {
             if (com.winlator.xenvironment.RootFSInstaller.isInstallNeeded(app)) {
                 toastOnMain(app, "第一次启动要解压 PC 运行环境，大约需要 1～3 分钟，请不要退出应用…")
@@ -625,6 +629,8 @@ object EngineDispatcher {
                 .putExtra("exec_path", exePath)
                 // 电脑模式语言：日语 / 简体中文 / 繁体中文，决定代码页和字体，防乱码
                 .putExtra("galaether_locale", com.galstruo.app.data.library.PcLocale.normalize(pcLocale))
+                // 画面居中放大：比屏幕小的游戏窗口放大并放到正中间（游戏里侧边菜单也能随时开关）
+                .putExtra("galaether_force_fullscreen", pcCenterScale)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             app.startActivity(intent)
         } catch (t: Throwable) {

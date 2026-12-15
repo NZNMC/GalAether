@@ -148,6 +148,8 @@ fun launchGameFromUi(
     runMode: String? = runModeForPath(path),
     // 电脑模式语言（见 PcLocale）。不传就按游戏库里这个游戏的设置来（默认日语）
     pcLocale: String? = pcLocaleForPath(path),
+    // 电脑模式「画面居中放大」。不传就按游戏库里这个游戏的设置来（默认开）
+    pcCenterScale: Boolean = pcCenterScaleForPath(path),
 ) {
     val dir = File(path)
     val outcome = EngineDispatcher.scanAndLaunch(
@@ -156,6 +158,7 @@ fun launchGameFromUi(
         rootUri = Uri.fromFile(dir).toString(),
         runMode = runMode,
         pcLocale = pcLocale,
+        pcCenterScale = pcCenterScale,
     )
     when {
         outcome is EngineDispatcher.LaunchOutcome.Started -> Unit
@@ -186,6 +189,16 @@ internal fun pcLocaleForPath(path: String): String? {
     return com.galstruo.app.data.library.LibraryStore.entries.value
         .firstOrNull { normalizeLocalPath(it.localPath) == key }
         ?.pcLocale
+}
+
+/**
+ * 按本地文件夹路径找游戏库里对应条目的「画面居中放大」设置；找不到就是开。
+ */
+internal fun pcCenterScaleForPath(path: String): Boolean {
+    val key = normalizeLocalPath(path) ?: return true
+    return com.galstruo.app.data.library.LibraryStore.entries.value
+        .firstOrNull { normalizeLocalPath(it.localPath) == key }
+        ?.pcCenterScale != false
 }
 
 /** 纯函数，方便测试：空 → null，去掉末尾的 / 和 \ */

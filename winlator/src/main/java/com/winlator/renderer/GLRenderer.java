@@ -391,6 +391,12 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
         this.forceWindowsFullscreen = forceWindowsFullscreen;
     }
 
+    /** GalAether：切换「居中放大」后重新收集窗口，让新的变换立刻生效。 */
+    public void refreshScene() {
+        xServerView.queueEvent(this::updateScene);
+        xServerView.requestRender();
+    }
+
     public boolean isFullscreen() {
         return fullscreen;
     }

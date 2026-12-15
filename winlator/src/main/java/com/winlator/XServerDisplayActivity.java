@@ -379,6 +379,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         }
         else if (menuItemId == R.id.menu_item_toggle_fullscreen) {
             renderer.toggleFullscreen();
+            if (touchpadView != null) { final TouchpadView tp = touchpadView; tp.postDelayed(tp::refreshXform, 150); }
+            drawerLayout.closeDrawers();
+        }
+        else if (menuItemId == R.id.menu_item_force_fullscreen) {
+            boolean on = !renderer.isForceWindowsFullscreen();
+            renderer.setForceWindowsFullscreen(on);
+            renderer.refreshScene();
+            android.widget.Toast.makeText(this, on ? "已开启：居中放大游戏画面" : "已关闭：居中放大游戏画面", android.widget.Toast.LENGTH_SHORT).show();
             drawerLayout.closeDrawers();
         }
         else if (menuItemId == R.id.menu_item_task_manager) {
@@ -604,7 +612,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         renderer.setCursorVisible(false);
         renderer.setCursorColor(preferences.getInt("cursor_color", 0xffffff));
         renderer.setCursorScale(preferences.getFloat("cursor_scale", 1.0f));
-        renderer.setForceWindowsFullscreen(shortcut != null && shortcut.getExtra("forceFullscreen", "0").equals("1"));
+        // GalAether：启动时可通过 galaether_force_fullscreen 默认开启「居中放大游戏画面」
+        boolean galForceFullscreen = getIntent() != null && getIntent().getBooleanExtra("galaether_force_fullscreen", false);
+        renderer.setForceWindowsFullscreen((shortcut != null && shortcut.getExtra("forceFullscreen", "0").equals("1")) || galForceFullscreen);
 
         xServer.setRenderer(renderer);
         rootView.addView(xServerView);

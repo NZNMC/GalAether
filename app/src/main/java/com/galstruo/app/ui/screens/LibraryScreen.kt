@@ -546,6 +546,27 @@ fun LibraryScreen(
                                     }
                                 }
                             }
+                            // 画面居中放大（1.7.7）：游戏框框不在正中间时用。默认开
+                            val curCenter = target.pcCenterScale != false
+                            Text(
+                                "电脑模式画面（现在：" + (if (curCenter) "居中放大" else "原样显示") + "）",
+                                style = AppText.metaTiny,
+                                color = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.padding(start = Sp.wide, top = Sp.item, bottom = Sp.tight),
+                            )
+                            SheetAction(
+                                if (curCenter) "改成「原样显示」 · 放大后画面不对时用这个"
+                                else "改成「居中放大」 · 游戏画面不在正中间时用这个（推荐）",
+                                tint = null,
+                            ) {
+                                LibraryStore.setPcCenterScale(target.gid, !curCenter)
+                                android.widget.Toast.makeText(
+                                    sheetCtx,
+                                    "电脑模式画面已改成「" + (if (!curCenter) "居中放大" else "原样显示") + "」，下次启动生效（游戏里侧边菜单也能临时切换）",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                                actionTarget = null
+                            }
                         }
                     }
                     // 改状态：所有可选状态列出来，当前状态标出来

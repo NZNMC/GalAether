@@ -75,6 +75,13 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         updateXform(w, h, xServer.screenInfo.width, xServer.screenInfo.height);
     }
 
+    /** GalAether：全屏切换后刷新触摸坐标映射，避免点击位置偏移。 */
+    public void refreshXform() {
+        int w = getWidth() > 0 ? getWidth() : AppUtils.getScreenWidth();
+        int h = getHeight() > 0 ? getHeight() : AppUtils.getScreenHeight();
+        updateXform(w, h, xServer.screenInfo.width, xServer.screenInfo.height);
+    }
+
     private void updateXform(int outerWidth, int outerHeight, int innerWidth, int innerHeight) {
         ViewTransformation viewTransformation = new ViewTransformation();
         viewTransformation.update(outerWidth, outerHeight, innerWidth, innerHeight);

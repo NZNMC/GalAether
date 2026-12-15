@@ -190,6 +190,12 @@ data class LibraryEntry(
      * 老数据没有这个字段，读出来是 null，不用迁移。
      */
     val pcLocale: String? = null,
+
+    /**
+     * 电脑模式下是否「画面居中放大」：把比屏幕小的游戏窗口放大并放到正中间。
+     * null / true = 开（默认），false = 关。老数据没有这个字段，读出来是 null，不用迁移。
+     */
+    val pcCenterScale: Boolean? = null,
 ) {
     val isTracked: Boolean get() = status != PlayStatus.NONE
 
@@ -500,6 +506,15 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
         commit(_entries.value.map { if (it.gid == gid) updated else it })
     }
 
+    /** 设置电脑模式「画面居中放大」。默认开，开的时候记成 null，保持老数据干净。 */
+    fun setPcCenterScale(gid: Long, on: Boolean) {
+        val old = find(gid) ?: return
+        val v: Boolean? = if (on) null else false
+        if (old.pcCenterScale == v) return
+        val updated = old.copy(pcCenterScale = v, updatedAt = System.currentTimeMillis())
+        commit(_entries.value.map { if (it.gid == gid) updated else it })
+    }
+
     /** 手动补时长(计时器不可靠:锁屏、被杀、忘点停,所以必须允许手改) */
     fun addPlaytime(gid: Long, minutes: Int, seed: LibraryEntry) {
         val now = System.currentTimeMillis()
@@ -657,6 +672,7 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
             // 运行方式跟着本地文件走：用的是谁的文件夹，就用谁的设置
             runMode = if (oldHasPath) old.runMode else (e?.runMode ?: old.runMode),
             pcLocale = if (oldHasPath) old.pcLocale else (e?.pcLocale ?: old.pcLocale),
+            pcCenterScale = if (oldHasPath) old.pcCenterScale else (e?.pcCenterScale ?: old.pcCenterScale),
         )
     }
 
