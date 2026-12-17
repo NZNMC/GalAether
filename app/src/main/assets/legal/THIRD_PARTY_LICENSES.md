@@ -1,6 +1,6 @@
 # GalAether 第三方开源许可
 
-> **文档版本**：v1.2
+> **文档版本**：v1.3
 > **生效日期**：2026-12-05
 > **适用应用**：GalAether（包名 `com.galstruo.app`）
 > **适用版本**：自 `versionName 1.3.1` / `versionCode 35` 起
@@ -244,9 +244,18 @@ Static relinking instructions: https://github.com/PorisRora/SystemNNN-Emberfall/
 | `pulseaudio.tzst` | PulseAudio | LGPL-2.1-or-later |
 | `soundfont/SONiVOX-EAS-GM-Wavetable.sf2` | SONiVOX EAS | Apache-2.0 |
 
-> ⚠️ **待办**：运行包内的 Wine、vkd3d-proton 等 LGPL 组件属于二进制再分发，还需补充对应版本源码的获取地址（上游 Winlator 仓库同样只以二进制形式提供这些文件）。
+**已核实的源码获取地址**：
 
-**源码获取**：本项目源码 https://github.com/NZNMC/GalAether （含 `winlator/` 及全部修改）；上游 https://github.com/brunodev85/winlator-app （提交 `ecd5ab2`）。本项目全部源码公开、可自行修改并重新构建整个 APK，满足 GPL-2.0 的源码提供要求，以及模块内 LGPL 第三方库的重链接要求。
+| 运行包组件 | 对应源码 / 许可证地址 | 核验范围 |
+|---|---|---|
+| Winlator 移植代码 | https://github.com/brunodev85/winlator-app/tree/ecd5ab2980de79eb955621cef26a3b4672013875 | 与本项目移植基线一致；上游仓库含 LGPL-2.1 `LICENSE` |
+| Wine 10.10（Winlator 自定义构建树） | https://github.com/brunodev85/wine-10.10-custom/tree/main | 仓库 README 明确为 Wine LGPL；运行包 `rootfs.tzst` 的 Wine 主版本来自上游 `WineInfo` 的 `10.10`。该仓库当前没有发布版/构建提交清单，因此不能声称已锁定到运行包二进制的精确构建提交 |
+| vkd3d-proton 2.14.1 | https://github.com/HansKristian-Work/vkd3d-proton/tree/v2.14.1（提交 `0d66699b1b1e250ef19d793f2649d9288b0808ff`） | 与运行包文件名 `vkd3d-2.14.1.tzst` 对应；上游许可证为 LGPL-2.1 |
+| GalAether 的 Winlator 修改 | https://github.com/NZNMC/GalAether/tree/main/winlator 及 `winlator/WINLATOR_CHANGES.md` | 本项目源码与修改记录 |
+
+> ⚠️ **仍待核实**：Wine 10.10 自定义构建树没有公开对应本运行包的精确构建提交；`rootfs.tzst` 还包含多个 Linux 用户态组件，`graphics_driver/*`、`rootfs_patches.tzst` 等预编译文件也需要逐项建立“二进制—版本—源码提交”对应关系。在完成这项核对前，不对这些文件作比当前表格更精确的来源/许可证承诺。
+
+**源码获取**：本项目源码 https://github.com/NZNMC/GalAether （含 `winlator/` 及全部修改）；上游 https://github.com/brunodev85/winlator-app （提交 `ecd5ab2`）。本项目全部源码公开、可自行修改并重新构建整个 APK；模块内独立许可的第三方库仍按其各自许可提供源码与重链接信息。
 
 ---
 
@@ -642,6 +651,7 @@ cat app/build.gradle.kts engine/build.gradle
 | v1.0 | 2026-12-05 | 初版。基于 `releaseRuntimeClasspath` 的 192 个真实构件核查生成 |
 | v1.1 | 2026-12-15 | 新增 Winlator PC 兼容层（LGPL-2.1）与 PC 运行包（单独下载、不在 APK 内）的说明 |
 | v1.2 | 2026-12-15 | 统一 Winlator 许可表述：上游为 LGPL-2.1，本项目依其第 3 条改按 GPL-2.0 分发；模块内及运行包内第三方组件（Wine、vkd3d-proton、PulseAudio 等）保留各自许可 |
+| v1.3 | 2026-12-17 | 补充已核实的 Winlator、Wine 10.10 与 vkd3d-proton 2.14.1 源码地址；明确仍缺 Wine 自定义构建及运行包其他预编译组件的精确对应关系 |
 
 ---
 
