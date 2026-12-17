@@ -1087,6 +1087,7 @@ internal fun HintText(text: String) {
 internal fun copyToClipboard(context: Context, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText("GalAether", text))
+    android.widget.Toast.makeText(context, "链接已复制", android.widget.Toast.LENGTH_SHORT).show()
 }
 
 /** SearchGal 平台标签转中文 */

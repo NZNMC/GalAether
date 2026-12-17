@@ -7,6 +7,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 import java.net.URLEncoder
+import java.net.URLDecoder
 import java.util.concurrent.TimeUnit
 import com.galstruo.app.core.readJson
 import com.galstruo.app.core.ThirdPartyThrottle
@@ -62,13 +63,29 @@ object ShinnkuApi {
         currentClient().newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("真红小站访问失败: HTTP ${resp.code}")
             val body = resp.readJson()
-            itemRegex.findAll(body).map { m ->
-                ShinnkuFile(
-                    filePath = decodeEscapes(m.groupValues[1]),
-                    uploadTimestamp = m.groupValues[3].toLongOrNull() ?: 0,
-                    fileSize = m.groupValues[4].toLongOrNull() ?: 0,
-                )
+            // SearchGal 上游已经切换到解析 HTML 链接：当前真红页面不再稳定地
+            // 内嵌旧版 \"file_path\" JSON。先按站点实际返回的 /files/shinnku/ 链接解析，
+            // 再保留旧 JSON 解析作为兼容，避免新旧页面结构互相影响。
+            val htmlFiles = Regex(
+                """<a\b[^>]*href=["'](/files/shinnku/[^"']+)[^>]*>""",
+                RegexOption.IGNORE_CASE,
+            ).findAll(body).mapNotNull { m ->
+                val encoded = m.groupValues[1].substringAfter("/files/shinnku/")
+                val path = runCatching { URLDecoder.decode(encoded, "UTF-8") }.getOrNull()
+                    ?: return@mapNotNull null
+                path.takeIf { it.isNotBlank() }?.let { ShinnkuFile(filePath = it) }
             }.toList()
+            if (htmlFiles.isNotEmpty()) {
+                htmlFiles.distinctBy { it.filePath }
+            } else {
+                itemRegex.findAll(body).map { m ->
+                    ShinnkuFile(
+                        filePath = decodeEscapes(m.groupValues[1]),
+                        uploadTimestamp = m.groupValues[3].toLongOrNull() ?: 0,
+                        fileSize = m.groupValues[4].toLongOrNull() ?: 0,
+                    )
+                }.toList()
+            }
         }
     }
 

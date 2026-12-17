@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -104,6 +105,7 @@ fun SearchGalTab(
     // 不会被下面的结果列表推到屏幕外。
     NetdiskFeedbackBlock(
         pendingPan = vm.pendingLoginPan,
+        resolving = vm.netdiskResolving,
         error = vm.netdiskError,
         message = vm.netdiskMessage,
         onLogin = { pan ->
@@ -443,6 +445,21 @@ private fun SearchGalResultRow(
             icon = Icons.Rounded.ContentCopy,
             desc = "复制链接",
             onClick = { copyToClipboard(context, item.url) },
+        )
+        SmallIconBtn(
+            icon = Icons.Rounded.Share,
+            desc = "分享链接",
+            onClick = {
+                runCatching {
+                    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(android.content.Intent.EXTRA_TEXT, item.url)
+                    }
+                    context.startActivity(android.content.Intent.createChooser(intent, "分享链接"))
+                }.onFailure {
+                    android.widget.Toast.makeText(context, "没有可用的分享应用", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            },
         )
         SmallIconBtn(
             icon = Icons.Rounded.OpenInNew,

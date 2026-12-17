@@ -80,19 +80,25 @@ static void destroyDisplayBufAttachment(GLContext* context) {
 static void setCurrentRenderWindow(GLContext* context, int windowId) {
     if (windowId == 0) return;
     JMethods* jmethods = &context->jmethods;
-    (*jmethods->env)->CallVoidMethod(jmethods->env, jmethods->obj, jmethods->clearWindowContent, windowId);
-    if (currentRenderer->displayBuffer > 0) return;
 
     short width;
     short height;
-    getWindowSize(&context->jmethods, windowId, &width, &height);
+    getWindowSize(jmethods, windowId, &width, &height);
     if (width == 0 || height == 0) return;
 
     bool resized = currentRenderer->displaySize[0] != width || currentRenderer->displaySize[1] != height;
+    context->currentWindowId = windowId;
+
+    // MakeCurrent 可能被频繁调用；不要在窗口内容已就绪时清空它，否则
+    // WineD3D 窗口模式的 2D/GDI present 会被清成黑屏。
+    if (currentRenderer->displayBuffer > 0 && !resized) return;
+
     currentRenderer->displaySize[0] = width;
     currentRenderer->displaySize[1] = height;
 
-    if (resized) destroyDisplayBufAttachment(context);
+    // 尺寸变化时重建 framebuffer 与附件，避免沿用旧尺寸的纹理。
+    destroyDisplayBuffer();
+    destroyDisplayBufAttachment(context);
     createDisplayBufAttachment(context);
     createDisplayBuffer(context);
 
@@ -109,19 +115,45 @@ static void setCurrentRenderWindow(GLContext* context, int windowId) {
 static void swapDisplayBuffers(GLContext* context, int drawableId) {
     GLuint framebuffer = currentRenderer->clientState.framebuffer[indexOfGLTarget(GL_FRAMEBUFFER)];
     GLuint drawFramebuffer = currentRenderer->clientState.framebuffer[indexOfGLTarget(GL_DRAW_FRAMEBUFFER)];
+    GLuint readFramebuffer = currentRenderer->clientState.framebuffer[indexOfGLTarget(GL_READ_FRAMEBUFFER)];
     if (framebuffer != drawFramebuffer) GLFramebuffer_bind(GL_FRAMEBUFFER, drawFramebuffer);
+
+    // updateWindowContent 从 displayBuffer 取像素；客户端可能把 READ_FRAMEBUFFER
+    // 留在自己的离屏 FBO，导致窗口化黑屏或全屏上下翻转。临时切换并在成功后恢复。
+    GLuint displayBuffer = currentRenderer->displayBuffer;
+    bool readSourceOverridden = displayBuffer > 0 && readFramebuffer != displayBuffer;
+    if (readSourceOverridden) GLFramebuffer_bind(GL_READ_FRAMEBUFFER, displayBuffer);
 
     JMethods* jmethods = &context->jmethods;
     bool result = (*jmethods->env)->CallBooleanMethod(jmethods->env, jmethods->obj, jmethods->updateWindowContent, drawableId, currentRenderer->displaySize[0], currentRenderer->displaySize[1], JNI_TRUE);
     if (result) {
         GLTexture* texture = GLTexture_getBound(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, texture ? texture->id : 0);
+        if (readSourceOverridden) GLFramebuffer_bind(GL_READ_FRAMEBUFFER, readFramebuffer);
     }
     else {
         destroyDisplayBuffer();
         destroyDisplayBufAttachment(context);
         setCurrentRenderWindow(context, drawableId);
     }
+}
+
+// ddraw 等窗口模式路径可能只把 primary/front buffer 写入 displayBuffer，
+// 不调用 glXSwapBuffers；在 flush/blit 边界主动把内容推送到 Java 合成器。
+void gd_presentIfFrontBufferBound(GLContext* context) {
+    if (!currentRenderer || currentRenderer->displayBuffer == 0 || context->currentWindowId == 0) return;
+
+    GLuint drawFramebuffer = currentRenderer->clientState.framebuffer[indexOfGLTarget(GL_DRAW_FRAMEBUFFER)];
+    if (drawFramebuffer != currentRenderer->displayBuffer) return;
+
+    static uint64_t lastPresentNs = 0;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t nowNs = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+    if (lastPresentNs != 0 && nowNs - lastPresentNs < 6000000ull) return;
+    lastPresentNs = nowNs;
+
+    swapDisplayBuffers(context, context->currentWindowId);
 }
 
 static bool isCanDrawImmediate(short requestCode) {

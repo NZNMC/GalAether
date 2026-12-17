@@ -57,6 +57,8 @@ import com.galstruo.app.ui.theme.Sp
 fun NetdiskFeedbackBlock(
     /** 需要登录的网盘。非 null 时显示登录引导卡 */
     pendingPan: com.galstruo.app.data.netdisk.NetdiskLogin.Pan?,
+    /** 正在解析/提取中的资源。显示在请求发出到结果返回之间，避免用户误以为按钮无效。 */
+    resolving: String? = null,
     error: String?,
     message: String?,
     onLogin: (com.galstruo.app.data.netdisk.NetdiskLogin.Pan) -> Unit,
@@ -65,6 +67,7 @@ fun NetdiskFeedbackBlock(
     modifier: Modifier = Modifier,
 ) {
     val hasAny = pendingPan != null ||
+        resolving?.isNotBlank() == true ||
         error?.isNotBlank() == true ||
         message?.isNotBlank() == true
     if (!hasAny) return
@@ -81,7 +84,19 @@ fun NetdiskFeedbackBlock(
             Spacer(Modifier.height(Sp.base))
         }
 
-        // ---- 2. 失败 ----
+        // ---- 2. 处理中 ----
+        resolving?.takeIf { it.isNotBlank() }?.let { name ->
+            NetdiskSimpleBar(
+                text = "正在处理：$name",
+                actionLabel = "后台进行中",
+                container = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                content = MaterialTheme.colorScheme.onPrimaryContainer,
+                onAction = {},
+            )
+            Spacer(Modifier.height(Sp.base))
+        }
+
+        // ---- 3. 失败 ----
         error?.takeIf { it.isNotBlank() }?.let { err ->
             NetdiskSimpleBar(
                 text = err,

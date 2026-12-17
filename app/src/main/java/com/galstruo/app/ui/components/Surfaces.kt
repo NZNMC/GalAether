@@ -313,9 +313,18 @@ fun GroupedSection(
             }
             action?.invoke()
         }
-        // ---- 内容：无容器，直接排 ----
+        // ---- 内容：Google/MD3 风格的圆角分组卡片 ----
+        // 外层用 tonal surface + 连续圆角承载整组设置，组内仍沿用原有行与分隔线，
+        // 因此只改变分组层级，不改变任何设置项或交互。
         Column(
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .clip(Radius.posterShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .then(
+                    if (elevated) Modifier.shadow(1.dp, Radius.posterShape, clip = false)
+                    else Modifier
+                ),
             content = content,
         )
     }

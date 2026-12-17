@@ -158,11 +158,47 @@ object KungalApi {
         }
     }
 
-    /** 按关键词搜索网盘资源(第 1 页,最多 20 条左右) */
+    /** 按关键词搜索网盘资源(第 1 页,最多 20 条左右)。
+     *
+     * 鲲站现在把「作品搜索」与「资源搜索」拆成了两个入口：
+     * /galgame/resource 偶尔对中文别名没有命中，但 /api/v1/search/works
+     * 仍能返回作品的标准名称。先保留原资源搜索（它能直接得到可下载的
+     * resource id），只有为空时才用作品 API 找标准名再重试资源搜索，避免
+     * 把作品 id 误当成资源 id。
+     */
     suspend fun searchResources(keyword: String, page: Int = 1): List<KungalResource> {
+        val direct = searchResourcePage(keyword, page)
+        if (direct.isNotEmpty() || page != 1) return direct
+
+        val canonicalNames = searchWorkNames(keyword)
+        for (name in canonicalNames) {
+            if (name.equals(keyword, ignoreCase = true)) continue
+            val retry = searchResourcePage(name, 1)
+            if (retry.isNotEmpty()) return retry
+        }
+        return direct
+    }
+
+    private suspend fun searchResourcePage(keyword: String, page: Int): List<KungalResource> {
         val kw = URLEncoder.encode(keyword, "UTF-8").replace("+", "%20")
         val html = fetch("$BASE/galgame/resource?keywords=$kw&page=$page")
         return parseSearch(html)
+    }
+
+    /** 作品搜索只用于取得标准名称；返回作品 id 绝不直接作为资源 id 使用。 */
+    private suspend fun searchWorkNames(keyword: String): List<String> = withContext(Dispatchers.IO) {
+        val kw = URLEncoder.encode(keyword, "UTF-8").replace("+", "%20")
+        val raw = fetch("$BASE/api/v1/search/works?q=$kw&page=1&limit=12&include_nsfw=true")
+        val root = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull()
+            ?: return@withContext emptyList()
+        root.getAsJsonArray("items")?.mapNotNull { item ->
+            item.asJsonObject.let { obj ->
+                val localized = obj.getAsJsonObject("localized")
+                val zh = localized?.getAsJsonObject("zh-Hans")?.get("value")?.asString
+                val display = obj.get("display_name")?.asString
+                listOfNotNull(zh, display).firstOrNull { it.isNotBlank() }
+            }
+        }?.distinct().orEmpty()
     }
 
     /** 解析资源搜索页:每个资源是一个 <a href="/galgame/resource/{id}"> 卡片 */

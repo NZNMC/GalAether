@@ -192,10 +192,10 @@ public class Drawable extends XResource {
     }
 
     public void forceUpdate() {
-        if (!offscreenStorage || useSharedData) {
-            texture.setNeedsUpdate(true);
-            if (onDrawListener != null) onDrawListener.run();
-        }
+        // XComposite 重定向窗口也必须在 CPU 2D 绘制后刷新纹理，否则窗口化
+        // 的 GDI/X11 路径虽然写入了 Drawable，合成器仍会继续显示黑屏。
+        texture.setNeedsUpdate(true);
+        if (onDrawListener != null) onDrawListener.run();
     }
 
     public boolean isUseSharedData() {

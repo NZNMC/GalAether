@@ -49,7 +49,7 @@ import com.galstruo.app.ui.components.GameListRow
 import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.RowDivider
 import com.galstruo.app.ui.components.TopBarAction
-import com.galstruo.app.ui.components.contentBottomInset
+import com.galstruo.app.ui.components.tallBottomInset
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Sp
@@ -244,7 +244,7 @@ fun LibraryScreen(
     val statusTop = scrollTitleTopPadding()
     val topInset = statusTop
     val titleBlockHeight = 68.dp
-    val bottomInset = contentBottomInset()
+    val bottomInset = tallBottomInset()
 
     Box(Modifier.fillMaxSize().background(pageBackground)) {
         when {
@@ -347,6 +347,8 @@ fun LibraryScreen(
                     .fillMaxSize()
                     .overscrollBounce(),
                 contentPadding = PaddingValues(
+                    start = Sp.base,
+                    end = Sp.base,
                     top = topInset + Sp.filterBarHeight,
                     bottom = bottomInset,
                 ),

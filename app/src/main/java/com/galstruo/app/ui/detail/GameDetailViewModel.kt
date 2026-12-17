@@ -585,30 +585,26 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                 // —— 不同站点的命名习惯差异极大（日文站用原名、
                 // 汉化站用中文名、英文站用罗马字）。
                 //
-                // 所以策略是：按别名顺序试，**累加**已经搜到的平台，
-                // 达到 TARGET_HITS 或别名用尽就停。
-                // 界面通过 onPlatform 回调实时显示，用户能边搜边看。
+                // SearchGal 一次请求就横扫 27+ 个站，不能像普通站点一样把
+                // 六个别名全部串行跑完。首个关键词有结果时立即结束；只有完全
+                // 没命中才尝试下一个别名，既保留日/中/英兜底，又避免长时间等待。
                 val keywords = SearchKeywords.from(game)
                 val byName = LinkedHashMap<String, SearchGalPlatform>()
                 var totalItems = 0
 
                 for (kw in keywords) {
-                    if (totalItems >= TARGET_HITS) break
+                    if (totalItems > 0) break
                     val platforms = runCatching {
                         SearchGalApi.searchGal(
                             kw,
                             onProgress = { c, t -> sgProgress = c to t },
                             onPlatform = { p ->
-                                // 同名平台合并 items，而不是整体替换 ——
-                                // 否则第二个别名的结果会把第一个覆盖掉
                                 mergePlatform(byName, p)
                                 totalItems = byName.values.sumOf { it.items.size }
+                                sgPlatforms = byName.values.toList()
                             },
                         )
                     }.getOrDefault(emptyList())
-
-                    // searchGal 的成功返回值也要合并（回调里已经合过一次，
-                    // 这里是兜底：某些服务器可能只返回聚合结果不逐条回调）
                     platforms.forEach { mergePlatform(byName, it) }
                     totalItems = byName.values.sumOf { it.items.size }
                     sgPlatforms = byName.values.toList()
