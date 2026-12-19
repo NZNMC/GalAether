@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.galstruo.app.data.searchgal.ResourcePageExtractor
 import com.galstruo.app.data.netdisk.NetdiskResolver
 import com.galstruo.app.data.searchgal.SearchGalItem
 import com.galstruo.app.data.searchgal.SearchGalPlatform
@@ -141,14 +142,14 @@ fun SearchGalTab(
 @Composable
 private fun SearchGalResults(vm: ResourceSourceState) {
     // 每个平台的展开状态。默认只展开第一个（相关度最高的那个）
-    val expanded = remember(vm.sgPlatforms) {
+    val expanded = remember(vm.relevanceWords) {
         mutableStateMapOf<String, Boolean>().apply {
             vm.sgPlatforms.firstOrNull()?.let { put(it.name, true) }
         }
     }
 
     // 每个平台是否「显示全部（含不相关）」
-    val showAll = remember(vm.sgPlatforms) { mutableStateMapOf<String, Boolean>() }
+    val showAll = remember(vm.relevanceWords) { mutableStateMapOf<String, Boolean>() }
 
     val gameWords = remember(vm.relevanceWords) { vm.relevanceWords }
 
@@ -215,7 +216,8 @@ private fun PlatformBlock(
     }
     val relevant = scored.filter { it.second > 0 }
     val irrelevant = scored.filter { it.second == 0 }
-    val visible = if (showAllItems) scored else relevant
+    val visible = if (showAllItems || relevant.isEmpty()) relevant + irrelevant else relevant
+    val limit = remember(platform.name, gameWords) { androidx.compose.runtime.mutableIntStateOf(8) }
 
     // 箭头旋转（弹性，符合全局动效语言）
     val rotation by animateFloatAsState(
@@ -293,25 +295,22 @@ private fun PlatformBlock(
                     )
                 } else {
                     // 最多先显示 8 条，避免单个站把页面撑爆
-                    visible.take(8).forEach { (item, score) ->
+                    visible.take(limit.intValue).forEach { (item, score) ->
                         SearchGalResultRow(
                             item = item,
                             score = score,
                             onResolveNetdisk = { onResolveNetdisk(item) },
                         )
                     }
-                    if (visible.size > 8) {
-                        Text(
-                            "还有 ${visible.size - 8} 条…",
-                            style = AppText.metaTiny,
-                            color = MaterialTheme.colorScheme.outline,
-                            modifier = Modifier.padding(start = 2.dp, top = Sp.tight),
-                        )
+                    if (visible.size > limit.intValue) {
+                        androidx.compose.material3.TextButton(onClick = { limit.intValue += 16 }) {
+                            Text("加载更多 · 还有 " + (visible.size - limit.intValue) + " 条")
+                        }
                     }
                 }
 
                 // ---- 显示/隐藏不相关 ----
-                if (irrelevant.isNotEmpty()) {
+                if (irrelevant.isNotEmpty() && relevant.isNotEmpty()) {
                     Spacer(Modifier.height(Sp.tight))
                     Row(
                         Modifier
@@ -375,11 +374,7 @@ private fun SearchGalResultRow(
     // 唯一不显示下载按钮的是「看起来什么都没有」的链接，
     // 比如站内导航页。那种走复制/打开。
     val isNetdisk = remember(item.url) { NetdiskResolver.canResolve(item.url) }
-    val isDirectFile = remember(item.url) {
-        val path = item.url.substringBefore('?').substringBefore('#').lowercase()
-        listOf(".7z", ".zip", ".rar", ".tar.gz", ".tgz", ".iso", ".exe", ".apk")
-            .any { path.endsWith(it) }
-    }
+    val isDirectFile = remember(item.url) { ResourcePageExtractor.isDirectUrl(item.url) }
     // 详情页：http(s) 且不是网盘、不是直链文件 → 就是要渲染提取的那种
     val isDetailPage = remember(item.url, isNetdisk, isDirectFile) {
         !isNetdisk && !isDirectFile && item.url.startsWith("http")
@@ -574,6 +569,10 @@ internal fun relevanceWordsOf(names: List<String?>): List<String> =
  * 前缀下限 2 个字：中文里 2 个字已经有意义（"初恋""学园"），
  * 1 个字太容易误命中（"恋" 会命中所有恋爱题材）。
  */
+private val titleSeparators = Regex("""[^\p{L}\p{N}]+""")
+private fun compactTitle(text: String) = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC)
+    .lowercase().replace(titleSeparators, "")
+
 internal fun relevanceOf(title: String, words: List<String>): Int {
     if (words.isEmpty()) return 1   // 没有参照词时全部算弱相关，不误杀
     val t = title.lowercase()
@@ -581,6 +580,8 @@ internal fun relevanceOf(title: String, words: List<String>): Int {
     for (w in words) {
         if (t.contains(w)) return 3
     }
+    val compact = compactTitle(title)
+    if (words.any { compactTitle(it).let { token -> token.length >= 2 && compact.contains(token) } }) return 3
 
     for (w in words) {
         val len = (w.length * 0.6f).toInt().coerceAtLeast(2)

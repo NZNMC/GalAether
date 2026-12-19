@@ -1,7 +1,6 @@
 package com.galstruo.app.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,16 +12,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Badge
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.galstruo.app.ui.components.ActionPill
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.galstruo.app.data.netdisk.NetdiskLogin
 import com.galstruo.app.ui.components.GroupedSection
@@ -33,7 +32,6 @@ import com.galstruo.app.ui.kit.contentWidthLimit
 import com.galstruo.app.ui.kit.responsiveHorizontalPadding
 import com.galstruo.app.ui.kit.scrollTitleTopPadding
 import com.galstruo.app.ui.theme.AppText
-import com.galstruo.app.ui.theme.Radius
 import com.galstruo.app.ui.theme.Sp
 
 /**
@@ -119,31 +117,19 @@ fun NetdiskAccountScreen(
  * （设置页那份还要给别的区块用），这里再收一次会多一层订阅。
  * 把版本号传进来，`remember(loginVersion)` 就能在同一次重组里刷新 —— 简单且够用。
  *
- * ## 按钮布局的边界
- * 已登录时一行有「退出」+「重新登录」两个 TextButton（约 148dp），
- * 左侧 `Column(weight(1f))` 拿剩余宽度；网盘名都很短，不会挤爆。
- * 未登录时只有一个「登录」，更宽松。`pan.why` 未登录时可能较长，
- * 但它在自己 Column 里换行，行高会涨而按钮 CenterVertically 居中，不会被裁 ——
- * 所以这里只补 `softWrap = false` 防按钮文字被压成竖排。
+ * 已登录时将徽标放在网盘名下方，给窄屏的两个操作按钮留出空间。
  */
 @Composable
 fun NetdiskAccountList(
     loginVersion: Int,
     onOpenNetdiskLogin: (String) -> Unit,
-) {
+) = com.galstruo.app.ui.SizedPart("网盘列表") {
     Column(Modifier.fillMaxWidth()) {
         NetdiskLogin.Pan.entries.forEachIndexed { index, pan ->
             val logged = remember(loginVersion) { NetdiskLogin.isLoggedIn(pan) }
             if (index > 0) {
                 Spacer(Modifier.height(Sp.base))
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(Sp.hairline)
-                        .background(
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                        )
-                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 Spacer(Modifier.height(Sp.base))
             }
             Row(
@@ -151,33 +137,18 @@ fun NetdiskAccountList(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Sp.snug),
-                    ) {
-                        Text(
-                            pan.label,
-                            style = AppText.rowTitle,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                        )
-                        if (logged) {
-                            Box(
-                                Modifier
-                                    .clip(Radius.continuous(Radius.badge))
-                                    .background(MaterialTheme.colorScheme.primaryContainer)
-                                    .padding(horizontal = Sp.snug, vertical = Sp.micro),
-                            ) {
-                                Text(
-                                    "已登录",
-                                    style = AppText.badge,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
-                        }
-                    }
-                    if (!logged) {
-                        Spacer(Modifier.height(Sp.micro))
+                    Text(
+                        pan.label,
+                        style = AppText.rowTitle,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(Sp.micro))
+                    if (logged) {
+                        Badge(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ) { Text("已登录") }
+                    } else {
                         Text(
                             pan.why,
                             style = AppText.meta,
@@ -187,11 +158,11 @@ fun NetdiskAccountList(
                 }
                 Spacer(Modifier.width(Sp.base))
                 if (logged) {
-                    TextButton(onClick = { NetdiskLogin.logout(pan) }) {
+                    ActionPill(onClick = { NetdiskLogin.logout(pan) }) {
                         Text("退出", style = AppText.chip, maxLines = 1, softWrap = false)
                     }
                 }
-                TextButton(onClick = { onOpenNetdiskLogin(pan.panKey) }) {
+                ActionPill(onClick = { onOpenNetdiskLogin(pan.panKey) }) {
                     Text(
                         if (logged) "重新登录" else "登录",
                         style = AppText.chip,

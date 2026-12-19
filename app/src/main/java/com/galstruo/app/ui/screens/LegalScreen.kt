@@ -155,10 +155,11 @@ fun LegalScreen(onBack: () -> Unit) {
             state = rememberLazyListState(),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                top = scrollTitleTopPadding() + 68.dp,
-                bottom = Sp.chunk,
+                top = scrollTitleTopPadding(),
+                bottom = com.galstruo.app.ui.components.contentBottomInset(),
             ),
         ) {
+            item { com.galstruo.app.ui.kit.ScrollTitle("法律与许可", onBack = onBack) }
             items(LEGAL_DOCS, key = { it.fileName }) { doc ->
                 LegalRow(doc = doc, onClick = { opened = doc })
                 HorizontalDivider(
@@ -181,12 +182,11 @@ fun LegalScreen(onBack: () -> Unit) {
             }
         }
 
-        OverlayTopBarWithBack(title = "法律与许可", onBack = onBack)
     }
 }
 
 @Composable
-private fun LegalRow(doc: LegalDoc, onClick: () -> Unit) {
+private fun LegalRow(doc: LegalDoc, onClick: () -> Unit) = com.galstruo.app.ui.SizedPart("许可列表") {
     Row(
         Modifier
             .fillMaxWidth()
@@ -270,12 +270,13 @@ private fun LegalDocScreen(doc: LegalDoc, onBack: () -> Unit) {
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    top = scrollTitleTopPadding() + 68.dp,
+                    top = scrollTitleTopPadding(),
                     start = Sp.gutter,
                     end = Sp.gutter,
-                    bottom = Sp.chunk,
+                    bottom = com.galstruo.app.ui.components.contentBottomInset(),
                 ),
             ) {
+                item { com.galstruo.app.ui.kit.ScrollTitle(doc.title, onBack = onBack) }
                 item {
                     Text(
                         content!!,
@@ -286,7 +287,7 @@ private fun LegalDocScreen(doc: LegalDoc, onBack: () -> Unit) {
             }
         }
 
-        OverlayTopBarWithBack(title = doc.title, onBack = onBack)
+        if (content == null) OverlayTopBarWithBack(title = doc.title, onBack = onBack)
     }
 }
 

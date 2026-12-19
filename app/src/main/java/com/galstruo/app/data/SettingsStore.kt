@@ -26,7 +26,7 @@ enum class FontSize { SMALL, NORMAL, LARGE }
 /**
  * 列表形态:
  * - [ROW] 紧凑行(默认,68dp,一屏 8~9 条,密度优先)
- * - [GRID] 2 列海报网格(想看封面时用,一屏 4 条)
+ * - [GRID] 自适应海报网格
  *
  * 旧的 CARD(全宽大卡片,一屏 3 条)已删除 —— 它是信息密度最大的敌人,
  * 见 docs/UI设计规范.md 反模式 #8。存量数据里的 "CARD" 会被映射成 [ROW]。
@@ -85,6 +85,7 @@ data class UiSettings(
     val allFilesPrompted: Boolean = false,
 
     val fontSize: FontSize = FontSize.NORMAL,  // 字体大小
+    val componentSizes: Map<String, Int> = emptyMap(),
     val listStyle: ListStyle = ListStyle.ROW,  // 列表形态
     val animationsEnabled: Boolean = true,     // 界面动画开关
     val showHomeDaily: Boolean = true,   // 首页区块:今日推荐
@@ -373,11 +374,13 @@ class SettingsStore(private val context: Context) {
             onboardingDone = p[KEY_ONBOARDING_DONE] ?: false,
             allFilesPrompted = p[KEY_ALL_FILES_PROMPTED] ?: false,
             fontSize = enumOr(p[KEY_FONT_SIZE], FontSize.NORMAL),
-            // 存量数据兼容:旧版本存的是 "CARD",映射成 ROW(见 ListStyle 注释)
-            listStyle = enumOr<ListStyle>(p[KEY_LIST_STYLE], ListStyle.ROW)
-                .let { if (it.name == "CARD") ListStyle.ROW else it },
+            componentSizes = p[KEY_COMPONENT_SIZES].orEmpty().mapNotNull { value ->
+                val percent = value.substringAfterLast('=').toIntOrNull() ?: return@mapNotNull null
+                value.substringBeforeLast('=') to percent.coerceIn(80, 115)
+            }.toMap(),
+            listStyle = enumOr<ListStyle>(p[KEY_LIST_STYLE], ListStyle.ROW),
             animationsEnabled = p[KEY_ANIMATIONS_ENABLED] ?: true,
-            showHomeDaily = p[KEY_SHOW_HOME_DAILY] ?: true,
+            showHomeDaily = p[KEY_SHOW_HOME_DAILY] ?: p[KEY_SHOW_HOME_LATEST] ?: true,
             showHomeHot = p[KEY_SHOW_HOME_HOT] ?: true,
             showHomeForYou = p[KEY_SHOW_HOME_FORYOU] ?: true,
             showHomeLatest = p[KEY_SHOW_HOME_LATEST] ?: true,
@@ -518,6 +521,14 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[KEY_ALL_FILES_PROMPTED] = done }
     }
 
+    suspend fun setComponentSizes(sizes: Map<String, Int>) {
+        context.dataStore.edit { preferences ->
+            preferences[KEY_COMPONENT_SIZES] = sizes.entries.map { (key, value) ->
+                key + "=" + value.coerceIn(80, 115)
+            }.toSet()
+        }
+    }
+
     suspend fun setFontSize(size: FontSize) {
         context.dataStore.edit { it[KEY_FONT_SIZE] = size.name }
     }
@@ -531,7 +542,10 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun setShowHomeDaily(on: Boolean) {
-        context.dataStore.edit { it[KEY_SHOW_HOME_DAILY] = on }
+        context.dataStore.edit {
+            it[KEY_SHOW_HOME_DAILY] = on
+            it[KEY_SHOW_HOME_LATEST] = on
+        }
     }
 
     suspend fun setShowHomeHot(on: Boolean) {
@@ -776,6 +790,7 @@ class SettingsStore(private val context: Context) {
         val KEY_PROXY_PORT = intPreferencesKey("proxy_port")
         val KEY_DOWNLOAD_URI = stringPreferencesKey("download_uri")
         /** 扫描文件夹：本机事实，**不要**加进 applyAll() 或 forBackup() 白名单 */
+        val KEY_COMPONENT_SIZES = stringSetPreferencesKey("component_sizes")
         val KEY_SCAN_DIRS = stringSetPreferencesKey("scan_dirs")
         val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
 
@@ -789,7 +804,8 @@ class SettingsStore(private val context: Context) {
      */
     val KEY_ALL_FILES_PROMPTED = booleanPreferencesKey("storage_perm_prompted")
         val KEY_FONT_SIZE = stringPreferencesKey("font_size")
-        val KEY_LIST_STYLE = stringPreferencesKey("list_style")
+        // 旧 list_style 可能是以前留下的 GRID。升级后默认单行，只有重新指定布局才覆盖它。
+        val KEY_LIST_STYLE = stringPreferencesKey("library_default_layout")
         val KEY_ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
         val KEY_SHOW_HOME_DAILY = booleanPreferencesKey("show_home_daily")
         val KEY_SHOW_HOME_HOT = booleanPreferencesKey("show_home_hot")

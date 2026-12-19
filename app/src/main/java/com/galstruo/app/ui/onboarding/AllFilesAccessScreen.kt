@@ -209,7 +209,7 @@ fun AllFilesAccessScreen(
                         .fillMaxWidth()
                         .background(
                             MaterialTheme.colorScheme.surfaceContainerLow,
-                            RoundedCornerShape(16.dp),
+                            com.galstruo.app.ui.theme.Radius.continuous(16.dp),
                         )
                         .padding(Sp.gutter),
                     verticalArrangement = Arrangement.spacedBy(Sp.item),

@@ -1,20 +1,29 @@
 package com.galstruo.app.ui.components
 
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,86 +31,86 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.galstruo.app.ui.theme.AppText
+import com.galstruo.app.ui.theme.LocalAppDarkTheme
 import com.galstruo.app.ui.theme.Radius
 import com.galstruo.app.ui.theme.Sp
 
-/**
- * M3 表面分层系统。
- *
- * ## 为什么需要它
- * 之前的界面把每个页面都铺成同一个 `surface`,于是所有内容看起来"浮在同一张纸上",
- * 没有前后关系 —— 用户的原话是"过于扁平"。M3 的解法不是加阴影,而是
- * **用色调层级(tonal surface)表达深度**:
- *
- * | 层 | 角色 | 用途 |
- * |---|---|---|
- * | 0 底色 | `surfaceContainerLowest` | 页面背景(最"远") |
- * | 1 面板 | `surfaceContainerLow` | 内容分组(卡片、设置组) |
- * | 2 可交互 | `surfaceContainerHigh` | chip / 输入框 / 行内按钮 |
- * | 3 悬浮 | `surfaceContainerHighest` + 阴影 | 底栏、弹层(最"近") |
- *
- * 层级越高越"近"。浅色下越"近"越深(灰),深色下越"近"越亮 —— 这正好契合
- * 本项目的 palettes(lightLowest 纯白 → lightHighest 浅灰;深色反之)。
- *
- * ## 为什么不全用阴影
- * 阴影只在"真的悬浮于内容之上"的元素上成立(底栏、对话框、Bottomsheet)。
- * 列表里的分组用阴影会变成"一堆飘着的卡片",既脏又费性能。
- * 分组用 **色调 + 1dp 描边** 就足够拉开层次,这是 M3 filled card 的标准做法。
- */
-
-/**
- * 页面背景色 —— 近白，**不是灰**。
- *
- * 这一条是「不要颜色分割线」的技术前提：一旦页面底色和被内容色拉开差距，
- * 屏幕上就会自然而然地出现"色块边界"。所以底色必须几乎与内容同色。
- *
- * ## 液态玻璃开启时返回透明
- *
- * 这是让玻璃真的像玻璃的**关键一环**。
- *
- * 玻璃的原理是「抓身后像素 → 模糊 → 折射 → 画回来」。
- * 它抓到的必须是**有层次的内容**（明暗、色彩变化），
- * 模糊和折射才有效果。
- *
- * 但项目里 13 个页面各自都画了一层 `pageBackground` 纯色。
- * 如果这些纯色盖住了全局的光斑层（[com.galstruo.app.ui.glass.GlassLightField]），
- * 玻璃抓到的还是纯色 —— 模糊后是同色，折射也没东西可折，
- * 结果就是一块磨砂塑料。用户原话："并没有液态玻璃 反而像固态塑料"。
- *
- * 所以开玻璃时这里返回 `Color.Transparent`：
- * - 页面不再自己盖底色
- * - 底下的光斑层露出来
- * - 玻璃抓到光斑 → 有明暗梯度 → 显出液体质感
- *
- * 关掉玻璃时返回原来的 `surfaceContainerLowest`，视觉**完全不变**。
- *
- * 一处改动（这里）比改 13 个页面安全得多 —— 那些页面写的是
- * `.background(pageBackground)`，语义不变，只是这个颜色变透明了。
- */
+/** 手机玻璃底栏可见时，由 NavHost 统一绘制底纸和环境光。 */
 val pageBackground: Color
-    @Composable get() = if (com.galstruo.app.ui.components.LocalGlassBackgroundTransparent.current) {
+    @Composable get() = if (LocalGlassBackgroundTransparent.current) {
         Color.Transparent
     } else {
         MaterialTheme.colorScheme.surfaceContainerLowest
     }
 
-/**
- * 页面是否应该让出底色（把背景交给光斑层 + 液态玻璃）。
- *
- * 由 `GalStoreApp` 在顶层 provide：开启液态玻璃时为 true。
- * 默认 false = 保持原样，任何没接这个 Local 的地方行为不变。
- */
-val LocalGlassBackgroundTransparent =
-    androidx.compose.runtime.staticCompositionLocalOf { false }
+val LocalGlassBackgroundTransparent = androidx.compose.runtime.compositionLocalOf { false }
 
-/** 内容色（与页面底色只差一丝，靠 hairline 而不是色差区分） */
+/** 放在滚动内容之上，不改变列表位置，也不把系统栏的遮罩录进玻璃采样层。 */
+@Composable
+internal fun StatusBarProtection() {
+    val inset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    if (inset <= 0.dp) return
+    val paper = MaterialTheme.colorScheme.surfaceContainerLowest
+    val height = inset + 8.dp
+    Spacer(
+        Modifier.fillMaxWidth().height(height).background(
+            Brush.verticalGradient(
+                0f to paper,
+                (inset / height) to paper.copy(alpha = 0.97f),
+                1f to paper.copy(alpha = 0f),
+            ),
+        ),
+    )
+}
+
+/** 「我的」和设置共用的分组底色：浅色卡片比底纸更亮，深色卡片提高一层。 */
 val panelColor: Color
-    @Composable get() = MaterialTheme.colorScheme.surfaceContainerLowest
+    @Composable get() = if (LocalAppDarkTheme.current) {
+        MaterialTheme.colorScheme.surfaceContainer
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+
+/** 设置与个人页共用的分组：标题和列表正文对齐，组内只用细分隔线。 */
+@Composable
+internal fun PreferenceSection(
+    title: String,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            title,
+            modifier = Modifier.padding(start = 16.dp).semantics { heading() },
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.titleSmall,
+        )
+        content()
+    }
+}
+
+@Composable
+internal fun PreferenceCard(content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = com.galstruo.app.ui.theme.Radius.continuous(21.dp),
+        colors = CardDefaults.cardColors(containerColor = panelColor),
+        content = content,
+    )
+}
+
+@Composable
+internal fun PreferenceDivider(modifier: Modifier = Modifier) {
+    HorizontalDivider(modifier, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+}
 
 /** 可交互元素底色（chip / 输入框底槽） */
 val interactiveColor: Color
@@ -257,76 +266,16 @@ fun PanelDivider(
     )
 }
 
-/**
- * iOS 风格的「Inset Grouped」分组。
- *
- * 参照 Apple HIG 的 grouped table view:
- * ```
- *   分组标题                     ← 小号、大写/次要色、在卡片**外面**
- *   ┌──────────────────────┐
- *   │  行1                  │    ← 白卡、圆角 14、无边框
- *   ├──────────────────────┤    ← 分隔线左缩进,与行内容对齐
- *   │  行2                  │
- *   └──────────────────────┘
- * ```
- *
- * 与 [AppSectionPanel] 的区别:
- * - [AppSectionPanel] 标题在卡片**内部**顶部(M3 filled card 写法);
- * - 本组件标题在卡片**外部**(iOS grouped 写法),更适合"设置项/信息列表"这类
- *   一眼要扫过很多组的长页面 —— 组标题在卡外,视觉上更轻、分组感更强。
- *
- * @param elevated 是否给卡片极轻的阴影。iOS 的 grouped cell 实际没有阴影,
- *   但纯白卡在灰底上如果完全无阴影,某些调色板下会显得"贴得太平";
- *   给 1dp 极轻阴影能在保持干净的同时把卡片"托"起来。
- */
+/** 账号与同步共用设置页的无阴影分组。 */
 @Composable
 fun GroupedSection(
     title: String,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    action: (@Composable () -> Unit)? = null,
-    elevated: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier.fillMaxWidth()) {
-        // ---- 组标题(卡片外部,左对齐,小号次要色 + 可选右侧动作)----
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 32.dp)
-                .padding(start = Sp.base, end = Sp.base, bottom = Sp.tight),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    title,
-                    style = AppText.meta,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (subtitle != null) {
-                    Text(
-                        subtitle,
-                        style = AppText.metaTiny,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    )
-                }
-            }
-            action?.invoke()
+    PreferenceSection(title) {
+        PreferenceCard {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), content = content)
         }
-        // ---- 内容：Google/MD3 风格的圆角分组卡片 ----
-        // 外层用 tonal surface + 连续圆角承载整组设置，组内仍沿用原有行与分隔线，
-        // 因此只改变分组层级，不改变任何设置项或交互。
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(Radius.posterShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .then(
-                    if (elevated) Modifier.shadow(1.dp, Radius.posterShape, clip = false)
-                    else Modifier
-                ),
-            content = content,
-        )
     }
 }
 
@@ -356,4 +305,35 @@ fun FloatingSurface(
     ) {
         content()
     }
+}
+
+@Composable
+internal fun ActionPill(
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    primary: Boolean = false,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) = com.galstruo.app.ui.SizedPart("操作按钮") {
+    val colors = MaterialTheme.colorScheme
+    val interaction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed = interaction.collectIsPressedAsState()
+    val scale = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed.value) 0.93f else 1f,
+        animationSpec = com.galstruo.app.ui.theme.motionSpec(
+            if (pressed.value) com.galstruo.app.ui.theme.Motion.exit() else com.galstruo.app.ui.theme.Motion.press()),
+        label = "操作按钮回弹",
+    )
+    androidx.compose.material3.Button(
+        onClick = onClick,
+        enabled = enabled,
+        interactionSource = interaction,
+        modifier = Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value }.heightIn(min = 36.dp),
+        shape = androidx.compose.foundation.shape.CircleShape,
+        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+            containerColor = if (primary) colors.primary else colors.primaryContainer,
+            contentColor = if (primary) colors.onPrimary else colors.onPrimaryContainer,
+        ),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 15.dp, vertical = 7.dp),
+        content = content,
+    )
 }

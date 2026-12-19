@@ -113,25 +113,21 @@ static void setCurrentRenderWindow(GLContext* context, int windowId) {
 }
 
 static void swapDisplayBuffers(GLContext* context, int drawableId) {
-    GLuint framebuffer = currentRenderer->clientState.framebuffer[indexOfGLTarget(GL_FRAMEBUFFER)];
-    GLuint drawFramebuffer = currentRenderer->clientState.framebuffer[indexOfGLTarget(GL_DRAW_FRAMEBUFFER)];
-    GLuint readFramebuffer = currentRenderer->clientState.framebuffer[indexOfGLTarget(GL_READ_FRAMEBUFFER)];
-    if (framebuffer != drawFramebuffer) GLFramebuffer_bind(GL_FRAMEBUFFER, drawFramebuffer);
-
-    // updateWindowContent 从 displayBuffer 取像素；客户端可能把 READ_FRAMEBUFFER
-    // 留在自己的离屏 FBO，导致窗口化黑屏或全屏上下翻转。临时切换并在成功后恢复。
-    GLuint displayBuffer = currentRenderer->displayBuffer;
-    bool readSourceOverridden = displayBuffer > 0 && readFramebuffer != displayBuffer;
-    if (readSourceOverridden) GLFramebuffer_bind(GL_READ_FRAMEBUFFER, displayBuffer);
+    // Presentation reads the window, even when the game is drawing to a separate FBO.
+    // Do not change the game's draw target or the cached guest bindings.
+    GLuint display = currentRenderer->displayBuffer;
+    if (!display) return;
+    GLint previousRead, selection;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previousRead);
+    if ((GLuint)previousRead != display) glBindFramebuffer(GL_READ_FRAMEBUFFER, display);
+    glGetIntegerv(GL_READ_BUFFER, &selection);
+    if (selection != GL_COLOR_ATTACHMENT0) glReadBuffer(GL_COLOR_ATTACHMENT0);
 
     JMethods* jmethods = &context->jmethods;
     bool result = (*jmethods->env)->CallBooleanMethod(jmethods->env, jmethods->obj, jmethods->updateWindowContent, drawableId, currentRenderer->displaySize[0], currentRenderer->displaySize[1], JNI_TRUE);
-    if (result) {
-        GLTexture* texture = GLTexture_getBound(GL_TEXTURE_2D);
-        glBindTexture(GL_TEXTURE_2D, texture ? texture->id : 0);
-        if (readSourceOverridden) GLFramebuffer_bind(GL_READ_FRAMEBUFFER, readFramebuffer);
-    }
-    else {
+    if (selection != GL_COLOR_ATTACHMENT0) glReadBuffer(selection);
+    if ((GLuint)previousRead != display) glBindFramebuffer(GL_READ_FRAMEBUFFER, previousRead);
+    if (!result) {
         destroyDisplayBuffer();
         destroyDisplayBufAttachment(context);
         setCurrentRenderWindow(context, drawableId);
@@ -140,18 +136,20 @@ static void swapDisplayBuffers(GLContext* context, int drawableId) {
 
 // ddraw 等窗口模式路径可能只把 primary/front buffer 写入 displayBuffer，
 // 不调用 glXSwapBuffers；在 flush/blit 边界主动把内容推送到 Java 合成器。
-void gd_presentIfFrontBufferBound(GLContext* context) {
+void gd_presentIfFrontBufferBound(GLContext* context, bool intermediate) {
     if (!currentRenderer || currentRenderer->displayBuffer == 0 || context->currentWindowId == 0) return;
 
     GLuint drawFramebuffer = currentRenderer->clientState.framebuffer[indexOfGLTarget(GL_DRAW_FRAMEBUFFER)];
     if (drawFramebuffer != currentRenderer->displayBuffer) return;
 
-    static uint64_t lastPresentNs = 0;
+    // Only coalesce intermediate blits. Flush/finish can contain the final frame.
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     uint64_t nowNs = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
-    if (lastPresentNs != 0 && nowNs - lastPresentNs < 6000000ull) return;
-    lastPresentNs = nowNs;
+    if (intermediate && context->lastPresentWindow == context->currentWindowId &&
+        nowNs - context->lastPresentNs < 6000000ull) return;
+    context->lastPresentWindow = context->currentWindowId;
+    context->lastPresentNs = nowNs;
 
     swapDisplayBuffers(context, context->currentWindowId);
 }

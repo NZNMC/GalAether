@@ -1,0 +1,56 @@
+name: 应用问题
+description: 反馈闪退、界面异常、资源搜索或下载中断。
+title: '[问题] '
+body:
+- type: markdown
+  attributes:
+    value: 请勿上传游戏本体、存档、账号、Cookie、令牌或未脱敏的日志。
+- type: input
+  id: version
+  attributes:
+    label: GalAether 版本
+    placeholder: 例如 1.8
+  validations:
+    required: true
+- type: input
+  id: device
+  attributes:
+    label: 设备型号和 Android 版本
+    placeholder: 例如 Pixel 8 · Android 15
+  validations:
+    required: true
+- type: dropdown
+  id: area
+  attributes:
+    label: 涉及功能
+    options:
+    - 首页与发现
+    - 搜索和资源
+    - 游戏库与手账
+    - 下载和归档
+    - 账号与备份
+    - 外观与设置
+    - 其他
+  validations:
+    required: true
+- type: textarea
+  id: steps
+  attributes:
+    label: 怎样复现？
+    placeholder: 从哪个页面开始，依次做了什么？
+  validations:
+    required: true
+- type: textarea
+  id: result
+  attributes:
+    label: 预期结果和实际现象
+    placeholder: 下载问题请说明是否切换网络、熄屏或重启过应用。
+  validations:
+    required: true
+- type: textarea
+  id: extra
+  attributes:
+    label: 截图或其他线索
+    placeholder: 请先隐藏个人信息。
+  validations:
+    required: false

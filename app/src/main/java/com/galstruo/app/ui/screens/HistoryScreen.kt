@@ -140,7 +140,7 @@ fun HistoryScreen(
 
 /** 历史行:与 GameListRow 同构(68dp),右侧显示相对时间 */
 @Composable
-private fun HistoryRow(entry: HistoryEntry, onClick: () -> Unit) {
+private fun HistoryRow(entry: HistoryEntry, onClick: () -> Unit) = com.galstruo.app.ui.SizedPart("历史记录") {
     Row(
         Modifier
             .fillMaxWidth()

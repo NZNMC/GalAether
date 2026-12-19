@@ -207,14 +207,10 @@ fun NextMoeDetailScreen(
     // 顶栏随滚动淡入 / 收起 —— 与月幕页同一套（详情页顶栏不垫底色，
     // 返回键浮在内容上，所以滚动时必须能收起来，否则一直挡住封面）。
     val listState = rememberLazyListState()
-    val collapse by remember {
+    val collapse by remember(listState) {
         derivedStateOf {
-            if (listState.firstVisibleItemIndex > 0) {
-                Sp.topBarHeight.value
-            } else {
-                (listState.firstVisibleItemScrollOffset / 3f)
-                    .coerceIn(0f, Sp.topBarHeight.value)
-            }
+            if (listState.firstVisibleItemIndex > 0) Float.MAX_VALUE
+            else listState.firstVisibleItemScrollOffset.toFloat()
         }
     }
 

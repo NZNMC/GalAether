@@ -38,7 +38,6 @@ import com.galstruo.app.ui.components.EmptyState
 import com.galstruo.app.ui.components.PlayLoadingIndicator
 import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.kit.ScrollTitle
-import com.galstruo.app.ui.kit.navBarTotalHeight
 import com.galstruo.app.ui.kit.scrollTitleTopPadding
 import com.galstruo.app.ui.kit.springClickable
 import com.galstruo.app.ui.theme.AppText
@@ -118,7 +117,7 @@ fun HouseDetailScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 top = scrollTitleTopPadding(),
-                bottom = navBarTotalHeight,
+                bottom = com.galstruo.app.ui.components.contentBottomInset(),
             ),
         ) {
             item(key = "title") {
@@ -171,7 +170,7 @@ fun HouseDetailScreen(
 private fun HouseWorkRow(
     work: NextMoeWork,
     onClick: () -> Unit,
-) {
+) = com.galstruo.app.ui.SizedPart("作品列表") {
     Row(
         Modifier
             .fillMaxWidth()

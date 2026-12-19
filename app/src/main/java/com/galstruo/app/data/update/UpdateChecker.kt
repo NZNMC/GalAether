@@ -24,7 +24,10 @@ object UpdateChecker {
     private const val REPO = "NZNMC/GalAether"
 
     /** 查询接口的加速镜像前缀(依次回退) */
+    private const val ACCELERATOR = "https://v4.gh-proxy.org/"
     private val apiMirrors = listOf(
+        ACCELERATOR,
+        "",
         "https://gh-proxy.com/",
         "https://ghfast.top/",
     )
@@ -34,10 +37,13 @@ object UpdateChecker {
         val tag: String,
         val apkUrl: String,
         val notes: String,
+        val size: Long,
+        val digest: String?,
     )
 
     private fun buildClient() = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .callTimeout(9, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .also { NetConfig.apply(it) }
         .build()
@@ -58,7 +64,7 @@ object UpdateChecker {
     suspend fun check(): ReleaseInfo? = withContext(Dispatchers.IO) {
         val apiUrl = "https://api.github.com/repos/$REPO/releases/latest"
         var lastError: Exception? = null
-        for (url in listOf(apiUrl) + apiMirrors.map { it + apiUrl }) {
+        for (url in apiMirrors.map { it + apiUrl }) {
             try {
                 val info = checkOnce(url)
                 if (info != null) return@withContext info
@@ -85,7 +91,14 @@ object UpdateChecker {
                 it.asJsonObject.get("name")?.asString?.endsWith(".apk", true) == true
             }?.asJsonObject ?: return null
             val url = apk.get("browser_download_url")?.asString ?: return null
-            return ReleaseInfo(tag, url, obj.get("body")?.asString.orEmpty().take(2000))
+            if (!url.startsWith("https://github.com/$REPO/releases/download/") ||
+                !url.endsWith(".apk", true)) return null
+            val size = apk.get("size")?.asLong ?: return null
+            if (size !in 1..512L * 1024 * 1024) return null
+            val digest = apk.get("digest")?.takeIf { it.isJsonPrimitive }?.asString
+                ?.takeIf { it.startsWith("sha256:") }?.substringAfter(':')
+            return ReleaseInfo(tag, url, obj.get("body")?.takeIf { it.isJsonPrimitive }
+                ?.asString.orEmpty().take(2000), size, digest)
         }
     }
 
@@ -103,8 +116,38 @@ object UpdateChecker {
     }
 
     /** 下载安装包到应用缓存目录(直连失败自动换加速镜像),onProgress 回调下载百分比 */
-    suspend fun downloadApk(url: String, onProgress: (Int) -> Unit = {}): File {
+    suspend fun downloadApk(info: ReleaseInfo, onProgress: (Int) -> Unit = {}): File {
         val dir = File(GalAetherApp.appContext.cacheDir, "update").apply { mkdirs() }
-        return FileDownloader.download(url, File(dir, "GalAether-update.apk"), onProgress)
+        return FileDownloader.download(info.apkUrl, File(dir, "GalAether-update.apk"), onProgress,
+            accelerator = ACCELERATOR, expectedSize = info.size) { file ->
+            if (info.digest != null) {
+                val hash = java.security.MessageDigest.getInstance("SHA-256")
+                file.inputStream().buffered().use { input ->
+                    val buffer = ByteArray(65536)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        hash.update(buffer, 0, n)
+                    }
+                }
+                val actual = hash.digest().joinToString("") { "%02x".format(it) }
+                if (!actual.equals(info.digest, true)) throw IOException("更新包校验失败")
+            }
+            verifyPackage(file)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun verifyPackage(file: File) {
+        val app = GalAetherApp.appContext
+        val pm = app.packageManager
+        val flags = android.content.pm.PackageManager.GET_SIGNATURES
+        val current = pm.getPackageInfo(app.packageName, flags)
+        val candidate = pm.getPackageArchiveInfo(file.absolutePath, flags)
+            ?: throw IOException("安装包无效")
+        val signatures = current.signatures
+        if (candidate.packageName != app.packageName || signatures.isNullOrEmpty() ||
+            candidate.signatures?.toSet() != signatures.toSet() || candidate.versionCode <= current.versionCode
+        ) throw IOException("安装包签名或版本不匹配")
     }
 }

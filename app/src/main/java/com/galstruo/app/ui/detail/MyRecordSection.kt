@@ -72,7 +72,7 @@ fun MyRecordSection(
     vm: GameDetailViewModel,
     entry: LibraryEntry?,
     onOpenLibrary: (() -> Unit)?,
-) {
+) = com.galstruo.app.ui.SizedPart("我的记录") {
     val currentStatus = entry?.status ?: PlayStatus.NONE
     val playing = currentStatus == PlayStatus.PLAYING
     var noteText by rememberSaveable(gid) { mutableStateOf(entry?.note.orEmpty()) }

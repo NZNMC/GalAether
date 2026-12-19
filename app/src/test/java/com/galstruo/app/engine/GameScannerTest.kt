@@ -57,6 +57,67 @@ class GameScannerTest {
     // ============================================================
 
     @Test
+    fun `同名和体积排序不能让卸载器或引擎抢占启动入口`() {
+        val d = tmp.newFolder("SiglusEngine")
+        for (name in listOf("SiglusEngine", "游戏卸载", "Story_Uninstall", "アンインストール", "krkrZ", "engine64", "config", "BGI")) {
+            File(d, "$name.exe").writeBytes(ByteArray(1024))
+        }
+        assertEquals(null, GameScanner.pickPcExe(d))
+        File(d, "other.exe").writeBytes(ByteArray(4096))
+        val main = File(d, "Story.exe").apply { writeText("x") }
+        File(d, "Story_Data").mkdir()
+        assertEquals(main, GameScanner.pickPcExe(d))
+        assertEquals(main.absolutePath, GameScanner.scan(d).launchTarget)
+    }
+
+    @Test
+    fun `手选子目录程序时不允许越界或悄悄改用另一个 EXE`() {
+        val d = dir("game.exe", "中文 路径/启动.EXE", "story.txt")
+        val other = dir("other.exe")
+        val relative = "中文 路径/启动.EXE"
+        assertEquals(File(d, relative).canonicalFile, GameScanner.selectedPcExe(d, relative))
+        assertEquals(null, GameScanner.selectedPcExe(d, "../${other.name}/other.exe"))
+        assertEquals(null, GameScanner.selectedPcExe(d, File(other, "other.exe").absolutePath))
+        assertEquals(null, GameScanner.selectedPcExe(d, "story.txt"))
+        File(d, relative).delete()
+        assertEquals(null, GameScanner.selectedPcExe(d, relative))
+    }
+
+    @Test
+    fun `识别后段才有剧本的 RealLive 包并拒绝越界目录`() {
+        val d = dir("gameexe.ini", "SEEN.TXT", "RealLive.exe")
+        val archive = File(d, "SEEN.TXT")
+        val bytes = java.nio.ByteBuffer.allocate(80064).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        bytes.putInt(9999 * 8, 80000)
+        bytes.putInt(9999 * 8 + 4, 64)
+        archive.writeBytes(bytes.array())
+        assertEquals(EngineType.REALLIVE, GameScanner.scan(d).engine)
+        bytes.putInt(9999 * 8 + 4, Int.MAX_VALUE)
+        archive.writeBytes(bytes.array())
+        // 损坏的包不交给原生引擎，也不应误启通用 RealLive 宿主。
+        assertEquals(EngineType.UNKNOWN, GameScanner.scan(d).engine)
+    }
+
+    @Test
+    fun `Siglus 可从 Data 下读取场景特征`() {
+        val d = dir("Gameexe.ini", "Data/Scene.pck", "SiglusEngine.exe")
+        assertEquals(EngineType.SIGLUS, GameScanner.scan(d).engine)
+        assertEquals(null, GameScanner.pickPcExe(d))
+        assertEquals("SiglusEngine.exe", GameScanner.selectedPcExe(d, "SiglusEngine.exe")?.name)
+    }
+
+    @Test
+    fun `电脑模式和自动模式不把大型辅助程序误当游戏`() {
+        val d = dir("Game.exe", "UnityCrashHandler64.exe", "Crashpad_Handler.exe", "vc_redist.x64.exe", "launcher.exe")
+        File(d, "launcher.exe").writeBytes(ByteArray(1024))
+        assertEquals(File(d, "Game.exe").absolutePath, GameScanner.scan(d).launchTarget)
+        assertEquals(File(d, "Game.exe"), GameScanner.pickPcExe(d))
+        val nested = dir("settings.exe", "Redist/helper.exe", "Story/Story.exe")
+        assertEquals(File(nested, "Story/Story.exe"), GameScanner.pickPcExe(nested))
+        assertEquals(null, GameScanner.pickPcExe(dir("Updater.exe", "unins000.exe", "vc_redist.x64.exe")))
+    }
+
+    @Test
     fun `识别 KiriKiri`() {
         val d = dir("data.xp3", "startup.tjs")
         assertEquals(EngineType.KIRIKIRI, GameScanner.scan(d).engine)

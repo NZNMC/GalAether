@@ -58,7 +58,7 @@ enum class ContentTag(
     // ---- 题材口味(Neutral 色调) ----
     PURE_LOVE(
         "纯爱", TagGroup.FLAVOR,
-        listOf("纯爱", "純愛", "いちゃらぶ", "恋爱", "戀愛", "lovestory", "1v1"),
+        listOf("纯爱", "純愛", "纯愛", "純爱", "いちゃらぶ", "恋爱", "戀愛", "lovestory", "1v1"),
     ),
     YURI("百合", TagGroup.FLAVOR, listOf("百合", "yuri", "女子同士", "ガールズラブ", "girls love")),
     BL("BL", TagGroup.FLAVOR, listOf("bl", "ボーイズラブ", "boys love", "耽美")),

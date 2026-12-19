@@ -82,7 +82,7 @@ fun NextMoeHeroSection(
     detail: WorkDetail,
     nsfwUnlocked: Boolean = true,
     onReveal: (() -> Unit)? = null,
-) {
+) = com.galstruo.app.ui.SizedPart("封面") {
     val work = detail.work
     val useJp = LocalShowJapaneseNames.current
 

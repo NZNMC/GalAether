@@ -1,6 +1,12 @@
 package com.galstruo.app.ui.screens
 
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.material.icons.rounded.Search
+import com.galstruo.app.ui.kit.SlidingTabs
+import java.time.YearMonth
+import com.galstruo.app.data.ymgal.GameItem
+import com.galstruo.app.ui.components.overscrollBounce
+import com.galstruo.app.ui.kit.contentWidthLimit
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,11 +16,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -41,20 +45,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.galstruo.app.data.UiSettings
-import com.galstruo.app.data.kungal.KungalAuth
 import com.galstruo.app.data.nextmoe.NextMoeWork
 import com.galstruo.app.ui.components.PlayLoadingIndicator
 import com.galstruo.app.ui.home.HomeViewModel
-import com.galstruo.app.ui.kit.HomeHeader
-import com.galstruo.app.ui.kit.navBarTotalHeight
 import com.galstruo.app.ui.kit.springClickable
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Motion
@@ -88,6 +87,9 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 @Composable
 fun DiscoverScreen(
     uiSettings: UiSettings,
+    onAndroid: (Boolean) -> Unit,
+    onSearch: () -> Unit,
+    onOpenGame: (GameItem) -> Unit,
     onOpenNextMoe: (NextMoeWork) -> Unit,
     /** 进入某个会社的作品列表 */
     onOpenHouse: (id: String, name: String) -> Unit = { _, _ -> },
@@ -96,46 +98,57 @@ fun DiscoverScreen(
     // 当前模式：0=时间轴 1=会社 2=随机
     var mode by rememberSaveable { mutableIntStateOf(0) }
 
-    val kungalUser by KungalAuth.user.collectAsStateWithLifecycle()
-    var collapse by remember { mutableStateOf(0f) }
-
-    // 数据来自共享的 HomeViewModel —— 首页已经拉过了，这里直接复用，
-    // 不重复请求（NextMoe 匿名限流很紧，省一次是一次）
-    // ★ showNsfw → nsfwAllowed：拉数据的开关也必须走合并判据，
-    // 否则「本机没确认成年、但 showNsfw 从备份里带过来是 true」时会去请求
-    // nsfw=true 的目录，拿到限制级作品后靠下游过滤 —— 那是把门禁放在了下游。
     LaunchedEffect(uiSettings.nsfwAllowed) {
-        if (!homeViewModel.nmLoaded) homeViewModel.loadNextMoe(uiSettings.nsfwAllowed)
+        homeViewModel.loadNextMoe(uiSettings.nsfwAllowed)
     }
 
-    val allWorks = remember(homeViewModel.nmRecent, homeViewModel.nmThisMonth) {
-        (homeViewModel.nmThisMonth + homeViewModel.nmRecent).distinctBy { it.id }
+    val allWorks = remember(homeViewModel.calendarWorks, uiSettings.nsfwAllowed) {
+        homeViewModel.calendarWorks.filter { uiSettings.nsfwAllowed || !it.isAdult }
+    }
+    var start by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
+    var older by rememberSaveable { mutableIntStateOf(0) }
+    val month = YearMonth.parse(start)
+    val results = remember(start, uiSettings.nsfwAllowed) {
+        androidx.compose.runtime.mutableStateMapOf<YearMonth, List<GameItem>?>()
+    }
+    val byMonth = remember(allWorks) { allWorks.groupBy { it.releaseDate?.take(7) } }
+    val target = month.minusMonths(older.toLong())
+    var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(mode, start, older, retry, uiSettings.nsfwAllowed) {
+        if (mode != 0) return@LaunchedEffect
+        for (i in 0..older) {
+            val requested = month.minusMonths(i.toLong())
+            if (results.containsKey(requested)) continue
+            results[requested] = try {
+                com.galstruo.app.data.ymgal.YmgalRepository.month(requested)
+                    .filter { uiSettings.nsfwAllowed || !it.restricted }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().contentWidthLimit()) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().overscrollBounce(),
             contentPadding = PaddingValues(
                 top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
-                bottom = navBarTotalHeight,
+                bottom = com.galstruo.app.ui.components.contentBottomInset(),
             ),
         ) {
             // ---- 标题（跟着滚走，没有固定白条）----
             item(key = "header") {
-                HomeHeader(
-                    scrollOffset = collapse,
-                    totalCount = allWorks.size,
-                    loggedInAvatar = kungalUser?.avatar,
-                    loginState = when {
-                        kungalUser == null -> 0
-                        kungalUser!!.id > 0 -> 1
-                        else -> 2
-                    },
-                    onAvatarClick = {},
-                    titleOverride = "发现",
-                    subtitleOverride = "按时间、会社或随机浏览",
-                )
+                com.galstruo.app.ui.kit.ScrollTitle("发现", actions = {
+                    com.galstruo.app.ui.SizedPart("搜索按钮") {
+                    androidx.compose.material3.IconButton(onClick = onSearch) {
+                        Icon(Icons.Rounded.Search, "搜索游戏", tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                    }
+                })
             }
+            item(key = "android") { AndroidEntrances(onAndroid) }
 
             // ---- 模式切换（弹性滑块）----
             item(key = "modes") {
@@ -146,11 +159,37 @@ fun DiscoverScreen(
             }
 
             when {
+                mode == 0 -> {
+                    item(key = "month_selector") {
+                        MonthSelector(month) {
+                            start = it.toString()
+                            older = 0
+                        }
+                    }
+                    for (i in 0..older) {
+                        val requested = month.minusMonths(i.toLong())
+                        timelineMonth(requested, results[requested], byMonth[requested.toString()].orEmpty(), results.containsKey(requested),
+                            uiSettings.showJapaneseNames, onOpenGame, onOpenNextMoe) {
+                            results.remove(requested)
+                            retry++
+                        }
+                    }
+                    // 仅当列表滚到月末才加载上一月。断网且本地无记录时停在重试入口。
+                    if (results.containsKey(target) && (results[target] != null || !byMonth[target.toString()].isNullOrEmpty()) && target.year > 1) item(key = "earlier_$target") {
+                        Spacer(Modifier.height(1.dp))
+                        LaunchedEffect(target) {
+                            if (month.minusMonths(older.toLong()) == target) older++
+                        }
+                    }
+                }
+                mode == 1 -> item(key = "houses") {
+                    HousesContent(works = allWorks, onOpen = onOpenNextMoe, onOpenHouse = onOpenHouse)
+                }
                 homeViewModel.nmLoading && allWorks.isEmpty() -> item(key = "loading") {
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .height(420.dp),
+                            .height(164.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         com.galstruo.app.ui.components.CenteredLoading(
@@ -167,25 +206,19 @@ fun DiscoverScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            homeViewModel.nmError ?: "暂时没有内容",
+                            if (homeViewModel.nmError != null) "作品列表暂时无法加载" else "暂时没有内容",
                             style = AppText.body,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                         )
                         Spacer(Modifier.height(Sp.base))
-                        Text(
-                            "稍后重试",
-                            style = AppText.metaTiny,
-                            color = MaterialTheme.colorScheme.outline,
-                        )
+                        androidx.compose.material3.FilledTonalButton(
+                            onClick = { homeViewModel.loadNextMoe(uiSettings.nsfwAllowed, force = true) },
+                        ) { Text("重新加载") }
                     }
                 }
 
-                mode == 0 -> timelineContent(works = allWorks, onOpen = onOpenNextMoe)
 
-                mode == 1 -> item(key = "houses") {
-                    HousesContent(works = allWorks, onOpen = onOpenNextMoe, onOpenHouse = onOpenHouse)
-                }
 
                 else -> item(key = "random") {
                     RandomContent(works = allWorks, onOpen = onOpenNextMoe)
@@ -195,269 +228,20 @@ fun DiscoverScreen(
     }
 }
 
-/**
- * 模式切换器。
- *
- * ## 之前为什么三个文字和按钮没对齐
- * 旧实现是：一个绝对定位的滑块（用 `offset(x = 手算宽度/3*index)`）
- * 叠在三个 `weight(1f)` 的文字上。
- *
- * 两个基准不一致：
- * - 滑块：相对**父容器**定位，但父容器有 `padding(3.dp)`，
- *   `offset` 是从 padding **内部**算的，而宽度用的是 `containerWidth / 3f`
- *   —— 那是**含 padding** 的宽度。分子分母基准不同 → 每个位置都偏 1~3dp。
- * - 文字：`weight(1f)` 自动均分，基准是 padding **内部**宽度。
- *
- * 结果就是滑块永远和文字对不齐，越靠右偏得越多。
- *
- * ## 现在怎么做
- * **不用绝对定位**。把滑块和文字放进同一个 `Row`，
- * 滑块也是 `weight(1f)` 的一员 —— 它和文字共享同一套均分逻辑，
- * 物理上不可能错位。
- *
- * 滑块靠 `animateFloatAsState` 控制透明度（移出当前格就淡出），
- * 位移交给 Compose 的布局系统。
- * 这样连"手算宽度"这个错误源都没有了。
- */
 @Composable
-private fun ModeSwitch(
-    current: Int,
-    onSelect: (Int) -> Unit,
-) {
-    val labels = listOf("时间轴", "会社", "随机")
-
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Sp.wide, vertical = Sp.item)
-            .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 14.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .padding(3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        labels.forEachIndexed { i, label ->
-            val selected = current == i
-
-            // 选中格的缩放：轻弹一下，不是凭空放大
-            val scale by androidx.compose.animation.core.animateFloatAsState(
-                targetValue = if (selected) 1f else 0.96f,
-                animationSpec = Motion.slide(),
-                label = "modeScale$i",
-            )
-
-            Box(
-                Modifier
-                    .weight(1f)
-                    .height(38.dp)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 11.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
-                    // 只有选中格有底色 —— 这就是"滑块"。
-                    // 因为它本身就在 weight 布局里，永远和文字同格，
-                    // 不存在对不齐的可能
-                    .background(
-                        if (selected) MaterialTheme.colorScheme.surfaceContainerLowest
-                        else androidx.compose.ui.graphics.Color.Transparent
-                    )
-                    .springClickable(pressScale = 0.94f) { onSelect(i) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label,
-                    style = AppText.button,
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
-        }
-    }
-}
-
-/** 读取容器宽度（不用 experimental API） */
-private fun Modifier.onWidthChanged(block: (Int) -> Unit): Modifier =
-    this.then(
-        Modifier.layout { measurable, constraints ->
-            val placeable = measurable.measure(constraints)
-            block(placeable.width)
-            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-        }
-    )
-
-// ============================================================
-// 模式 1：时间轴
-// ============================================================
-
-/**
- * 时间轴。
- *
- * 结构：年 → 月 → 作品。左边一条细竖线 + 月份标签。
- *
- * ## 为什么是 LazyListScope 扩展而不是 @Composable
- * 它需要往调用方的 LazyColumn 里插 `item {}`。写成普通 Composable
- * 就只能整块塞进一个 item，那样列表就完全不虚拟化了 ——
- * 一百多部作品会一次性全部组合，滚动会卡。
- *
- * ## 为什么按年分组而不是平铺
- * 平铺的列表看不出「密度」—— 2011 年只出了一部、
- * 2026 年出了二十部，平铺之后这个信息就丢了。
- */
-private fun LazyListScope.timelineContent(
-    works: List<NextMoeWork>,
-    onOpen: (NextMoeWork) -> Unit,
-) {
-    val grouped = works
-        .filter { !it.releaseDate.isNullOrBlank() }
-        .groupBy { it.releaseDate!!.take(7) }
-        .toSortedMap(compareByDescending { it })
-
-    if (grouped.isEmpty()) {
-        item(key = "tl_empty") {
-            Text(
-                "暂无带发售日的作品",
-                style = AppText.meta,
-                color = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.padding(Sp.wide),
-            )
-        }
-        return
-    }
-
-    var lastYear = ""
-    val latestMonth = grouped.keys.firstOrNull()
-
-    grouped.forEach { (yearMonth, items) ->
-        val year = yearMonth.take(4)
-        val month = yearMonth.substring(5)
-
-        if (year != lastYear) {
-            lastYear = year
-            item(key = "y_$year") {
-                Text(
-                    year,
-                    style = AppText.metaTiny,
-                    color = MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.padding(
-                        start = Sp.wide,
-                        top = Sp.section,
-                        bottom = Sp.snug,
-                    ),
-                )
-            }
-        }
-
-        item(key = "m_$yearMonth") {
-            TimelineMonthBlock(
-                monthLabel = "${month.toIntOrNull() ?: month}月",
-                works = items,
-                isLatest = yearMonth == latestMonth,
-                onOpen = onOpen,
-            )
-        }
-    }
-}
-
-/** 一个月的内容块（在时间轴里作为一个 item） */
-@Composable
-private fun TimelineMonthBlock(
-    monthLabel: String,
-    works: List<NextMoeWork>,
-    isLatest: Boolean,
-    onOpen: (NextMoeWork) -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Sp.wide)
-    ) {
-        // 左侧月份轴 + 竖线
-        Box(
-            Modifier
-                .width(44.dp)
-                .padding(end = Sp.item)
-        ) {
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .width(1.dp)
-                    .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-            )
-            Text(
-                monthLabel,
-                style = AppText.metaTiny,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = Sp.item),
-            )
-        }
-
-        // 右侧作品
-        Column(Modifier.weight(1f)) {
-            works.forEach { w ->
-                TimelineRow(
-                    work = w,
-                    isLatest = isLatest,
-                    onClick = { onOpen(w) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun TimelineRow(
-    work: NextMoeWork,
-    isLatest: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 10.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
-            .springClickable(pressScale = 0.975f, onClick = onClick)
-            .padding(vertical = Sp.snug),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AsyncImage(
-            model = work.thumbUrl,
-            contentDescription = work.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .width(32.dp)
-                .height(43.dp)
-                .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 7.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-        )
-        Spacer(Modifier.width(Sp.item))
-        Column(Modifier.weight(1f)) {
-            Text(
-                work.title,
-                style = AppText.meta,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                buildString {
-                    append(work.releaseDate?.takeLast(2)?.trimStart('0') ?: "?")
-                    append("日 · ")
-                    append(if (work.isAdult) "限制级" else "全年龄")
-                    if (!work.localizedName.isNullOrBlank()) append(" · 有中文名")
-                },
-                style = AppText.metaTiny,
-                color = if (isLatest) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                maxLines = 1,
-            )
-        }
+private fun ModeSwitch(current: Int, onSelect: (Int) -> Unit) = com.galstruo.app.ui.SizedPart("分类滑块") {
+    val labels = listOf("发售日历", "会社", "随机推荐")
+    val colors = MaterialTheme.colorScheme
+    SlidingTabs(
+        count = labels.size,
+        current = current,
+        onSelect = onSelect,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(CircleShape)
+            .background(androidx.compose.ui.graphics.lerp(colors.surfaceContainer, colors.primaryContainer, 0.38f))
+            .padding(horizontal = 4.dp).height(48.dp),
+    ) { index, _ ->
+        Text(labels[index], style = AppText.button, maxLines = 1, color = colors.onSurface)
     }
 }
 
@@ -501,7 +285,7 @@ private fun HousesContent(
             companies = it
             if (it.isEmpty()) pageError = "NextMoe 没有返回会社数据"
         }.onFailure {
-            pageError = it.message ?: "会社数据加载失败"
+            pageError = "会社加载失败，请检查网络后重试"
         }
         loading = false
     }
@@ -526,7 +310,7 @@ private fun HousesContent(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(420.dp),
+                        .height(164.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     com.galstruo.app.ui.components.CenteredLoading(size = 52.dp)
@@ -579,7 +363,7 @@ private fun HouseRow(
     logoUrl: String?,
     workCount: Int,
     onClick: () -> Unit,
-) {
+) = com.galstruo.app.ui.SizedPart("会社列表") {
     Row(
         Modifier
             .fillMaxWidth()
@@ -648,7 +432,7 @@ private fun HouseRow(
 private fun RandomContent(
     works: List<NextMoeWork>,
     onOpen: (NextMoeWork) -> Unit,
-) {
+) = com.galstruo.app.ui.SizedPart("随机推荐") {
     var filterAllAges by rememberSaveable { mutableStateOf(false) }
     var filterChinese by rememberSaveable { mutableStateOf(false) }
     var idx by rememberSaveable { mutableIntStateOf(0) }
@@ -661,13 +445,18 @@ private fun RandomContent(
     }
 
     if (pool.isEmpty()) {
+        androidx.compose.material3.TextButton(onClick = {
+            filterAllAges = false
+            filterChinese = false
+            idx = 0
+        }) { Text("清除筛选") }
         Text(
             "当前筛选条件下没有作品",
             style = AppText.meta,
             color = MaterialTheme.colorScheme.outline,
             modifier = Modifier.padding(Sp.wide),
         )
-        return
+        return@SizedPart
     }
 
     val current = pool[idx.coerceIn(0, pool.lastIndex)]

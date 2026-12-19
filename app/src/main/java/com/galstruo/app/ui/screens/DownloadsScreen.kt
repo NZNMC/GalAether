@@ -1,5 +1,7 @@
 package com.galstruo.app.ui.screens
 
+import com.galstruo.app.ui.kit.contentWidthLimit
+
 import android.content.Context
 import android.content.Intent
 import android.provider.DocumentsContract
@@ -65,7 +67,6 @@ import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.components.EmptyState
 import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.contentBottomInset
-import com.galstruo.app.ui.components.tallBottomInset
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.theme.Sp
 import com.galstruo.app.ui.components.pressScale
@@ -128,7 +129,7 @@ fun DownloadsScreen(
     ) }
     val shownDone = doneRecords.filter { doneFilter == null || it.typeLabel == doneFilter }
 
-    Box(Modifier.fillMaxSize().background(pageBackground)) {
+    Box(Modifier.fillMaxSize().background(pageBackground).contentWidthLimit(840.dp)) {
         if (active.isEmpty() && errorRecords.isEmpty() && doneRecords.isEmpty()) {
             Column {
                 // 标题也是滚动内容，但空态没有列表，所以直接排
@@ -149,10 +150,7 @@ fun DownloadsScreen(
                 contentPadding = PaddingValues(
                     // 标题进列表当第一项，所以顶部只要状态栏高度 —— 没有固定栏，没有白条
                     top = scrollTitleTopPadding(),
-                    // 用户要求：「下载界面最下方留八分之一的空」。
-                    // 用屏高 1/8 而不是固定 dp，保证不同屏幕上留白比例一致。
-                    // 详见 tallBottomInset() 的注释。
-                    bottom = tallBottomInset(),
+                    bottom = contentBottomInset(),
                     // ============================================================
                     // 水平内边距（用户报：「卡片靠近屏幕边缘」「已完成三个字靠近屏幕边缘」）
                     // ============================================================
@@ -294,7 +292,7 @@ fun DownloadsScreen(
 }
 
 @Composable
-private fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+private fun SectionTitle(text: String, modifier: Modifier = Modifier) = com.galstruo.app.ui.SizedPart("分区标题") {
     Text(
         text,
         style = MaterialTheme.typography.titleMedium,
@@ -303,7 +301,7 @@ private fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ActiveRow(task: DownloadTask, modifier: Modifier = Modifier) {
+private fun ActiveRow(task: DownloadTask, modifier: Modifier = Modifier) = com.galstruo.app.ui.SizedPart("下载任务") {
     // ============================================================
     // 为什么不用 Card
     // ============================================================
@@ -353,7 +351,7 @@ private fun ActiveRow(task: DownloadTask, modifier: Modifier = Modifier) {
                     // 类型标签 —— 让用户一眼分出"网盘"和"直链"
                     Box(
                         Modifier
-                            .clip(RoundedCornerShape(4.dp))
+                            .clip(com.galstruo.app.ui.theme.Radius.continuous(4.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                             .padding(horizontal = 5.dp, vertical = 1.dp)
                     ) {
@@ -366,7 +364,11 @@ private fun ActiveRow(task: DownloadTask, modifier: Modifier = Modifier) {
                     Spacer(Modifier.width(6.dp))
                     Text(
                         buildString {
-                            append("${(task.progress * 100).toInt()}%")
+                            if (task.state == DownloadState.QUEUED) {
+                                append(if (task.retryNumber > 0) "网络中断 · 等待重连" else "排队中")
+                            } else if (task.totalBytes > 0) append((task.progress * 100).toInt()).append("%")
+                            else append(formatSize(task.downloadedBytes))
+                            if (task.bytesPerSecond > 0) append(" · ").append(formatSize(task.bytesPerSecond)).append("/s")
                             if (task.totalBytes > 0) {
                                 append(" · ")
                                 append(formatSize(task.downloadedBytes))
@@ -415,14 +417,14 @@ private fun ActiveRow(task: DownloadTask, modifier: Modifier = Modifier) {
             Modifier
                 .fillMaxWidth()
                 .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
+                .clip(com.galstruo.app.ui.theme.Radius.continuous(2.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
         ) {
             Box(
                 Modifier
                     .fillMaxWidth(task.progress.coerceIn(0f, 1f))
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(2.dp))
+                    .clip(com.galstruo.app.ui.theme.Radius.continuous(2.dp))
                     .background(MaterialTheme.colorScheme.primary)
             )
         }
@@ -430,7 +432,7 @@ private fun ActiveRow(task: DownloadTask, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ErrorRow(rec: DownloadRecord, onDelete: () -> Unit, modifier: Modifier = Modifier) {
+private fun ErrorRow(rec: DownloadRecord, onDelete: () -> Unit, modifier: Modifier = Modifier) = com.galstruo.app.ui.SizedPart("失败记录") {
     // ============================================================
     // ★ 修：Row 里「长文件名 + 重试 + 删除」抢空间
     // ============================================================
@@ -494,7 +496,7 @@ private fun DoneRow(
     modifier: Modifier = Modifier,
     /** 有来源游戏时给个「看详情」入口 */
     onOpenGame: (() -> Unit)? = null,
-) {
+) = com.galstruo.app.ui.SizedPart("已下载") {
     val file = remember(rec) { DownloadManager.recordFile(rec) }
     val fileExists = remember(rec) { file.exists() }
     // 只通过系统文件夹选择器保存时没有真实路径，只有 content:// 地址，要单独问系统
@@ -636,7 +638,7 @@ private fun DoneRow(
 }
 
 @Composable
-private fun DoneFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun DoneFilterChip(label: String, selected: Boolean, onClick: () -> Unit) = com.galstruo.app.ui.SizedPart("筛选") {
     Surface(
         shape = RoundedCornerShape(50),
         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,

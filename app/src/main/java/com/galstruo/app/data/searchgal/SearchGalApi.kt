@@ -3,6 +3,9 @@ package com.galstruo.app.data.searchgal
 import com.galstruo.app.data.network.NetConfig
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -75,8 +78,11 @@ object SearchGalApi {
         "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
 
     private fun buildClient() = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        // SearchGal 是 SSE，但正常一轮应在几十秒内结束；90 秒会让
+        // 一个失效镜像把“更多站”卡很久，还会被别名重试放大。
+        .readTimeout(35, TimeUnit.SECONDS)
+        .callTimeout(40, TimeUnit.SECONDS)
         .also { NetConfig.apply(it) }
         .build()
 
@@ -103,17 +109,27 @@ object SearchGalApi {
         onPlatform: (SearchGalPlatform) -> Unit = {},
     ): List<SearchGalPlatform> = withContext(Dispatchers.IO) {
         var lastError: Exception? = null
-        for (server in servers) {
-            val platforms = try {
-                searchOn(server, game, onProgress, onPlatform)
-            } catch (e: Exception) {
+        val combined = linkedMapOf<String, SearchGalPlatform>()
+        var completed = 0
+        for ((index, server) in servers.withIndex()) {
+            if (index >= 2 && completed > 0) break
+            currentCoroutineContext().ensureActive()
+            try {
+                searchOn(server, game, onProgress) { platform ->
+                    val old = combined[platform.name]
+                    val merged = platform.copy(items = (old?.items.orEmpty() + platform.items).distinctBy { it.url })
+                    combined[platform.name] = merged
+                    onPlatform(merged)
+                }
+                completed++
+                if (combined.isNotEmpty() || completed >= 2) break
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
                 lastError = e
-                null
             }
-            if (platforms != null) return@withContext platforms
-            // 这次失败就换下一台服务器(已拿到的部分结果通过回调已发给界面,仍保留)
-            // 节流由 searchOn 内部的 throttle.acquire() 负责，这里不重复
         }
+        if (completed > 0 || combined.isNotEmpty()) return@withContext combined.values.toList()
         throw lastError ?: IOException("所有搜索服务器都不可用")
     }
 
@@ -126,12 +142,18 @@ object SearchGalApi {
      */
     private val throttle = ThirdPartyThrottle.forResourceSite("searchgal")
 
+    internal fun streamPayload(line: String): String? {
+        val text = line.trim().removePrefix("\uFEFF").removePrefix("data:").trim()
+        if (text == "[DONE]") return """{"done":true}"""
+        return text.takeIf { it.startsWith("{") }
+    }
+
     private suspend fun searchOn(
         server: String,
         game: String,
         onProgress: (Int, Int) -> Unit,
         onPlatform: (SearchGalPlatform) -> Unit,
-    ): List<SearchGalPlatform> {
+    ) {
         val body = MultipartBody.Builder()
             .setType("multipart/form-data".toMediaType())
             .addFormDataPart("game", game)
@@ -185,60 +207,47 @@ object SearchGalApi {
                 throw IOException("搜索服务器返回了网页而不是数据流")
             }
             val source = resp.body?.source() ?: throw IOException("空响应")
-            val platforms = mutableListOf<SearchGalPlatform>()
             var done = false
-            var sawErrorPayload = false
             source.use {
                 while (!done) {
+                    currentCoroutineContext().ensureActive()
                     val line = it.readUtf8Line() ?: break
-                    if (line.isBlank()) continue
-                    val obj = try {
-                        JsonParser.parseString(line).asJsonObject
-                    } catch (e: Exception) {
-                        continue
+                    val payload = streamPayload(line) ?: continue
+                    val obj = runCatching { JsonParser.parseString(payload).asJsonObject }.getOrNull() ?: continue
+                    if (obj.has("error") || (obj.has("msg") && !obj.has("result") && !obj.has("done") && !obj.has("progress"))) {
+                        throw IOException("搜索服务暂不可用")
                     }
-                    // 错误体识别：有 error 或 msg，且没有 result/total/done/progress
-                    val looksLikeError = (obj.has("error") || obj.has("msg")) &&
-                        !obj.has("result") && !obj.has("total") &&
-                        !obj.has("done") && !obj.has("progress")
-                    if (looksLikeError) {
-                        sawErrorPayload = true
-                        val reason = obj.get("msg")?.asString
-                            ?: obj.get("error")?.asString
-                            ?: "服务端返回错误"
-                        throw IOException(reason)
+                    done = obj.get("done")?.takeIf { it.isJsonPrimitive }?.asBoolean == true
+                    obj.get("total")?.takeIf { it.isJsonPrimitive }?.asString?.toIntOrNull()?.let { onProgress(0, it) }
+                    obj.get("progress")?.takeIf { it.isJsonObject }?.asJsonObject?.let { p ->
+                        onProgress(p.get("completed")?.takeIf { it.isJsonPrimitive }?.asString?.toIntOrNull() ?: 0,
+                            p.get("total")?.takeIf { it.isJsonPrimitive }?.asString?.toIntOrNull() ?: 0)
                     }
-                    if (obj.get("done")?.asBoolean == true) {
-                        done = true
-                        break
-                    }
-                    obj.get("total")?.asInt?.let { onProgress(0, it) }
-                    obj.getAsJsonObject("progress")?.let { p ->
-                        onProgress(p.get("completed")?.asInt ?: 0, p.get("total")?.asInt ?: 0)
-                    }
-                    obj.getAsJsonObject("result")?.let { r ->
-                        val platform = SearchGalPlatform(
-                            name = r.get("name")?.asString ?: "未知平台",
-                            color = r.get("color")?.asString.orEmpty(),
-                            tags = r.getAsJsonArray("tags")?.mapNotNull { it.asString } ?: emptyList(),
-                            items = r.getAsJsonArray("items")
-                                ?.mapNotNull { el -> el.asJsonObject }
-                                ?.mapNotNull { o ->
-                                    val n = o.get("name")?.asString.orEmpty()
-                                    val u = o.get("url")?.asString.orEmpty()
-                                    if (n.isNotBlank() && u.isNotBlank()) SearchGalItem(n, u) else null
-                                }
-                                ?: emptyList(),
-                        )
-                        if (platform.items.isNotEmpty()) {
-                            platforms += platform
-                            onPlatform(platform)
-                        }
+                    val result = obj.get("result") ?: continue
+                    val rows = if (result.isJsonArray) result.asJsonArray.toList() else listOf(result)
+                    rows.forEach { row ->
+                        if (!row.isJsonObject) return@forEach
+                        val r = row.asJsonObject
+                        val items = r.get("items")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { el ->
+                            if (!el.isJsonObject) return@mapNotNull null
+                            val item = el.asJsonObject
+                            val url = item.get("url")?.takeIf { it.isJsonPrimitive }?.asString?.trim()
+                                ?: return@mapNotNull null
+                            if (!url.startsWith("https://") && !url.startsWith("http://")) return@mapNotNull null
+                            val name = (item.get("name") ?: item.get("title"))?.takeIf { it.isJsonPrimitive }?.asString
+                            name?.takeIf { it.isNotBlank() }?.let { SearchGalItem(it, url) }
+                        }.orEmpty()
+                        if (items.isNotEmpty()) onPlatform(SearchGalPlatform(
+                            name = r.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: "未知平台",
+                            color = r.get("color")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty(),
+                            tags = r.get("tags")?.takeIf { it.isJsonArray }?.asJsonArray
+                                ?.mapNotNull { it.takeIf { it.isJsonPrimitive }?.asString }.orEmpty(),
+                            items = items,
+                        ))
                     }
                 }
             }
             if (!done) throw IOException("搜索流中断")
-            return platforms.distinctBy { it.name }
         }
     }
 }

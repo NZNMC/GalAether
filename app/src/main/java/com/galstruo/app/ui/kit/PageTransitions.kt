@@ -35,13 +35,10 @@ import com.galstruo.app.ui.theme.Motion
 object PageTransitions {
 
     /** 前进时的横向位移量。40dp 足够读出方向，又不至于像整屏滑动那么重 */
-    private const val FORWARD_OFFSET_DP = 40
 
     /** 返回时的位移量，略小一些 —— 回去应该比进来更轻快 */
-    private const val BACK_OFFSET_DP = 34
 
     /** 旧页后退的位移量 */
-    private const val EXIT_OFFSET_DP = 26
 
     /**
      * 进入新页面（前进）。
@@ -54,7 +51,7 @@ object PageTransitions {
             // 起点在右侧 120px 处。用 px 而非常量 dp 是因为
             // slideInHorizontally 的 lambda 收到的 it 就是容器宽度，
             // 但我们要的是"固定一小段位移"，所以直接给固定值。
-            initialOffsetX = { FORWARD_OFFSET_DP * 3 },
+            initialOffsetX = { (it / 8).coerceAtMost(180) },
         ) + scaleIn(
             animationSpec = Motion.page(),
             initialScale = 0.94f,
@@ -70,7 +67,7 @@ object PageTransitions {
     fun exitForward(): ExitTransition {
         return slideOutHorizontally(
             animationSpec = Motion.pageExit(),
-            targetOffsetX = { -EXIT_OFFSET_DP * 3 },
+            targetOffsetX = { -(it / 12).coerceAtMost(120) },
         ) + scaleOut(
             animationSpec = Motion.pageExit(),
             targetScale = 0.96f,
@@ -86,7 +83,7 @@ object PageTransitions {
     fun enterBack(): EnterTransition {
         return slideInHorizontally(
             animationSpec = Motion.page(),
-            initialOffsetX = { -BACK_OFFSET_DP * 3 },
+            initialOffsetX = { -(it / 10).coerceAtMost(150) },
         ) + scaleIn(
             animationSpec = Motion.page(),
             initialScale = 0.95f,
@@ -97,7 +94,7 @@ object PageTransitions {
     fun exitBack(): ExitTransition {
         return slideOutHorizontally(
             animationSpec = Motion.pageExit(),
-            targetOffsetX = { EXIT_OFFSET_DP * 3 },
+            targetOffsetX = { (it / 12).coerceAtMost(120) },
         ) + scaleOut(
             animationSpec = Motion.pageExit(),
             targetScale = 0.96f,

@@ -1,44 +1,76 @@
 package com.galstruo.app.ui.screens
 
+import androidx.compose.foundation.selection.toggleable
+import com.galstruo.app.ui.kit.springClickable
+import com.galstruo.app.ui.components.ActionPill
+import androidx.compose.ui.graphics.graphicsLayer
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
-import com.galstruo.app.ui.kit.ScrollTitle
-import com.galstruo.app.ui.kit.contentWidthLimit
-import com.galstruo.app.ui.kit.scrollTitleTopPadding
-import com.galstruo.app.ui.components.pageBackground
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Circle
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Policy
+import androidx.compose.material.icons.rounded.PrivacyTip
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -47,24 +79,28 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -80,41 +116,37 @@ import com.galstruo.app.data.download.DownloadDir
 import com.galstruo.app.data.download.DownloadManager
 import com.galstruo.app.data.emulator.Emulator
 import com.galstruo.app.data.emulator.EmulatorRepository
-import com.galstruo.app.data.local.FavoriteStore
 import com.galstruo.app.data.library.SpoilerGate
 import com.galstruo.app.data.library.VetoStore
+import com.galstruo.app.data.local.FavoriteStore
 import com.galstruo.app.data.network.NetConfig
 import com.galstruo.app.data.tags.ContentTag
 import com.galstruo.app.data.tags.TagGroup
 import com.galstruo.app.data.update.UpdateChecker
-import com.galstruo.app.ui.components.GroupedSection
-import com.galstruo.app.ui.components.AppSectionPanel
-import com.galstruo.app.ui.components.GroupGap
-import com.galstruo.app.ui.components.PlayLoadingIndicator
-import com.galstruo.app.ui.components.OverlayTopBar
-import com.galstruo.app.ui.components.OverlayTopBarWithBackNav
-import com.galstruo.app.ui.components.overlayTopBarHeight
-import com.galstruo.app.ui.theme.AppText
-import com.galstruo.app.ui.theme.Sp
 import com.galstruo.app.ui.components.ColorWheel
-import com.galstruo.app.ui.components.FilterChip
+import com.galstruo.app.ui.components.PreferenceCard
+import com.galstruo.app.ui.components.PreferenceDivider
+import com.galstruo.app.ui.components.PreferenceSection
+import com.galstruo.app.ui.components.StatusBarProtection
+import com.galstruo.app.ui.glass.glassLightField
+import com.galstruo.app.ui.kit.contentWidthLimit
+import com.galstruo.app.ui.theme.DEFAULT_SEED_HUE
+import com.galstruo.app.ui.theme.LocalAppDarkTheme
 import com.galstruo.app.ui.theme.m3RoleColor
-import com.galstruo.app.ui.components.pressScale
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawPlainBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.shapes.Rectangle
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.DisposableEffect
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @OptIn(
     ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class,
     coil.annotation.ExperimentalCoilApi::class,
     androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
 )
@@ -137,7 +169,7 @@ fun ThemeSettingsScreen(
 ) {
     val scope = rememberCoroutineScope()
     var hue by remember(uiSettings.seedHue) {
-        mutableFloatStateOf(if (uiSettings.seedHue in 0..359) uiSettings.seedHue.toFloat() else 212f)
+        mutableFloatStateOf(if (uiSettings.seedHue in 0..359) uiSettings.seedHue.toFloat() else DEFAULT_SEED_HUE)
     }
     // 外部服务配置：本地编辑态，点保存才写回 DataStore
     var netdiskHost by rememberSaveable(uiSettings.netdiskHost) {
@@ -161,9 +193,11 @@ fun ThemeSettingsScreen(
         }
     }
     fun clearCache() {
-        scope.launch(Dispatchers.IO) {
-            Coil.imageLoader(context).diskCache?.clear()
-            Coil.imageLoader(context).memoryCache?.clear()
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                Coil.imageLoader(context).diskCache?.clear()
+                Coil.imageLoader(context).memoryCache?.clear()
+            }
             cacheSizeText = "0 B"
             Toast.makeText(context, "图片缓存已清除", Toast.LENGTH_SHORT).show()
         }
@@ -187,11 +221,14 @@ fun ThemeSettingsScreen(
 
     // 自选下载目录(系统文件夹选择器)
     var dirLabel by remember { mutableStateOf("") }
-    LaunchedEffect(uiSettings.downloadUri) {
-        if (uiSettings.downloadUri.isNotBlank() && !DownloadDir.isSet()) {
-            DownloadDir.update(Uri.parse(uiSettings.downloadUri))
+    var directoryUri by remember(uiSettings.downloadUri) { mutableStateOf(uiSettings.downloadUri) }
+    LaunchedEffect(directoryUri) {
+        if (directoryUri.isNotBlank() && !DownloadDir.isSet()) {
+            DownloadDir.update(Uri.parse(directoryUri))
         }
-        dirLabel = DownloadDir.label
+        dirLabel = withContext(Dispatchers.IO) { DownloadDir.label }.ifBlank {
+            if (directoryUri.isNotBlank()) "自选目录（无法读取名称）" else ""
+        }
     }
     val dirLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -207,7 +244,7 @@ fun ThemeSettingsScreen(
             }
             DownloadDir.update(uri)
             scope.launch { settings.setDownloadUri(uri.toString()) }
-            dirLabel = DownloadDir.label
+            directoryUri = uri.toString()
             Toast.makeText(context, "下载目录已设置", Toast.LENGTH_SHORT).show()
         }
     }
@@ -217,6 +254,7 @@ fun ThemeSettingsScreen(
     var downloadingUpdate by remember { mutableStateOf(false) }
     var updateProgress by remember { mutableStateOf(0) }
     var updateInfo by remember { mutableStateOf<UpdateChecker.ReleaseInfo?>(null) }
+    var updateFailure by remember { mutableStateOf<String?>(null) }
 
     fun checkUpdate() {
         if (checkingUpdate) return
@@ -234,14 +272,16 @@ fun ThemeSettingsScreen(
                         context,
                         if (latest != null && latest.tag == uiSettings.skippedVersion) {
                             "最新版 ${latest.tag} 已跳过,不再提示"
+                        } else if (latest == null) {
+                            "GitHub 最新发布没有可用的 APK 安装包"
                         } else {
-                            "已是最新版本"
+                            "已是最新版本（${latest.tag}）"
                         },
                         Toast.LENGTH_SHORT,
                     ).show()
                 }
             } catch (e: Exception) {
-                Toast.makeText(context, "检查失败:${e.message}", Toast.LENGTH_LONG).show()
+                updateFailure = e.message ?: "网络连接失败"
             } finally {
                 checkingUpdate = false
             }
@@ -349,1225 +389,713 @@ fun ThemeSettingsScreen(
     //
     // 本函数体不再需要 syncStatus / webdavUrl / showGitLogin 等局部变量。
 
-    Box(Modifier.fillMaxSize().background(pageBackground)) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                // 标题也在这个滚动容器里，所以顶部只让出状态栏高度。
-                // 之前是 overlayTopBarHeight()，那是给固定浮层让位 —— 那层就是白条。
-                .padding(top = scrollTitleTopPadding())
-                .padding(horizontal = Sp.gutter)
-                // 平板/大屏限宽：手机上 contentWidthLimit() 是**完全无操作**，
-                // 不引入任何额外布局层；只在 ≥600dp 时把内容收窄并居中，
-                // 避免设置项被拉成一整屏那么宽（行长过长读不下去）。
-                .contentWidthLimit(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // 标题作为滚动内容的第一项
-            ScrollTitle(
-                title = "设置",
-                onBack = onBack,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(Sp.item))
-            GroupedSection(title = "外观与主题") {
-                GroupSubHeading("主色调")
-                // 色轮在面板里居中:面板的 Column 默认左对齐,而色轮是圆形控件,
-                // 左对齐会显得歪。这里显式给一个整宽居中的容器。
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    ColorWheel(
-                        hue = hue,
-                        onHueChange = {
-                            hue = it
-                            scope.launch { settings.setSeedHue(it.toInt()) }
-                        },
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "拖动色轮选择主色,选好后自动关闭跟随壁纸",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(14.dp))
-                // 预设配色:一键套用调好的颜色(点击即生效,自动关闭跟随壁纸)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                ) {
-                    // 预设色相改为 HCT 色相(配色表按 HCT 生成),数值由官方库换算而来,
-                    // 保证点"谷歌蓝"得到的确实是蓝,而不是偏青
-                    listOf(
-                        "谷歌蓝" to 258,
-                        "樱粉" to 5,
-                        "薄荷绿" to 168,
-                        "青紫" to 310,
-                        "珊瑚橙" to 43,
-                        "柠檬黄" to 105,
-                    ).forEach { (name, presetHue) ->
-                        val selected = !uiSettings.dynamicColor && uiSettings.seedHue == presetHue
-                        // 预设圆点颜色直接从调色板取(与点下去后应用的实际配色一致),
-                        // 而不是用 HSV 公式画,避免圆点和实际效果有色差
-                        val presetColor = m3RoleColor(
-                            presetHue.toFloat(),
-                            "primary",
-                            isSystemInDarkTheme(),
-                        )
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .pressScale()
-                                .clickable {
-                                    hue = presetHue.toFloat()
-                                    scope.launch { settings.setSeedHue(presetHue) }
+    var sizing by rememberSaveable { mutableStateOf(false) }
+    if (sizing) {
+        com.galstruo.app.ui.SizeEditor(uiSettings.componentSizes, dismiss = { sizing = false }) { values ->
+            scope.launch { settings.setComponentSizes(values) }
+            sizing = false
+        }
+    }
+    SettingsPages(
+        animationsEnabled = uiSettings.animationsEnabled,
+        glassEnabled = uiSettings.glassEnabled,
+        onBack = onBack,
+        directory = dirLabel,
+        chooseDirectory = { dirLauncher.launch(null) },
+        checkingUpdate = checkingUpdate,
+        checkUpdate = ::checkUpdate,
+    ) { category ->
+        when (category) {
+            SettingsCategory.Appearance -> {
+                SettingsGroup("主色调") {
+                    val supportsWallpaper = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                    val followsWallpaper = supportsWallpaper && uiSettings.dynamicColor
+                    var wheelOpen by rememberSaveable { mutableStateOf(false) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        listOf("谷歌蓝" to 258, "樱粉" to 5, "薄荷绿" to 168,
+                            "青紫" to 310, "珊瑚橙" to 43, "柠檬黄" to 105).forEach { (name, presetHue) ->
+                            val selected = !followsWallpaper && uiSettings.seedHue == presetHue
+                            val swatch = m3RoleColor(presetHue.toFloat(), "primary", LocalAppDarkTheme.current)
+                            Box(Modifier.weight(1f).height(44.dp).springClickable {
+                                hue = presetHue.toFloat()
+                                scope.launch { settings.setSeedHue(presetHue) }
+                            }, contentAlignment = Alignment.Center) {
+                                Box(Modifier.size(31.dp).background(swatch, androidx.compose.foundation.shape.CircleShape),
+                                    contentAlignment = Alignment.Center) {
+                                    Icon(if (selected) Icons.Rounded.Check else Icons.Rounded.Circle, name,
+                                        Modifier.size(18.dp), tint = if (selected) MaterialTheme.colorScheme.onPrimary else swatch)
+                                }
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (followsWallpaper) "系统配色" else "自选色调", Modifier.weight(1f))
+                        ActionPill(onClick = { wheelOpen = !wheelOpen }) { Text(if (wheelOpen) "收起色环" else "自定义") }
+                    }
+                    if (wheelOpen) {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            ColorWheel(
+                                modifier = Modifier.size(166.dp),
+                                hue = hue,
+                                onHueChange = {
+                                    hue = it
+                                    scope.launch { settings.setSeedHue(it.toInt()) }
                                 },
-                        ) {
-                            Box(
-                                Modifier
-                                    .size(34.dp)
-                                    .background(presetColor, CircleShape)
-                                    .border(
-                                        width = if (selected) 3.dp else 0.dp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        shape = CircleShape,
-                                    ),
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                name,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
-                }
-                Spacer(Modifier.height(20.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("跟随壁纸自动取色", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "安卓 12+ 生效,主题色随壁纸变化",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = uiSettings.dynamicColor,
-                        onCheckedChange = { scope.launch { settings.setDynamicColor(it) } },
-                    )
-                }
-            }
-            GroupSubHeading("深色模式")
-            Column(Modifier.fillMaxWidth()) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    ThemeMode.entries.forEachIndexed { index, mode ->
-                        SegmentedButton(
-                            selected = uiSettings.themeMode == mode,
-                            onClick = { scope.launch { settings.setThemeMode(mode) } },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = ThemeMode.entries.size,
-                            ),
-                        ) {
-                            Text(
-                                when (mode) {
-                                    ThemeMode.SYSTEM -> "跟随系统"
-                                    ThemeMode.LIGHT -> "浅色"
-                                    ThemeMode.DARK -> "深色"
-                                }
-                            )
+                    if (supportsWallpaper) {
+                        SettingsToggle("跟随壁纸取色", uiSettings.dynamicColor) {
+                            scope.launch { settings.setDynamicColor(it) }
                         }
                     }
                 }
-            }
-            GroupSubHeading("界面与字体")
-            Column(Modifier.fillMaxWidth()) {
-                // ============================================================
-                // 液态玻璃（用户要求：设置页做开关）
-                // ============================================================
-                //
-                // 玻璃是实时 GPU 效果（RuntimeShader 做边缘折射），
-                // 中低端机上能感知到耗电和掉帧。所以：
-                // 1. 默认关闭，升级后外观不变
-                // 2. 给一个总开关 + 一个"是否到处都用"的分档
-                //
-                // 为什么分两档而不是一个开关：
-                // 导航栏是主要视觉锚点，换成玻璃收益最大；而设置页有
-                // 几十个开关，全部玻璃化会明显增加 GPU 负载。
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("液态玻璃", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "底部导航栏换成磨砂玻璃材质,切换时选中块会弹性滑动。" +
-                                "低端机若感觉耗电变快可以关掉",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = uiSettings.glassEnabled,
-                        onCheckedChange = { scope.launch { settings.setGlassEnabled(it) } },
-                    )
-                }
-                // 用户要求：删掉「开关也用玻璃」这个子选项。
-                // 原因（推测是实际体验）：设置页几十个开关全部玻璃化，
-                // 每个开关都要单独 drawBackdrop（一次 RuntimeShader），
-                // 滚动时 GPU 压力明显，而且开关这种小控件上玻璃效果几乎看不出来。
-                // 玻璃只保留在导航栏 —— 那是主要视觉锚点，收益最大。
-                Spacer(Modifier.height(12.dp))
-                // ============================================================
-                // 平板模式（用户要求：在设置里用按钮开）
-                // ============================================================
-                //
-                // 为什么给一个手动开关，而不是自动按屏幕宽判断：
-                // 1. 折叠屏/分屏会在 600dp 阈值附近**反复切换**布局，
-                //    用户正操作时界面跳变比不适配还难受
-                // 2. 10 寸平板竖屏 ≈ 800dp、横屏 ≈ 1280dp，都该用平板布局；
-                //    而 7 寸小平板竖屏只有 ≈ 600dp，恰好卡在阈值上，
-                //    自动判断会随旋转改动界面
-                // 3. 有人在平板上也更喜欢底部导航，给它留个选择
-                //
-                // 默认关闭 = 升级后外观完全不变。
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("平板模式", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "底部导航改为左侧导航栏,内容区更宽。折叠屏分屏时也建议手动开",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = uiSettings.tabletMode,
-                        onCheckedChange = { scope.launch { settings.setTabletMode(it) } },
-                    )
-                }
-                // 双栏是平板模式的子选项，只有开了平板模式才有意义
-                if (uiSettings.tabletMode) {
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("列表与详情并排", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "宽屏时左侧列表、右侧详情,点作品不用跳页。屏幕窄于 840dp 时自动退回单栏",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = uiSettings.tabletTwoPane,
-                            onCheckedChange = { scope.launch { settings.setTabletTwoPane(it) } },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("界面动画", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "关闭后页面切换、按压缩放等动画全部停止,更省电",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = uiSettings.animationsEnabled,
-                        onCheckedChange = { scope.launch { settings.setAnimationsEnabled(it) } },
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("显示日文原名", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "开启后列表与详情的主标题显示日文原名,中文名作为小字",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = uiSettings.showJapaneseNames,
-                        onCheckedChange = { scope.launch { settings.setShowJapaneseNames(it) } },
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "字体大小",
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.align(Alignment.Start),
-                )
-                Spacer(Modifier.height(8.dp))
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    FontSize.entries.forEachIndexed { index, size ->
-                        SegmentedButton(
-                            selected = uiSettings.fontSize == size,
-                            onClick = { scope.launch { settings.setFontSize(size) } },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = FontSize.entries.size,
-                            ),
-                        ) {
-                            Text(
-                                when (size) {
-                                    FontSize.SMALL -> "小"
-                                    FontSize.NORMAL -> "标准"
-                                    FontSize.LARGE -> "大"
-                                }
-                            )
+                SettingsGroup("深色模式") {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        ThemeMode.entries.forEachIndexed { index, mode ->
+                            SegmentedButton(
+                                selected = uiSettings.themeMode == mode,
+                                onClick = { scope.launch { settings.setThemeMode(mode) } },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = ThemeMode.entries.size,
+                                ),
+                            ) {
+                                Text(
+                                    when (mode) {
+                                        ThemeMode.SYSTEM -> "系统"
+                                        ThemeMode.LIGHT -> "浅色"
+                                        ThemeMode.DARK -> "深色"
+                                    },
+                                    modifier = Modifier.semantics {
+                                        if (mode == ThemeMode.SYSTEM) contentDescription = "跟随系统"
+                                    },
+                                )
+                            }
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "列表样式",
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.align(Alignment.Start),
-                )
-                Spacer(Modifier.height(8.dp))
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    ListStyle.entries.forEachIndexed { index, style ->
-                        SegmentedButton(
-                            selected = uiSettings.listStyle == style,
-                            onClick = { scope.launch { settings.setListStyle(style) } },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = ListStyle.entries.size,
-                            ),
-                        ) {
-                            Text(
-                                when (style) {
-                                    ListStyle.ROW -> "紧凑行"
-                                    ListStyle.GRID -> "海报网格"
-                                }
-                            )
+                SettingsGroup("界面与导航") {
+                    SettingsToggle("液态玻璃", uiSettings.glassEnabled) {
+                        scope.launch { settings.setGlassEnabled(it) }
+                    }
+                    SettingsToggle("平板模式", uiSettings.tabletMode) {
+                        scope.launch { settings.setTabletMode(it) }
+                    }
+                    if (uiSettings.tabletMode) {
+                        SettingsToggle("游戏库双栏", uiSettings.tabletTwoPane) {
+                            scope.launch { settings.setTabletTwoPane(it) }
                         }
                     }
-                }
-            }
-            GroupGap()
-            GroupedSection(title = "内容与显示") {
-                GroupSubHeading("剧透与列表")
-                // 剧透闸门:三档。这是本应用最核心的"防剧透"开关,
-                // 作用在详情页简介与攻略条目上,不是简单隐藏,而是按级别截断
-                Text(
-                    "剧透闸门",
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.align(Alignment.Start),
-                )
-                Text(
-                    SpoilerGate.entries.firstOrNull { it == uiSettings.spoilerGate }?.description.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.Start),
-                )
-                Spacer(Modifier.height(8.dp))
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SpoilerGate.entries.forEachIndexed { index, gate ->
-                        SegmentedButton(
-                            selected = uiSettings.spoilerGate == gate,
-                            onClick = { scope.launch { settings.setSpoilerGate(gate) } },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = SpoilerGate.entries.size,
-                            ),
-                        ) { Text(gate.label) }
+                    SettingsToggle("界面动画", uiSettings.animationsEnabled) {
+                        scope.launch { settings.setAnimationsEnabled(it) }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("列表显示题材标签", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "在列表行里显示内容雷达识别出的标签(只显示前 2 个)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                PreferenceCard {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("页面与组件大小", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        ActionPill(onClick = { sizing = true }, primary = true) { Text("调整") }
                     }
-                    Switch(
-                        checked = uiSettings.showRadarInList,
-                        onCheckedChange = { scope.launch { settings.setShowRadarInList(it) } },
+                }
+                MoreSettings("字体与列表") {
+                    SettingsToggle("显示日文原名", uiSettings.showJapaneseNames) {
+                        scope.launch { settings.setShowJapaneseNames(it) }
+                    }
+                    PreferenceDivider(Modifier.padding(vertical = 12.dp))
+                    Text(
+                        "字体大小",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.align(Alignment.Start),
                     )
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("列表显示我的进度", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "显示已记录时长与我的评分;关闭后行内更紧凑",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = uiSettings.showLibraryMeta,
-                        onCheckedChange = { scope.launch { settings.setShowLibraryMeta(it) } },
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("显示限制级内容", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            // ★ 文案改了。旧文案是「关闭后,列表与搜索里会隐藏 18+ 作品」——
-                            // 只描述了关闭的效果，没有说明**开启需要什么条件**。
-                            // 现在如实写清两件事：需要年龄确认、作品会带 R18 标记。
-                            if (nsfwAgeOk) {
-                                "已通过年龄确认。限制级作品会带 R18 标记显示，可随时关回"
-                            } else {
-                                "开启前需确认已满 18 周岁；默认关闭"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        // ★ checked 读的是 uiSettings.nsfwAllowed（合并判据），不是裸的 showNsfw。
-                        checked = uiSettings.nsfwAllowed,
-                        onCheckedChange = ::onToggleNsfw,
-                    )
-                }
-
-                // 否决标签:勾上的标签会把对应游戏从「发现」与推荐里永久排除。
-                // 这是纯爱党/雷点敏感用户最需要的硬过滤 —— 只要设一次,以后都不会再遇到
-                Spacer(Modifier.height(20.dp))
-                Text(
-                    "一票否决标签",
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.align(Alignment.Start),
-                )
-                Text(
-                    "勾选的标签会把带该标签的作品从「发现」「今日推荐」「猜你喜欢」中永久排除。" +
-                        "标签由简介关键词推断,可能误判 —— 详情页里可以逐个纠正。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.Start),
-                )
-                Spacer(Modifier.height(8.dp))
-                val vetoed by com.galstruo.app.data.library.VetoStore.tags.collectAsStateWithLifecycle()
-                androidx.compose.foundation.layout.FlowRow(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    com.galstruo.app.data.tags.ContentTag.entries
-                        .filter { it.group == com.galstruo.app.data.tags.TagGroup.WARNING }
-                        .forEach { tag ->
-                            val on = vetoed.contains(tag.label)
-                            FilterChip(
-                                label = tag.label,
-                                selected = on,
-                                onClick = { com.galstruo.app.data.library.VetoStore.toggle(tag.label) },
-                            )
-                        }
-                }
-                Spacer(Modifier.height(Sp.item))
-                // ---- 首页显示区块（原「内容」组） ----
-                Text(
-                    "首页显示区块",
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.align(Alignment.Start),
-                )
-                Spacer(Modifier.height(4.dp))
-                HomeSectionSwitch("近期发售", uiSettings.showHomeDaily) {
-                    scope.launch { settings.setShowHomeDaily(it) }
-                }
-                // 以下四项同样使用**客观描述**而不是主观推荐语。
-                //
-                // 原因见 HomeScreen.kt 里「近期发售」那段注释：
-                // 「热门」「猜你喜欢」这类词会让应用从"中立检索工具"
-                // 变成"主动引导用户去取内容"，在法律判断上不利。
-                // 而「社区关注」「随机看看」描述的是数据来源或展示方式，
-                // 是客观事实，不构成应用对内容的推荐。
-                HomeSectionSwitch("评分较高的经典", uiSettings.showHomeHot) {
-                    scope.launch { settings.setShowHomeHot(it) }
-                }
-                HomeSectionSwitch("随机看看", uiSettings.showHomeForYou) {
-                    scope.launch { settings.setShowHomeForYou(it) }
-                }
-                HomeSectionSwitch("最新发行", uiSettings.showHomeLatest) {
-                    scope.launch { settings.setShowHomeLatest(it) }
-                }
-                HomeSectionSwitch("最近浏览", uiSettings.showHomeRecent) {
-                    scope.launch { settings.setShowHomeRecent(it) }
-                }
-                // ============================================================
-                // 「继续游玩」（问题 11）
-                // ============================================================
-                //
-                // ## 用户原话
-                // > 不要这样，首页不要看见继续游玩分类
-                //
-                // ## 处理方式：保留功能，默认关闭，但给出开关
-                // 完全删掉是错的 —— 「从上次停的地方接着玩」本身是正当需求。
-                // 用户真正不满的是它**默认占着首页最上面一块**：
-                // 那个位置该给「近期发售」这类发现型内容，
-                // 而「继续游玩」是纯个人向的，新用户那里还经常是空的。
-                //
-                // 所以：
-                // - `UiSettings.showHomeResume` 默认改成 `false`（新装看不到）
-                // - 老用户已存的值不动（他们可能已经设过，不该被覆盖）
-                // - 想用的人在这里打开，位置就在首页顶部
-                //
-                // 放在「首页显示区块」这一组最后：它和上面四个是同一类东西
-                // （首页某一块的显隐），放一起才符合"这个组是干什么的"的直觉。
-                HomeSectionSwitch("继续游玩", uiSettings.showHomeResume) {
-                    scope.launch { settings.setShowHomeResume(it) }
-                }
-                // 说明默认关的原因。不写这句的话，用户会以为这是 bug
-                // （"为什么我看不到继续游玩了"），而他其实只是没开过。
-                Text(
-                    "默认关闭。开启后首页最上方会显示最近在玩的作品，点一下直接回到上次进度。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
-                )
-            }
-            GroupGap()
-            GroupedSection(title = "网络 · 代理与下载") {
-                GroupSubHeading("代理")
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("使用 HTTP 代理", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "搜索、详情、下载全部走代理,修改立即生效",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = proxyOn,
-                        onCheckedChange = {
-                            proxyOn = it
-                            applyProxy()
-                        },
-                    )
-                }
-                if (proxyOn) {
                     Spacer(Modifier.height(8.dp))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedTextField(
-                            value = proxyHost,
-                            onValueChange = {
-                                proxyHost = it
-                                applyProxy()
-                            },
-                            label = { Text("地址") },
-                            placeholder = { Text("127.0.0.1") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        OutlinedTextField(
-                            value = proxyPort,
-                            onValueChange = {
-                                proxyPort = it.filter { c -> c.isDigit() }.take(5)
-                                applyProxy()
-                            },
-                            label = { Text("端口") },
-                            placeholder = { Text("7890") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.width(110.dp),
-                        )
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        FontSize.entries.forEachIndexed { index, size ->
+                            SegmentedButton(
+                                selected = uiSettings.fontSize == size,
+                                onClick = { scope.launch { settings.setFontSize(size) } },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = FontSize.entries.size,
+                                ),
+                            ) {
+                                Text(
+                                    when (size) {
+                                        FontSize.SMALL -> "小"
+                                        FontSize.NORMAL -> "标准"
+                                        FontSize.LARGE -> "大"
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "游戏库默认布局",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.align(Alignment.Start),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        ListStyle.entries.forEachIndexed { index, style ->
+                            SegmentedButton(
+                                selected = uiSettings.listStyle == style,
+                                onClick = { scope.launch { settings.setListStyle(style) } },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = ListStyle.entries.size,
+                                ),
+                            ) {
+                                Text(
+                                    when (style) {
+                                        ListStyle.ROW -> "单行列表"
+                                        ListStyle.GRID -> "海报网格"
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
-            GroupSubHeading("下载与存储")
-            Column(Modifier.fillMaxWidth()) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("已收藏游戏", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "${favorites.size} 部",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            SettingsCategory.Content -> {
+                SettingsGroup("剧透与列表") {
+                    Text(
+                        uiSettings.spoilerGate.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.Start),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        SpoilerGate.entries.forEachIndexed { index, gate ->
+                            SegmentedButton(
+                                selected = uiSettings.spoilerGate == gate,
+                                onClick = { scope.launch { settings.setSpoilerGate(gate) } },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = SpoilerGate.entries.size,
+                                ),
+                            ) { Text(gate.label) }
+                        }
+                    }
+                    PreferenceDivider(Modifier.padding(vertical = 12.dp))
+                    SettingsToggle("列表显示题材标签", uiSettings.showRadarInList) {
+                        scope.launch { settings.setShowRadarInList(it) }
+                    }
+                    SettingsToggle("列表显示我的进度", uiSettings.showLibraryMeta) {
+                        scope.launch { settings.setShowLibraryMeta(it) }
+                    }
+                    SettingsToggle(
+                        "显示限制级内容",
+                        uiSettings.nsfwAllowed,
+                        if (nsfwAgeOk) null else "仅限年满 18 周岁",
+                        ::onToggleNsfw,
+                    )
+                }
+                val vetoed by VetoStore.tags.collectAsStateWithLifecycle()
+                MoreSettings("屏蔽题材", if (vetoed.isEmpty()) "无" else "已选 " + vetoed.size + " 项") {
+                    Text(
+                        "减少推荐含这些标签的作品。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.Start),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.Top,
+                    ) {
+                        ContentTag.entries
+                            .filter { it.group == TagGroup.WARNING }
+                            .forEach { tag ->
+                                val on = vetoed.contains(tag.label)
+                                FilterChip(
+                                    label = { Text(tag.label) },
+                                    selected = on,
+                                    onClick = { VetoStore.toggle(tag.label) },
+                                )
+                            }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("完成下载", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "$doneCount 个",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                MoreSettings("首页栏目") {
+                    SettingsToggle("近期发售", uiSettings.showHomeDaily) {
+                        scope.launch { settings.setShowHomeDaily(it) }
+                    }
+                    SettingsToggle("精品 galgame", uiSettings.showHomeHot) {
+                        scope.launch { settings.setShowHomeHot(it) }
+                    }
+                    SettingsToggle("猜你喜欢", uiSettings.showHomeForYou) {
+                        scope.launch { settings.setShowHomeForYou(it) }
+                    }
+                    SettingsToggle("继续游玩", uiSettings.showHomeResume) {
+                        scope.launch { settings.setShowHomeResume(it) }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("图片缓存", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            cacheSizeText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            }
+            SettingsCategory.Network -> {
+                SettingsGroup("下载与存储") {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("下载目录", style = MaterialTheme.typography.bodyLarge)
+                            Text(dirLabel.ifBlank { "系统下载文件夹" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        ActionPill(onClick = { dirLauncher.launch(null) }) { Text("更改") }
                     }
-                    TextButton(onClick = ::clearCache) { Text("清除") }
-                }
-                Spacer(Modifier.height(12.dp))
-                // ============================================================
-                // ★ 修：这一行是「超长路径 + 最多两个 TextButton」
-                // ============================================================
-                //
-                // `dirLabel` 的取值来自 `DownloadDir.label` —— 如果是用户自选的
-                // SAF 目录，它是类似
-                // `content://com.android.externalstorage.documents/tree/primary%3AGames`
-                // 这种长串（60~80 字符）。而这里原来是
-                // ```
-                // Column(weight(1f)) { Text("下载目录"); Text("当前:$it") }   // ← 没有 maxLines
-                // if (dirLabel.isNotBlank()) TextButton("恢复默认")
-                // TextButton("选择文件夹")
-                // ```
-                // 没有 `maxLines` → 长 URI 会折成 4~5 行，整行被撑高，
-                // 两个按钮垂直居中浮在中间。更糟的是折行后的 URI 会把
-                // 右侧按钮挤到几乎贴边（Row 压缩非 weight 子项）。
-                //
-                // 修：给路径 `maxLines = 2 + Ellipsis`（路径结尾才是关键，
-                // 但 Ellipsis 截尾比折 5 行可读性高得多），
-                // 并把两个按钮放进 FlowRow 让窄屏自动换行。
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("下载目录", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            dirLabel.takeIf { it.isNotBlank() }?.let { "当前:$it" }
-                                ?: "未选择(默认系统下载文件夹)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        )
-                        // ============================================================
-                        // 目录状态提示
-                        // ============================================================
-                        //
-                        // ## 为什么需要显示状态
-                        // 用户选完目录后，可能发生两件他不知道的事：
-                        // 1. 系统撤销了授权 / 文件夹被删了 → 下载静默失败
-                        // 2. 选的是第三方文件管理器（MT 等）的目录 →
-                        //    引擎解不出真实路径，游戏不会解压到这里
-                        //
-                        // 两种情况用户都不会收到任何提示，只会觉得
-                        // 「功能坏了」。所以把状态直接显示出来。
-                        if (dirLabel.isNotBlank()) {
-                            val usable = remember(dirLabel) {
+                    if (dirLabel.isNotBlank()) {
+                        var usable by remember(directoryUri) { mutableStateOf<Boolean?>(null) }
+                        LaunchedEffect(directoryUri) {
+                            usable = withContext(Dispatchers.IO) {
                                 runCatching { DownloadDir.isUsable(context) }.getOrDefault(false)
                             }
-                            val engineReadable = remember(dirLabel) {
-                                runCatching { DownloadDir.engineReadable }.getOrDefault(false)
-                            }
-                            Text(
-                                when {
-                                    !usable ->
-                                        "⚠ 这个文件夹已不可访问（被删除或授权失效），" +
-                                            "下载会改存到系统下载目录。请重新选择"
-                                    !engineReadable ->
-                                        "⚠ 这个文件夹拿不到真实路径，" +
-                                            "解压出的游戏会存到应用私有目录（仍可在游戏库启动）"
-                                    else -> "✓ 可用 · 下载和解压都会保存到这里"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (usable && engineReadable) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.error
-                                },
-                                modifier = Modifier.padding(top = 2.dp),
-                            )
                         }
-                    }
-                    androidx.compose.foundation.layout.FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (dirLabel.isNotBlank()) {
-                            TextButton(
-                                onClick = {
-                                    DownloadDir.update(null)
-                                    dirLabel = ""
-                                    scope.launch { settings.setDownloadUri("") }
-                                },
-                            ) { Text("恢复默认", maxLines = 1, softWrap = false) }
+                        val engineReadable = remember(directoryUri) {
+                            runCatching { DownloadDir.engineReadable }.getOrDefault(false)
                         }
-                        TextButton(onClick = { dirLauncher.launch(null) }) {
-                            Text("选择文件夹", maxLines = 1, softWrap = false)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                com.galstruo.app.ui.components.PcPackSettingsRow()
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("检查更新", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "当前 ${BuildConfig.VERSION_NAME} · 从 GitHub Releases 更新",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    TextButton(onClick = ::checkUpdate, enabled = !checkingUpdate) {
-                        Text(if (checkingUpdate) "检查中…" else "检查更新")
-                    }
-                }
-            }
-            GroupGap()
-            GroupedSection(title = "账号与服务") {
-                GroupSubHeading("网盘登录")
-                Text(
-                    "夸克 / UC / 天翼 / 百度 / 迅雷 把下载链接放在登录之后，所以要登录一次。" +
-                        "123 / 阿里 / 蓝奏 不需要登录。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(10.dp))
-
-                // 登录状态变化时重组 —— 从资源区登录完回来，这里会立刻变"已登录"
-                val loginVersion by com.galstruo.app.data.netdisk.NetdiskLogin.version
-                    .collectAsStateWithLifecycle()
-
-                // ★ 网盘列表抽到 NetdiskAccountScreen.kt 的 [NetdiskAccountList]。
-                // 「我的」页有独立的「网盘账号」页面，两处必须同一份实现 ——
-                // 否则一边加了新网盘、另一边没加，用户会看到两个不一致的清单。
-                //
-                // 版本号从外面传进去（这里已经 collect 了一份，别重复订阅）。
-                NetdiskAccountList(
-                    loginVersion = loginVersion,
-                    onOpenNetdiskLogin = onOpenNetdiskLogin,
-                )
-
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "登录页是各家官网，账号密码只在官网页面输入。" +
-                        "我们只保存登录后的 Cookie，用 Android Keystore 加密存在本机，不上传任何服务器。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.outline,
-                )
-            }
-            GroupSubHeading("外部服务")
-            Column(Modifier.fillMaxWidth()) {
-                // ---- 网盘解析服务 ----
-                Text("网盘解析服务（可选）", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    "大多数情况下不需要填。123 云盘、阿里云盘、蓝奏云的链接" +
-                        "在本机就能直接解析下载，不用连任何服务器。\n\n" +
-                        "只有夸克、UC、百度、天翼这些「必须登录才能取直链」的网盘才需要服务端 —— " +
-                        "即使填了，它们也要求你自己的网盘账号在上述服务里登着。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = netdiskHost,
-                    onValueChange = { netdiskHost = it },
-                    label = { Text("自建解析服务地址（一般不用填）") },
-                    placeholder = { Text("http://192.168.1.10:6400") },
-                    supportingText = {
                         Text(
                             when {
-                                netdiskHost.isBlank() ->
-                                    "未填。本地解析已覆盖 123 / 阿里 / 蓝奏"
-                                probeResult != null -> probeResult!!
-                                else -> "填了就只用它，不再走公共实例"
+                                usable == null -> "正在检查目录…"
+                                usable == false ->
+                                    "文件夹不可用，已改存系统下载目录。请重新选择。"
+                                !engineReadable ->
+                                    "解压后保存在应用内，可从游戏库启动。"
+                                else -> "下载和解压均保存到此处"
                             },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = when {
-                                probeResult?.startsWith("✓") == true ->
-                                    MaterialTheme.colorScheme.primary
-                                probeResult?.startsWith("✗") == true ->
-                                    MaterialTheme.colorScheme.error
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                // ============================================================
-                // ★ 修：这一行最多有 3 个 TextButton 挤在 Arrangement.End
-                // ============================================================
-                //
-                // 「恢复默认」+「测试连接」+「保存」= 86 + 86 + 62 = 234dp。
-                // 设置页内容宽 = 360 − 左右 gutter 16×2 = 328dp。
-                // 234dp 塞得下，但：
-                // - 字体放大档 = LARGE 时文字宽 ×1.15 → 268dp，逼近边界
-                // - 加上 M3 TextButton 左右各 8dp 的 minimumInteractiveComponentSize
-                //   外扩（视觉不外扩但**占位外扩**），实际占用约 282dp
-                // → 已经贴到右边；再叠一层系统无障碍字号放大就**溢出屏幕**，
-                //   「保存」会被裁掉（而它是这一块唯一的提交动作）。
-                //
-                // 改成 `horizontalScroll` + 左对齐：
-                // 窄的时候可以横滑看到全部三个；宽的时候因为用 Start 对齐，
-                // 按钮组贴左而不是悬在右半边，读起来也是「设置项 → 动作」的自然顺序。
-                // 为什么从 End 改成 Start：End 对齐在横滑容器里会失去意义
-                // （容器宽度就是内容宽度，End 和 Start 看起来一样），
-                // 但对齐语义要显式写清楚，避免以后有人以为是 bug。
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (netdiskHost.isNotBlank()) {
-                        TextButton(
-                            onClick = {
-                                netdiskHost = ""
-                                probeResult = null
-                                scope.launch { settings.setNetdiskHost("") }
-                            },
-                        ) { Text("恢复默认", maxLines = 1, softWrap = false) }
-                    }
-                    // 测试连接：填完能立刻知道通不通，不用等真正下载才发现
-                    TextButton(
-                        enabled = !probing,
-                        onClick = {
-                            scope.launch {
-                                probing = true
-                                probeResult = null
-                                val r = com.galstruo.app.data.netdisk.NetdiskProbe.probe(netdiskHost)
-                                probeResult = when (r) {
-                                    is com.galstruo.app.data.netdisk.NetdiskProbe.Result.Ok ->
-                                        "✓ 连接正常（${r.latencyMs}ms）"
-                                    is com.galstruo.app.data.netdisk.NetdiskProbe.Result.ServiceError ->
-                                        "✗ ${r.hint}"
-                                    is com.galstruo.app.data.netdisk.NetdiskProbe.Result.Unreachable ->
-                                        "✗ ${r.reason}"
-                                }
-                                probing = false
-                            }
-                        },
-                    ) {
-                        Text(if (probing) "测试中…" else "测试连接", maxLines = 1, softWrap = false)
-                    }
-                    TextButton(
-                        onClick = {
-                            scope.launch {
-                                settings.setNetdiskHost(netdiskHost)
-                                Toast.makeText(context, "已保存", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                    ) { Text("保存", maxLines = 1, softWrap = false) }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                // ---- NextMoe 密钥 ----
-                Text("NextMoe 应用密钥", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    "不填也能用（匿名每分钟 30 次）。填入 nmk_ 开头的密钥可提到每分钟 60 次、" +
-                        "每天 5 万次，首页频道能加载更多。密钥只存本机，不会上传。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = nextMoeKey,
-                    onValueChange = { nextMoeKey = it },
-                    label = { Text("应用密钥") },
-                    placeholder = { Text("nmk_live_...") },
-                    supportingText = {
-                        Text(
-                            if (nextMoeKey.isBlank()) "匿名模式（30 次/分）"
-                            else "已配置（点保存生效，60 次/分）",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    if (nextMoeKey.isNotBlank()) {
-                        TextButton(
-                            onClick = {
-                                nextMoeKey = ""
-                                scope.launch { settings.setNextMoeKey("") }
-                            },
-                        ) { Text("清除") }
-                    }
-                    TextButton(
-                        onClick = {
-                            scope.launch {
-                                settings.setNextMoeKey(nextMoeKey)
-                                Toast.makeText(context, "已保存", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                    ) { Text("保存") }
-                }
-            }
-            GroupSubHeading("云同步")
-            Column(Modifier.fillMaxWidth()) {
-                // ============================================================
-                // GitHub:设备码登录,数据存私有 Gist
-                // ============================================================
-                //
-                // ★ 这一块的实现已经抽到 GithubSyncScreen.kt 的 [GithubSyncBlock]。
-                //
-                // 为什么抽走而不是留在这里：
-                // 「我的」页现在有独立的「GitHub 同步」页面，它和设置页这里是
-                // **同一件事的两个入口**。如果两处各写一份，改一处文案/加一个开关
-                // 另一处就漂了 —— 而且登录/退出这两个对话框的状态也会有两套。
-                //
-                // 抽成 @Composable 函数后，对话框状态（登录框 / 退出确认）
-                // 跟着块自己走，调用方只负责摆放位置。
-                GithubSyncBlock(
-                    settings = settings,
-                    uiSettings = uiSettings,
-                    scope = scope,
-                )
-                Spacer(Modifier.height(12.dp))
-                // WebDAV:通用网盘协议(坚果云等),备份存到自己的网盘
-                //
-                // ★ 同样抽到 WebdavSyncScreen.kt 的 [WebdavSyncBlock]。
-                // 「我的」页有独立的「WebDAV 同步」页面，两处必须同一份实现 ——
-                // 尤其是「边输边存」和「测试连接」的判定条件，各写一份必然漂移。
-                WebdavSyncBlock(
-                    settings = settings,
-                    uiSettings = uiSettings,
-                    scope = scope,
-                )
-                Spacer(Modifier.height(12.dp))
-                // 手动同步与状态
-                //
-                // ★ 同样抽到 GithubSyncScreen.kt 的 [SyncStatusBlock]。
-                // 「立即同步」和「从云端恢复」是云同步共用的两个动作，
-                // 独立页（GitHub / WebDAV 两页）和设置页都调这一个块。
-                SyncStatusBlock(scope = scope)
-            }
-            GroupGap()
-            GroupedSection(title = "模拟器与权限") {
-                // ============================================================
-                // 「存储」权限（targetSdk 28 之后所有安卓版本都需要）
-                //
-                // ## 为什么需要
-                // 引擎是原生代码，只认真实文件路径。没有存储权限，会导致：
-                // - KRKR/ONS 无法解压到 SD 卡上的模拟器目录
-                // - 引擎无法读 SD 卡上的游戏
-                // - 下载没法直接写进用户自选的目录
-                // - 用户看到的现象是「能启动但黑屏」或「游戏不在列表里」
-                //
-                // ## targetSdk 28 之后
-                // 应用以 targetSdk 28 运行，所有安卓版本都走旧式存储，
-                // 普通的 READ/WRITE_EXTERNAL_STORAGE 就够了（系统里叫「存储」
-                // 或「文件和媒体」）。判断统一用 hasStorageAccess()，
-                // 安卓 11+ 上老用户开过的「所有文件访问」也算已授权。
-                //
-                // ## 按钮怎么走
-                // 先直接弹系统权限框；如果用户之前勾过「不再询问」
-                // （弹框不会再出现），就改成跳「本应用详情」页让用户手动开。
-                val hasAllFiles = remember { mutableStateOf(
-                    com.galstruo.app.ui.onboarding.hasStorageAccess(context)
-                ) }
-                val storagePermDenied = remember { mutableStateOf(false) }
-                val storagePermActivity = remember(context) {
-                    var c: android.content.Context? = context
-                    while (c is android.content.ContextWrapper && c !is android.app.Activity) {
-                        c = c.baseContext
-                    }
-                    c as? android.app.Activity
-                }
-                val storagePermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-                    androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
-                ) { _ ->
-                    hasAllFiles.value = com.galstruo.app.ui.onboarding.hasStorageAccess(context)
-                    if (!hasAllFiles.value) {
-                        val act = storagePermActivity
-                        // 两个权限都不再给解释机会 = 用户勾了「不再询问」，弹框已经失效
-                        storagePermDenied.value = act != null &&
-                            com.galstruo.app.ui.onboarding.STORAGE_PERMISSIONS.none {
-                                act.shouldShowRequestPermissionRationale(it)
-                            }
-                    }
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "存储权限",
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                        Text(
-                            if (hasAllFiles.value) {
-                                "已授权 · 引擎可以读写手机存储"
-                            } else {
-                                "未授权 · 下载到自选目录、KRKR/ONS 解压、" +
-                                    "引擎读取 SD 卡上的游戏都会失败。" +
-                                    "点右边按钮授权"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (hasAllFiles.value) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (usable == null || (usable == true && engineReadable)) {
+                                MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.error
                             },
+                            modifier = Modifier.padding(top = 2.dp),
                         )
                     }
-                    Spacer(Modifier.width(8.dp))
-                    TextButton(
-                        enabled = !hasAllFiles.value,
-                        onClick = {
-                            if (storagePermDenied.value) {
-                                // 弹框已失效：去「本应用详情 → 权限」手动开
-                                val opened = runCatching {
-                                    context.startActivity(
-                                        android.content.Intent(
-                                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                            android.net.Uri.parse("package:" + context.packageName),
-                                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    )
-                                }.isSuccess
-                                if (!opened) {
-                                    // 极少数 ROM 没有详情页，退到系统设置首页
-                                    runCatching {
+                    if (dirLabel.isNotBlank()) {
+                        ActionPill(onClick = {
+                            DownloadDir.update(null)
+                            directoryUri = ""
+                            dirLabel = ""
+                            scope.launch { settings.setDownloadUri("") }
+                        }) { Text("恢复默认") }
+                    }
+                    PreferenceDivider(Modifier.padding(vertical = 12.dp))
+                    com.galstruo.app.ui.components.PcPackSettingsRow()
+                }
+                SettingsGroup("数据与缓存") {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        contentPadding = PaddingValues(0.dp),
+                        supportingContent = { Text(cacheSizeText) },
+                        trailingContent = { ActionPill(onClick = ::clearCache) { Text("清除缓存") } },
+                    ) { Text("图片缓存") }
+                    Text(
+                        "收藏 ${favorites.size} 部 · 已下载 $doneCount 个",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                MoreSettings("网络代理", if (proxyOn) "已开启" else "关闭") {
+                    SettingsToggle("使用 HTTP 代理", proxyOn) {
+                        proxyOn = it
+                        applyProxy()
+                    }
+                    if (proxyOn) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedTextField(
+                                value = proxyHost,
+                                onValueChange = {
+                                    proxyHost = it
+                                    applyProxy()
+                                },
+                                label = { Text("地址") },
+                                placeholder = { Text("127.0.0.1") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            OutlinedTextField(
+                                value = proxyPort,
+                                onValueChange = {
+                                    proxyPort = it.filter { c -> c.isDigit() }.take(5)
+                                    applyProxy()
+                                },
+                                label = { Text("端口") },
+                                placeholder = { Text("7890") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.width(110.dp),
+                            )
+                        }
+                    }
+                }
+                SettingsGroup("应用更新") {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("GalAether", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "${BuildConfig.VERSION_NAME} · GitHub Releases",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        ActionPill(primary = true, onClick = ::checkUpdate, enabled = !checkingUpdate) {
+                            Text(if (checkingUpdate) "检查中…" else "检查更新")
+                        }
+                    }
+                }
+            }
+            SettingsCategory.Accounts -> {
+                MoreSettings("网盘账号", "登录管理") {
+                    Text(
+                        "夸克、UC、天翼、百度和迅雷需登录后下载。123、阿里和蓝奏无需登录。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+
+                    // 登录状态变化时重组 —— 从资源区登录完回来，这里会立刻变"已登录"
+                    val loginVersion by com.galstruo.app.data.netdisk.NetdiskLogin.version
+                        .collectAsStateWithLifecycle()
+
+                    // ★ 网盘列表抽到 NetdiskAccountScreen.kt 的 [NetdiskAccountList]。
+                    // 「我的」页有独立的「网盘账号」页面，两处必须同一份实现 ——
+                    // 否则一边加了新网盘、另一边没加，用户会看到两个不一致的清单。
+                    //
+                    // 版本号从外面传进去（这里已经 collect 了一份，别重复订阅）。
+                    NetdiskAccountList(
+                        loginVersion = loginVersion,
+                        onOpenNetdiskLogin = onOpenNetdiskLogin,
+                    )
+
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "请在网盘官网输入账号和密码。登录后的 Cookie 仅加密保存在本机，不会上传。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                MoreSettings("网盘解析服务", if (netdiskHost.isBlank()) "默认" else "自定义") {
+                    OutlinedTextField(
+                        value = netdiskHost,
+                        onValueChange = { netdiskHost = it },
+                        label = { Text("自建服务地址（选填）") },
+                        placeholder = { Text("http://192.168.1.10:6400") },
+                        supportingText = {
+                            Text(
+                                when {
+                                    netdiskHost.isBlank() ->
+                                        "留空使用默认服务"
+                                    probeResult != null -> probeResult!!
+                                    else -> "填了就只用它，不再走公共实例"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = when {
+                                    probeResult?.startsWith("✓") == true ->
+                                        MaterialTheme.colorScheme.primary
+                                    probeResult?.startsWith("✗") == true ->
+                                        MaterialTheme.colorScheme.error
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (netdiskHost.isNotBlank()) {
+                            ActionPill(
+                                onClick = {
+                                    netdiskHost = ""
+                                    probeResult = null
+                                    scope.launch { settings.setNetdiskHost("") }
+                                },
+                            ) { Text("恢复默认", maxLines = 1, softWrap = false) }
+                        }
+                        // 测试连接：填完能立刻知道通不通，不用等真正下载才发现
+                        ActionPill(
+                            enabled = !probing,
+                            onClick = {
+                                scope.launch {
+                                    probing = true
+                                    probeResult = null
+                                    val r = com.galstruo.app.data.netdisk.NetdiskProbe.probe(netdiskHost)
+                                    probeResult = when (r) {
+                                        is com.galstruo.app.data.netdisk.NetdiskProbe.Result.Ok ->
+                                            "✓ 连接正常（${r.latencyMs}ms）"
+                                        is com.galstruo.app.data.netdisk.NetdiskProbe.Result.ServiceError ->
+                                            "✗ ${r.hint}"
+                                        is com.galstruo.app.data.netdisk.NetdiskProbe.Result.Unreachable ->
+                                            "✗ ${r.reason}"
+                                    }
+                                    probing = false
+                                }
+                            },
+                        ) {
+                            Text(if (probing) "测试中…" else "测试连接", maxLines = 1, softWrap = false)
+                        }
+                        ActionPill(
+                            onClick = {
+                                scope.launch {
+                                    settings.setNetdiskHost(netdiskHost)
+                                    Toast.makeText(context, "已保存", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        ) { Text("保存", maxLines = 1, softWrap = false) }
+                    }
+                }
+                MoreSettings("NextMoe 密钥", if (uiSettings.nextMoeKey.isBlank()) "未设置" else "已保存") {
+                    OutlinedTextField(
+                        value = nextMoeKey,
+                        onValueChange = { nextMoeKey = it },
+                        label = { Text("应用密钥") },
+                        placeholder = { Text("nmk_live_...") },
+                        supportingText = {
+                            Text(
+                                if (nextMoeKey.isBlank()) "可选，留空匿名使用"
+                                else "保存后生效",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        if (nextMoeKey.isNotBlank()) {
+                            ActionPill(
+                                onClick = {
+                                    nextMoeKey = ""
+                                    scope.launch { settings.setNextMoeKey("") }
+                                },
+                            ) { Text("清除") }
+                        }
+                        ActionPill(
+                            onClick = {
+                                scope.launch {
+                                    settings.setNextMoeKey(nextMoeKey)
+                                    Toast.makeText(context, "已保存", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        ) { Text("保存") }
+                    }
+                }
+                MoreSettings("云同步", "GitHub · WebDAV") {
+                    GithubSyncBlock(settings = settings, uiSettings = uiSettings, scope = scope)
+                    Spacer(Modifier.height(12.dp))
+                    WebdavSyncBlock(settings = settings, uiSettings = uiSettings, scope = scope)
+                    Spacer(Modifier.height(12.dp))
+                    SyncStatusBlock(scope = scope)
+                }
+            }
+            SettingsCategory.Emulators -> {
+                SettingsGroup("系统权限") {
+                    val hasAllFiles = remember { mutableStateOf(
+                        com.galstruo.app.ui.onboarding.hasStorageAccess(context)
+                    ) }
+                    val storagePermDenied = remember { mutableStateOf(false) }
+                    val storagePermActivity = remember(context) {
+                        var c: android.content.Context? = context
+                        while (c is android.content.ContextWrapper && c !is android.app.Activity) {
+                            c = c.baseContext
+                        }
+                        c as? android.app.Activity
+                    }
+                    val storagePermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+                    ) { _ ->
+                        hasAllFiles.value = com.galstruo.app.ui.onboarding.hasStorageAccess(context)
+                        if (!hasAllFiles.value) {
+                            val act = storagePermActivity
+                            // 两个权限都不再给解释机会 = 用户勾了「不再询问」，弹框已经失效
+                            storagePermDenied.value = act != null &&
+                                com.galstruo.app.ui.onboarding.STORAGE_PERMISSIONS.none {
+                                    act.shouldShowRequestPermissionRationale(it)
+                                }
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "存储权限",
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Text(
+                                if (hasAllFiles.value) {
+                                    "已授权 · 引擎可以读写手机存储"
+                                } else {
+                                    "自选下载目录、解压和读取 SD 卡游戏需要此权限"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (hasAllFiles.value) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                },
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        ActionPill(
+                            enabled = !hasAllFiles.value,
+                            onClick = {
+                                if (storagePermDenied.value) {
+                                    // 弹框已失效：去「本应用详情 → 权限」手动开
+                                    val opened = runCatching {
                                         context.startActivity(
-                                            android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
-                                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            android.content.Intent(
+                                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                android.net.Uri.parse("package:" + context.packageName),
+                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }.isSuccess
+                                    if (!opened) {
+                                        // 极少数 ROM 没有详情页，退到系统设置首页
+                                        runCatching {
+                                            context.startActivity(
+                                                android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
+                                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    runCatching {
+                                        storagePermLauncher.launch(
+                                            com.galstruo.app.ui.onboarding.STORAGE_PERMISSIONS.toList().toTypedArray()
                                         )
                                     }
                                 }
-                            } else {
-                                runCatching {
-                                    storagePermLauncher.launch(
-                                        com.galstruo.app.ui.onboarding.STORAGE_PERMISSIONS.toList().toTypedArray()
-                                    )
+                            },
+                        ) {
+                            Text(
+                                when {
+                                    hasAllFiles.value -> "已开启"
+                                    storagePermDenied.value -> "去系统设置"
+                                    else -> "去授权"
                                 }
-                            }
-                        },
-                    ) {
-                        Text(
-                            when {
-                                hasAllFiles.value -> "已开启"
-                                storagePermDenied.value -> "去系统设置"
-                                else -> "去授权"
-                            }
-                        )
+                            )
+                        }
+                    }
+                    // ============================================================
+                    // 从系统设置返回时刷新授权状态
+                    // ============================================================
+                    //
+                    // LaunchedEffect(Unit) 只在首次组合时跑一次：用户去系统设置开了权限
+                    // 再返回，状态不会更新，会以为没生效。LifecycleResumeEffect 专门为
+                    // "从别的界面返回时刷新"设计，会自动处理生命周期。
+                    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+                        hasAllFiles.value = com.galstruo.app.ui.onboarding.hasStorageAccess(context)
+                        if (hasAllFiles.value) storagePermDenied.value = false
+                        onPauseOrDispose { }
                     }
                 }
-                // ============================================================
-                // 从系统设置返回时刷新授权状态
-                // ============================================================
-                //
-                // LaunchedEffect(Unit) 只在首次组合时跑一次：用户去系统设置开了权限
-                // 再返回，状态不会更新，会以为没生效。LifecycleResumeEffect 专门为
-                // "从别的界面返回时刷新"设计，会自动处理生命周期。
-                androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
-                    hasAllFiles.value = com.galstruo.app.ui.onboarding.hasStorageAccess(context)
-                    if (hasAllFiles.value) storagePermDenied.value = false
-                    onPauseOrDispose { }
-                }
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                Spacer(Modifier.height(12.dp))
-
-                EmulatorRepository.list.forEach { emulator ->
-                    val busy = emulatorBusy == emulator.name
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    emulator.name,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                )
-                                if (installedEmulators[emulator.name] == true) {
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        "已安装",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                            }
-                            Text(
-                                "${emulator.desc}\n${emulator.version} · ${emulator.source}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (busy) {
-                                LinearProgressIndicator(
-                                    progress = { emulatorProgress / 100f },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 8.dp),
-                                )
-                                Text(
-                                    "正在下载 $emulatorProgress%",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                MoreSettings("外部模拟器", emulatorBusy?.let { "下载中" } ?: "管理") {
+                    EmulatorRepository.list.forEachIndexed { index, emulator ->
+                        if (index > 0) {
+                            PreferenceDivider(Modifier.padding(vertical = 12.dp))
                         }
-                        Spacer(Modifier.width(8.dp))
+                        val busy = emulatorBusy == emulator.name
+                        Text(emulator.name, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "${emulator.desc}\n${emulator.version} · ${emulator.source}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         if (busy) {
-                            TextButton(onClick = {}, enabled = false) { Text("下载中") }
-                        } else if (emulator.apkUrl != null) {
-                            TextButton(onClick = { installEmulator(emulator) }) { Text("下载安装") }
-                        } else {
-                            // 没有直链的模拟器:打开第三方下载页(浏览器)
-                            TextButton(onClick = {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse(emulator.pageUrl)),
-                                )
-                            }) { Text("打开下载页") }
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                }
-            }
-            GroupGap()
-            GroupedSection(title = "关于与法律") {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("隐私政策", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "不注册账号、不收集个人信息,点击查看全文",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    TextButton(onClick = { showPrivacy = true }) { Text("查看") }
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("法律与许可", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "免责声明 · 用户协议 · 隐私政策 · 开源许可 · 字体授权",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                        )
-                    }
-                    TextButton(
-                        onClick = {
-                            // 有导航路由就去二级页面（完整文本）；
-                            // 没有就退回老的 Dialog（详情页复用时的兼容路径）
-                            if (onOpenLegal != null) onOpenLegal() else showLicense = true
-                        },
-                    ) { Text("查看") }
-                }
-                if (onOpenDeveloper != null) {
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("开发者", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "NZNMC · KurumiEstrella",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            LinearProgressIndicator(
+                                progress = { emulatorProgress / 100f },
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                             )
                         }
-                        TextButton(onClick = onOpenDeveloper) { Text("查看") }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                when {
+                                    busy -> "正在下载 $emulatorProgress%"
+                                    installedEmulators[emulator.name] == true -> "已安装"
+                                    else -> ""
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (emulator.apkUrl != null) {
+                                ActionPill(primary = true, enabled = !busy, onClick = { installEmulator(emulator) }) {
+                                    Text(if (busy) "下载中" else "下载安装")
+                                }
+                            } else {
+                                ActionPill(onClick = {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(emulator.pageUrl)))
+                                }) { Text("打开下载页") }
+                            }
+                        }
                     }
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("免责声明", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "版权与合规说明,点击查看全文",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    TextButton(onClick = { showDisclaimer = true }) { Text("查看") }
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("开发信息", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "版本 · 包名 · 构建与数据来源等",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    TextButton(onClick = { showDevInfo = true }) { Text("查看") }
                 }
             }
-            GroupGap()
+            SettingsCategory.About -> {
+                SettingsLinks(listOf(
+                    SettingsLink("隐私政策", "个人信息与本地数据", Icons.Rounded.PrivacyTip) { showPrivacy = true },
+                    SettingsLink("法律与许可", "用户协议、开源许可与字体授权", Icons.Rounded.Description) {
+                        if (onOpenLegal != null) onOpenLegal() else showLicense = true
+                    },
+                    SettingsLink("免责声明", "版权与合规说明", Icons.Rounded.Policy) { showDisclaimer = true },
+                ))
+                SettingsLinks(listOfNotNull(
+                    onOpenDeveloper?.let {
+                        SettingsLink("开发者", "NZNMC · KurumiEstrella", Icons.Rounded.Code, action = it)
+                    },
+                    SettingsLink("开发信息", "GalAether ${BuildConfig.VERSION_NAME} · 构建与数据来源", Icons.Rounded.Info) {
+                        showDevInfo = true
+                    },
+                ))
+            }
         }
-        // 悬浮顶栏:与其他页面同一个组件,保证返回键位置与视觉一致。
-        // 放在滚动 Column 之后,所以内容会从它底下滚过去。
     }
+    // 检查失败时保留明确状态和重试入口，不再只给一个一闪而过的 Toast。
+    updateFailure?.let { reason ->
+        AlertDialog(
+            onDismissRequest = { updateFailure = null },
+            title = { Text("检查更新失败") },
+            text = {
+                Text(
+                    "暂时无法读取 GitHub 的最新发布。请检查网络或代理后重试。\n\n$reason",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        updateFailure = null
+                        checkUpdate()
+                    },
+                ) { Text("重试") }
+            },
+            dismissButton = {
+                TextButton(onClick = { updateFailure = null }) { Text("关闭") }
+            },
+        )
+    }
+
     // 发现新版本弹窗(下载带进度,失败可用浏览器兜底)
     updateInfo?.let { info ->
         AlertDialog(
@@ -1585,8 +1113,9 @@ fun ThemeSettingsScreen(
                         if (info.notes.isBlank()) "本次更新无说明" else plainNotes(info.notes),
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier
-                            .verticalScroll(rememberScrollState())
-                            .heightIn(max = 260.dp),
+                            .weight(1f, fill = false)
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState()),
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         TextButton(
@@ -1619,7 +1148,7 @@ fun ThemeSettingsScreen(
                             downloadingUpdate = true
                             updateProgress = 0
                             try {
-                                val apk = UpdateChecker.downloadApk(info.apkUrl) { updateProgress = it }
+                                val apk = UpdateChecker.downloadApk(info) { updateProgress = it }
                                 Toast.makeText(
                                     context, "下载完成,正在打开安装…", Toast.LENGTH_SHORT,
                                 ).show()
@@ -1639,10 +1168,10 @@ fun ThemeSettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = {
-                    // 兜底:用浏览器直接打开下载链接
+                    // 浏览器保留官方直连备用。
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.apkUrl)))
                     updateInfo = null
-                }) { Text("浏览器下载") }
+                }, enabled = !downloadingUpdate) { Text("浏览器下载") }
             },
         )
     }
@@ -1651,7 +1180,7 @@ fun ThemeSettingsScreen(
         AlertDialog(
             onDismissRequest = { showPrivacy = false },
             title = { Text("隐私政策") },
-            text = { Text(PRIVACY_TEXT) },
+            text = { Text(PRIVACY_TEXT, modifier = Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 TextButton(onClick = { showPrivacy = false }) { Text("知道了") }
             },
@@ -1662,7 +1191,7 @@ fun ThemeSettingsScreen(
         AlertDialog(
             onDismissRequest = { showLicense = false },
             title = { Text("开源许可") },
-            text = { Text(LICENSE_TEXT) },
+            text = { Text(LICENSE_TEXT, modifier = Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 TextButton(onClick = { showLicense = false }) { Text("知道了") }
             },
@@ -1673,7 +1202,7 @@ fun ThemeSettingsScreen(
         AlertDialog(
             onDismissRequest = { showDisclaimer = false },
             title = { Text("免责声明") },
-            text = { Text(DISCLAIMER_TEXT) },
+            text = { Text(DISCLAIMER_TEXT, modifier = Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 TextButton(onClick = { showDisclaimer = false }) { Text("知道了") }
             },
@@ -1701,6 +1230,7 @@ fun ThemeSettingsScreen(
                         append("· 鲲galgame(kungal.com)— 网盘资源\n")
                         append("· SearchGal — 多资源站聚合\n")
                     },
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
@@ -1744,7 +1274,7 @@ fun ThemeSettingsScreen(
                 )
             },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(
                         // ★ 文本来自 NsfwPolicy.CONFIRM_BODY —— 唯一来源。
                         // 详情页的页内解锁对话框用的是同一份，
@@ -1818,57 +1348,248 @@ private const val PRIVACY_TEXT =
         "云同步(可选):只有你主动开启后,备份数据(收藏、历史、下载记录、设置)才会发送到你自己的 GitHub 私有 Gist 或 WebDAV 网盘。GitHub 令牌与网盘密码只保存在本机,不会写入任何备份文件。手动导出的备份文件同样不含任何密码。\n\n" +
         "如在设置中启用了网络代理,应用的全部网络请求将按你的配置转发。"
 
-/**
- * 分组内的**小标题**：在一个 `GroupedSection` 里再切出子区块。
- *
- * ## 为什么需要它（而不是嵌套 GroupedSection）
- * 设置页原本是 12 个同权重的 `GroupedSection` 一路平铺：外观三组、内容两组、
- * 网络两组、账号三组、模拟器、关于。12 个平级卡片等于没有层级，
- * 用户扫下来只看到一条长带子，找不到「外观在哪、账号在哪」——
- * 这就是「排版有点乱」最直接的来源。
- *
- * 现在收敛成 6 个组，组内用本组件切子区块，形成
- * **组（`AppText.meta` / 次要色 / 卡片外）> 子区块（`AppText.section` / 主色 / 卡片内）> 设置行**
- * 三级，一眼分得清。
- *
- * ## 为什么是"把组头换成小标题"而不是"把一个组搬进另一个组"
- * 后者要精确数清花括号配平，少一个 `}` 就会连环报
- * `Expecting a top level declaration`，而且错位不落在改动处、会漂到文件末尾。
- * 这里的做法是**三行换一行**：
- * ```
- *             }            ← 上一组的闭合
- *             GroupGap()
- *            GroupedSection(title = "深色模式") {   ← 下一组的开头
- * ```
- * 换成
- * ```
- *             }            ← 上一组的闭合保留
- *             GroupSubHeading("深色模式")
- * ```
- * 净减少一个 `{`、一个 `}`，**配平不变**，且闭合括号一个都不用动。
- */
-@Composable
-private fun GroupSubHeading(text: String) {
-    Text(
-        text,
-        style = AppText.section,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = Sp.section, bottom = Sp.base),
-    )
+private enum class SettingsCategory(val title: String, val subtitle: String, val icon: ImageVector) {
+    Appearance("外观与主题", "配色、深色模式与字体", Icons.Rounded.Palette),
+    Content("内容与显示", "剧透保护与列表显示", Icons.Rounded.Visibility),
+    Network("网络与下载", "下载、PC 运行包与缓存", Icons.Rounded.CloudDownload),
+    Accounts("账号与服务", "网盘、解析与云同步", Icons.Rounded.Cloud),
+    Emulators("模拟器与权限", "存储权限与模拟器安装", Icons.Rounded.Devices),
+    About("关于与法律", "开发者信息与开源许可", Icons.Rounded.Info),
 }
 
-/** 首页区块开关行:一行一个区块,Switch 控制显示/隐藏 */
+private data class SettingsLink(
+    val title: String,
+    val summary: String,
+    val icon: ImageVector,
+    val enabled: Boolean = true,
+    val action: () -> Unit,
+)
+
+// 设置页单独使用 Expressive 的形状和动效，沿用应用的色板与字号，不影响其他路由。
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun HomeSectionSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
+private fun SettingsPages(
+    animationsEnabled: Boolean,
+    glassEnabled: Boolean,
+    onBack: () -> Unit,
+    directory: String,
+    chooseDirectory: () -> Unit,
+    checkingUpdate: Boolean,
+    checkUpdate: () -> Unit,
+    detail: @Composable (SettingsCategory) -> Unit,
+) {
+    var current by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
+    val menuScroll = rememberScrollState()
+    BackHandler(enabled = current != null) { current = null }
+    MaterialExpressiveTheme(
+        colorScheme = MaterialTheme.colorScheme,
+        typography = MaterialTheme.typography,
+        shapes = MaterialTheme.shapes,
+        motionScheme = MotionScheme.expressive(),
+    ) {
+        val canvas = MaterialTheme.colorScheme.surfaceContainerLowest
+        AnimatedContent(
+            targetState = current,
+            modifier = Modifier.fillMaxSize().background(canvas),
+            transitionSpec = {
+                if (!animationsEnabled) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    val direction = if (targetState == null) -1 else 1
+                    val enter = slideInHorizontally(com.galstruo.app.ui.theme.Motion.page()) { direction * it / 5 } +
+                        fadeIn(com.galstruo.app.ui.theme.Motion.fade(200))
+                    val exit = slideOutHorizontally(com.galstruo.app.ui.theme.Motion.pageExit()) { -direction * it / 8 } +
+                        fadeOut(com.galstruo.app.ui.theme.Motion.fade(180))
+                    (enter togetherWith exit).using(null)
+                }
+            },
+            label = "设置分类切换",
+        ) { page ->
+            // 顶栏和正文同进同出。首页保留滚动位置，详情不复用首页的偏移。
+            val scroll = if (page == null) menuScroll else rememberScrollState()
+            // 顶栏叠放在滚动区之上，只采样本页内容，不录制顶栏自身。
+            val backdrop = if (glassEnabled && android.os.Build.VERSION.SDK_INT >= 31) {
+                rememberLayerBackdrop()
+            } else null
+            val wideMenu = page == null && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 760
+            val bottomSpace = com.galstruo.app.ui.components.contentBottomInset()
+            val barHeight = 60.dp * com.galstruo.app.ui.partScale("标题")
+            val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val frost = canvas.copy(alpha = if (LocalAppDarkTheme.current) 0.78f else 0.68f)
+            Box(Modifier.fillMaxSize().imePadding()) {
+                Column(
+                    modifier = Modifier.fillMaxSize()
+                        .let { if (backdrop != null) it.layerBackdrop(backdrop).glassLightField() else it }
+                        .contentWidthLimit(if (wideMenu) 1024.dp else 640.dp)
+                        .verticalScroll(scroll)
+                        .heightIn(min = bottomSpace * 5 - WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+                        .padding(horizontal = 16.dp)
+                        .padding(top = statusBar + barHeight + 12.dp, bottom = bottomSpace),
+                    verticalArrangement = Arrangement.spacedBy(26.dp),
+                ) {
+                    if (page == null) {
+                        val shortcuts = listOf(
+                            SettingsLink("下载目录", directory.ifBlank { "系统下载文件夹" }, Icons.Rounded.FolderOpen,
+                                action = chooseDirectory),
+                            SettingsLink(if (checkingUpdate) "检查中…" else "检查更新",
+                                "GalAether ${BuildConfig.VERSION_NAME}", Icons.Rounded.SystemUpdate,
+                                enabled = !checkingUpdate, action = checkUpdate),
+                        )
+                        val categories = SettingsCategory.entries.map { entry ->
+                            SettingsLink(entry.title, entry.subtitle, entry.icon) { current = entry }
+                        }
+                        if (wideMenu) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                                    PreferenceSection("快捷操作") { SettingsLinks(shortcuts, shortcuts = true) }
+                                    PreferenceSection("偏好设置") { SettingsLinks(categories.take(2)) }
+                                }
+                                PreferenceSection("更多设置", Modifier.weight(1f)) { SettingsLinks(categories.drop(2)) }
+                            }
+                        } else {
+                            PreferenceSection("快捷操作") { SettingsLinks(shortcuts, shortcuts = true) }
+                            PreferenceSection("设置分类") { SettingsLinks(categories) }
+                        }
+                    } else {
+                        detail(page)
+                    }
+                }
+                com.galstruo.app.ui.SizedPart("标题") {
+                TopAppBar(
+                    title = { Text(page?.title ?: "设置") },
+                    expandedHeight = 60.dp,
+                    windowInsets = WindowInsets.statusBars,
+                    modifier = Modifier.graphicsLayer {
+                        translationY = -scroll.value.toFloat().coerceAtMost(size.height)
+                    }.then(if (backdrop == null) Modifier else Modifier.drawPlainBackdrop(
+                        backdrop = backdrop,
+                        shape = { Rectangle },
+                        effects = {
+                            vibrancy()
+                            blur(16.dp.toPx())
+                        },
+                        onDrawSurface = { drawRect(frost) },
+                    )),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = if (backdrop == null) canvas else Color.Transparent,
+                    ),
+                    navigationIcon = {
+                        IconButton(onClick = {
+                            if (page != null) current = null else if (current == null) onBack()
+                        }) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, if (page == null) "返回" else "返回设置")
+                        }
+                    },
+                )
+                }
+                StatusBarProtection()
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SettingsLinks(links: List<SettingsLink>, shortcuts: Boolean = false) =
+    com.galstruo.app.ui.SizedPart(if (shortcuts) "快捷操作" else "设置分类") {
+        PreferenceCard {
+            links.forEachIndexed { index, item ->
+                if (index > 0) PreferenceDivider(Modifier.padding(start = 62.dp))
+                Row(
+                    Modifier.fillMaxWidth()
+                        .springClickable(enabled = item.enabled, pressScale = 0.985f, onClick = item.action)
+                        .padding(horizontal = 14.dp, vertical = if (shortcuts) 14.dp else 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    val colors = MaterialTheme.colorScheme
+                    val pair = when (item.icon) {
+                        Icons.Rounded.Palette, Icons.Rounded.SystemUpdate, Icons.Rounded.Devices ->
+                            colors.tertiaryContainer to colors.onTertiaryContainer
+                        Icons.Rounded.Cloud, Icons.Rounded.Visibility ->
+                            colors.secondaryContainer to colors.onSecondaryContainer
+                        else -> colors.primaryContainer to colors.onPrimaryContainer
+                    }
+                    Box(Modifier.size(35.dp).background(pair.first, com.galstruo.app.ui.theme.Radius.continuous(11.dp)),
+                        contentAlignment = Alignment.Center) {
+                        Icon(item.icon, null, Modifier.size(21.dp), tint = pair.second)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(item.title, style = MaterialTheme.typography.titleMedium)
+                        if (shortcuts) Text(item.summary, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                            color = colors.onSurfaceVariant, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (shortcuts) {
+                        ActionPill(onClick = item.action, enabled = item.enabled) {
+                            Text(if (index == 0) "更改" else if (item.enabled) "检查" else "检查中")
+                        }
+                    } else Icon(Icons.Rounded.ChevronRight, null, tint = colors.onSurfaceVariant)
+                }
+            }
+        }
+    }
+
+@Composable
+private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) = com.galstruo.app.ui.SizedPart("分组") {
+    PreferenceSection(title) {
+        PreferenceCard {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), content = content)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SettingsToggle(
+    label: String,
+    checked: Boolean,
+    summary: String? = null,
+    onChange: (Boolean) -> Unit,
+) = com.galstruo.app.ui.SizedPart("开关") {
+    Row(
+        Modifier.fillMaxWidth().toggleable(value = checked, role = androidx.compose.ui.semantics.Role.Switch,
+            onValueChange = onChange).heightIn(min = 60.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            if (summary != null) Text(summary, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun MoreSettings(
+    title: String, value: String = "", content: @Composable ColumnScope.() -> Unit,
+) = com.galstruo.app.ui.SizedPart("分组") {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val angle by androidx.compose.animation.core.animateFloatAsState(
+        if (open) 90f else 0f, com.galstruo.app.ui.theme.motionSpec(com.galstruo.app.ui.theme.Motion.slide()),
+        label = "展开选项",
+    )
+    PreferenceCard {
+        Row(Modifier.fillMaxWidth().springClickable(pressScale = 0.986f) { open = !open }
+            .padding(horizontal = 18.dp).heightIn(min = 68.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            if (value.isNotEmpty()) Text(value, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(Icons.Rounded.ChevronRight, if (open) "收起" else "展开",
+                Modifier.size(20.dp).graphicsLayer { rotationZ = angle }, tint = MaterialTheme.colorScheme.primary)
+        }
+        val motion = com.galstruo.app.ui.components.LocalMotionEnabled.current
+        androidx.compose.animation.AnimatedVisibility(
+            visible = open,
+            enter = if (motion) androidx.compose.animation.expandVertically(com.galstruo.app.ui.theme.Motion.enter()) + fadeIn(com.galstruo.app.ui.theme.Motion.fade(180)) else EnterTransition.None,
+            exit = if (motion) androidx.compose.animation.shrinkVertically(com.galstruo.app.ui.theme.Motion.exit()) + fadeOut(com.galstruo.app.ui.theme.Motion.fade(140)) else ExitTransition.None,
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+                PreferenceDivider(Modifier.padding(bottom = 8.dp))
+                content()
+            }
+        }
     }
 }
 

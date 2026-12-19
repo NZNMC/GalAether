@@ -1,41 +1,68 @@
-# GalAether
+<p align="center">
+  <img src="docs/images/galaether.svg" alt="GalAether · Android 视觉小说游戏库" width="100%">
+</p>
 
-安卓 Galgame **客户端工具**（个人自用项目 vibe coding！！！）。
+<h1 align="center">GalAether</h1>
+<p align="center"><strong>在 Android 上找游戏、整理收藏，接着上次的故事玩。</strong></p>
+<p align="center">
+  <a href="https://github.com/NZNMC/GalAether/releases/latest"><img alt="最新正式版本" src="https://img.shields.io/github/v/release/NZNMC/GalAether?label=Release&amp;color=6554C0&amp;style=flat-square"></a>
+  <a href="https://github.com/NZNMC/GalAether/releases"><img alt="GitHub Releases 累计下载量" src="https://img.shields.io/github/downloads/NZNMC/GalAether/total?label=Downloads&amp;color=286C73&amp;style=flat-square"></a>
+  <img alt="Android 8.0 及以上" src="https://img.shields.io/badge/Android-8.0%2B-26825C?style=flat-square">
+  <img alt="arm64-v8a" src="https://img.shields.io/badge/ABI-arm64--v8a-4858A4?style=flat-square">
+  <a href="LICENSE-GPL-2.0"><img alt="GPL 2.0" src="https://img.shields.io/badge/License-GPL--2.0-80558C?style=flat-square"></a>
+</p>
+<p align="center">
+  <a href="https://github.com/NZNMC/GalAether/releases/latest"><strong>下载最新版</strong></a>　·　
+  <a href="docs/GUIDE.md">使用指南</a>　·　
+  <a href="CHANGELOG.md">更新日志</a>　·　
+  <a href="https://github.com/NZNMC/GalAether/issues/new/choose">反馈问题</a>　·　
+  <a href="CONTRIBUTING.md">参与开发</a>
+</p>
 
-> **这个项目不是游戏商店，也不提供任何游戏文件。** 它做的两件事：
-> 把第三方站点上公开的 galgame 资料汇总到一个界面里展示，
-> 以及启动你**本机已经有**的游戏。详见 [免责声明](docs/legal/DISCLAIMER.md)。
+## 第一次使用
 
-> 新版本通过 [Releases](../../releases) 发布(含 APK),应用内「检查更新」即从此处获取。
+1. 在 [最新版本](https://github.com/NZNMC/GalAether/releases/latest) 的 **Assets** 里下载以 `.apk` 结尾的文件。需要 Android 8.0 或更高版本和 64 位 ARM 设备。
+2. 打开「游戏库」，点文件夹图标，选择已解压的本地游戏目录。
+3. 点击播放。应用优先识别支持的安卓引擎，首次使用电脑模式会提示下载额外的运行包。
 
-## 这个应用不做什么
+> GalAether 是免费的非商业项目。应用不附带游戏，请使用自己有权使用的文件。游戏资料来自[月幕 Galgame](https://www.ymgal.games/)等第三方来源。[查看免责声明](docs/legal/DISCLAIMER.md)
 
-在往下看功能之前，先把边界说清楚 —— 这些是设计约束，不是免责话术：
+## 界面预览
 
-- ❌ **不内置任何游戏**。APK 里只有代码、界面资源、引擎运行库和许可文本。
-- ❌ **不存储、不分发任何文件**。资源链接全部来自第三方站点的公开分享，
-  客户端实时查询，服务端无副本。
-- ❌ **不破解、不绕过技术措施**。不破签名、不过验证码、不伪造登录态。
-  用户必须自己登录自己的网盘账号，遇到风控即失败。
-- ❌ **不代充、不提供会员绕过**。付费/会员限制的资源会明确报错，不做规避。
-- ❌ **完全免费**：无广告、无内购、无赞助入口、无任何收款渠道。
+<table>
+  <tr>
+    <td width="25%"><img src="docs/images/library.png" alt="深色游戏库和单行游戏列表" width="100%"></td>
+    <td width="25%"><img src="docs/images/journal.png" alt="回坑手账中的存档、剧情和分支记录" width="100%"></td>
+    <td width="25%"><img src="docs/images/pc-launcher.png" alt="从子文件夹选择游戏启动程序" width="100%"></td>
+    <td width="25%"><img src="docs/images/appearance.png" alt="按页面调整组件大小" width="100%"></td>
+  </tr>
+  <tr>
+    <td align="center">游戏库</td><td align="center">回坑手账</td><td align="center">选择启动程序</td><td align="center">大小预览</td>
+  </tr>
+</table>
 
-如果你在找"下载 galgame 的地方"，这个项目不是；它只是把你自己会做的
-"打开几个站、搜一下、复制链接"这几步合并了。
+截图使用模拟器和示例数据。手账记录剧情和存档编号，实际存档仍在游戏里完成。
 
-## 功能
+## 可以做什么
 
-- 游戏信息浏览:搜索、分类浏览(按发行月份)、首页区块展示
-- 多版本下载:安卓直装(APK)/ KRKR / ONS / PC,断点续传、前台服务、下载管理(重试/删除)
-- 智能归档:APK 唤起系统安装器;KRKR/ONS 压缩包自动解压到模拟器目录;其他存到下载目录
-- 网盘资源:显示百度网盘/夸克等**第三方公开分享的链接**,一键复制或唤起网盘 App
-- Galgame 模拟器:设置页在线下载安装 KRKR2、ONS、Tyranor
-- 应用内检查更新(GitHub Releases + 国内镜像回退)、首次启动**法律协议确认**
-- 收藏(分组+备注)、浏览历史、搜索历史(全部本地保存)
-- 数据备份:导出/导入 JSON 备份文件
-- 云同步(可选):GitHub 设备码登录自动备份到私有 Gist / 自备 WebDAV 网盘,新设备一键恢复
-- Material You 风格:动态取色、深色模式、自定义主题色、HarmonyOS Sans 字体;NSFW 内容开关(默认关闭)
-- 不注册账号、不收集个人信息、无广告
+| 想做的事 | 从这里开始 |
+| --- | --- |
+| 看最近移植到安卓的作品 | 「发现」里的安卓游戏和移植资讯，也能浏览发售日历和会社 |
+| 只记得游戏的别名 | 点「发现」右上角的搜索图标，尝试简称、原名或会社名 |
+| 继续上次的路线 | 在「游戏库」打开回坑手账，记下存档编号、分支和下次行动 |
+| 运行本地游戏 | 支持多种原生引擎。电脑模式集成 Winlator，可指定启动程序、选择图形模式和使用手柄 |
+| 管理下载 | 查看进度、暂停、重试和归档。来源支持续传且链接有效时可以接着下载 |
+| 调整阅读体验 | 选择主题色、深浅模式、普通或液态玻璃底栏，分别调整页面和组件大小 |
+| 换手机 | 导出和导入 JSON 备份，或自行配置 GitHub 私有 Gist、WebDAV 同步 |
+
+**常见问题**　[选错 EXE](docs/GUIDE.md#exe) · [电脑模式黑屏](docs/GUIDE.md#black-screen) · [下载中断](docs/GUIDE.md#downloads) · [更新与备份](docs/GUIDE.md#backup)
+
+<details>
+<summary><strong>功能边界和账号说明</strong></summary>
+
+应用不托管游戏文件。资源链接来自第三方公开页面，客户端在用户设备上发起查询和下载。需要登录的服务由用户使用自己的账号登录，应用不代充，也不绕过验证码、会员限制或技术保护措施。第三方服务的可用性、访问条件和内容由相应服务方决定。
+
+</details>
 
 ## 数据来源与致谢
 
@@ -49,6 +76,7 @@
 | 直链资源**链接** | [真红小站](https://www.shinnku.com/)（`shinnku.com`） | 解析公开搜索页 |
 | 网盘资源**链接** | [鲲galgame](https://www.kungal.com/)（`kungal.com`） | 解析公开页面 |
 | 多站资源**链接** | SearchGal 聚合接口 | 公开接口 |
+| 安卓版发行记录 | [VNDB](https://vndb.org/) | 公开发行数据与作品链接 |
 
 ### 关于月幕 Galgame
 
@@ -66,7 +94,7 @@
 ### 关于其他来源
 
 真红小站、鲲galgame、SearchGal 与本应用亦无隶属、合作或授权关系。
-本应用不镜像、不缓存其资源文件，仅把用户本来要手动完成的查询动作自动化。
+下载由用户发起，文件保存在用户设备上。项目不提供游戏文件镜像。
 
 ## 不变现承诺
 
@@ -80,20 +108,27 @@
 **如果将来出现任何形式的变现，必须先停止使用月幕公共凭据**，
 改为申请专属凭据并重新评估全部法律风险。
 
-## 技术栈
+## 本地构建
 
-- Kotlin + Jetpack Compose + Material 3(minSdk 26,compileSdk 34)
-- 网络:OkHttp(下载支持 HTTP Range 断点续传)
-- 本地存储:DataStore(设置)+ JSON 文件(下载记录/收藏/历史)
-- 图片:Coil
-
-## 构建
+使用 JDK 17、Android SDK 37.1、NDK 28.0.13004108 和 CMake 3.22.1。在项目根目录运行以下命令，Windows 下将 `./gradlew` 换成 `.\gradlew.bat`。
 
 ```bash
-gradlew assembleDebug
+./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest :winlator:testDebugUnitTest
 ```
 
-输出 `app/build/outputs/apk/debug/app-debug.apk`。
+调试包在 `app/build/outputs/apk/debug/app-debug.apk`。自行构建的安装包签名可能与 Releases 不同，安装前请备份数据。
+
+| 目录 | 内容 |
+| --- | --- |
+| [app](app/) | Kotlin、Jetpack Compose、Material 3、游戏库和下载 |
+| [engine](engine/) | 安卓游戏引擎与运行时 |
+| [winlator](winlator/) | PC 运行环境及[本项目的修改记录](winlator/WINLATOR_CHANGES.md) |
+| [archive7z](archive7z/) | 本地压缩包处理 |
+
+## 参与项目
+
+欢迎提交可复现的问题、界面建议和代码改进。请先看[贡献指南](CONTRIBUTING.md)和[社区约定](CODE_OF_CONDUCT.md)。涉及账号、隐私或安全的问题请按[安全报告说明](SECURITY.md)私下联系。
 
 ## 许可
 

@@ -221,7 +221,7 @@ fun KungalAvatar(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     alpha: Float = 1f,
-) {
+) = com.galstruo.app.ui.SizedPart("头像") {
     // 状态点颜色。
     //
     // 这里是**唯一**允许硬编码色值的地方，理由是：这个点的语义是

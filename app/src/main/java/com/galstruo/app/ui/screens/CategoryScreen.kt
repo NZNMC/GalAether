@@ -55,28 +55,42 @@ import com.galstruo.app.ui.theme.Sp
 fun CategoryScreen(
     onOpenGame: (GameItem) -> Unit,
     uiSettings: UiSettings,
+    onBack: () -> Unit,
     vm: CategoryViewModel = viewModel(),
 ) {
     val listState = rememberLazyListState()
-    val collapse by remember {
-        derivedStateOf {
-            if (listState.firstVisibleItemIndex > 0) 56f
-            else (listState.firstVisibleItemScrollOffset / 3f).coerceIn(0f, 56f)
-        }
-    }
     val games = if (uiSettings.nsfwAllowed) vm.games else vm.games.filterNot { it.restricted }
 
     Box(Modifier.fillMaxSize().background(pageBackground)) {
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(
-                top = scrollTitleTopPadding() + Sp.filterBarHeight,
+                top = scrollTitleTopPadding(),
                 bottom = contentBottomInset(),
             ),
         ) {
                 item(key = "title") {
-                    ScrollTitle(title = "分类浏览", subtitle = null)
+                    ScrollTitle(title = "分类浏览", onBack = onBack)
                 }
+            item(key = "months") {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(Sp.filterBarHeight)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = Sp.gutter),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Sp.base),
+                ) {
+                    vm.months.forEach { month ->
+                        FilterChip(
+                            label = month.toString(),
+                            selected = month == vm.selected,
+                            onClick = { vm.select(month) },
+                        )
+                    }
+                }
+            }
             when {
                 vm.loading -> item { ListSkeleton(rows = 8) }
 
@@ -127,28 +141,6 @@ fun CategoryScreen(
                     )
                     RowDivider()
                 }
-            }
-        }
-
-        // 悬浮顶栏
-
-        // 月份 chip 行:吸在顶栏正下方
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(top = scrollTitleTopPadding())
-                .height(Sp.filterBarHeight)
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = Sp.gutter),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Sp.base),
-        ) {
-            vm.months.forEach { month ->
-                FilterChip(
-                    label = month.toString(),
-                    selected = month == vm.selected,
-                    onClick = { vm.select(month) },
-                )
             }
         }
     }

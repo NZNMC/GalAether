@@ -7,9 +7,27 @@
     android:layout_height="match_parent">
 
     <FrameLayout
-        android:id="@+id/FLXServerDisplay"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="match_parent">
+
+        <FrameLayout
+            android:id="@+id/FLXServerDisplay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <ImageButton
+            android:id="@+id/pc_quick_menu"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_gravity="bottom|end"
+            android:layout_marginEnd="12dp"
+            android:layout_marginBottom="10dp"
+            android:padding="13dp"
+            android:background="@drawable/pc_quick_menu_background"
+            android:src="@drawable/pc_quick_menu_icon"
+            android:contentDescription="@string/pc_open_controls"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <com.google.android.material.navigation.NavigationView
         android:layout_width="wrap_content"

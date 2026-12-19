@@ -10,6 +10,7 @@ data class HistoryEntry(
     val name: String,
     val coverUrl: String? = null,
     val viewedAt: Long = System.currentTimeMillis(),
+    val restricted: Boolean? = null,
 )
 
 /**
@@ -36,10 +37,10 @@ object HistoryStore : JsonStore<HistoryEntry>("history.json") {
     }
 
     /** 记录一次浏览(去重、最新在前) */
-    fun record(gid: Long, name: String, coverUrl: String?) {
+    fun record(gid: Long, name: String, coverUrl: String?, restricted: Boolean? = null) {
         if (gid == 0L) return
         commit(
-            listOf(HistoryEntry(gid, name, coverUrl)) +
+            listOf(HistoryEntry(gid, name, coverUrl, restricted = restricted)) +
                 _history.value.filterNot { it.gid == gid }
         )
     }

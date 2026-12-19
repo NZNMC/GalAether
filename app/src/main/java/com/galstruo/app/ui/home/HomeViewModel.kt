@@ -88,6 +88,11 @@ class HomeViewModel : ViewModel() {
         private set
 
     /** 最近发售（不依赖标签，稳定有结果） */
+    var catalogCursor by mutableStateOf<String?>(null)
+        private set
+    var calendarWorks by mutableStateOf<List<com.galstruo.app.data.nextmoe.NextMoeWork>>(emptyList())
+        private set
+
     var nmRecent by mutableStateOf<List<com.galstruo.app.data.nextmoe.NextMoeWork>>(emptyList())
         private set
 
@@ -174,6 +179,11 @@ class HomeViewModel : ViewModel() {
             if (nmLoaded && nmLoadedFor == showNsfw) return
         }
         nmJob?.cancel()
+        if (nmLoadedFor != showNsfw) {
+            calendarWorks = emptyList()
+            nmMustPlay = emptyList()
+            catalogCursor = null
+        }
         nmLoadingFor = showNsfw
         nmJob = viewModelScope.launch {
             nmLoading = true
@@ -246,6 +256,8 @@ class HomeViewModel : ViewModel() {
                 val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
                 val month = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH) + 1
 
+                catalogCursor = cursor
+                calendarWorks = pool.distinctBy { it.id }
                 nmRecent = com.galstruo.app.data.home.NextMoeChannels.recentReleases(pool, 12)
                 nmThisMonth = com.galstruo.app.data.home.NextMoeChannels.thisMonth(pool, year, month, 12)
                 nmClassics = com.galstruo.app.data.home.NextMoeChannels.classics(pool, year, 12)
@@ -293,6 +305,8 @@ class HomeViewModel : ViewModel() {
                 }
 
                 // 补数据到位后，把其余频道也刷新一遍
+                catalogCursor = cursor
+                calendarWorks = pool.distinctBy { it.id }
                 nmRecent = com.galstruo.app.data.home.NextMoeChannels.recentReleases(pool, 12)
                 nmThisMonth = com.galstruo.app.data.home.NextMoeChannels.thisMonth(pool, year, month, 12)
                 nmClassics = com.galstruo.app.data.home.NextMoeChannels.classics(pool, year, 12)
@@ -411,6 +425,8 @@ class HomeViewModel : ViewModel() {
                     // 近期都失败 → 退回 30 天单次查询（最轻的请求）
                     YmgalRepository.latest(30)
                 }
+                    // 断网时所有时间段都可能返回空，保留已加载的分类数据。
+                    .ifEmpty { latest }
                     .filterNot { isVetoed(it) }
                     .distinctBy { it.gameId }
                     .sortedByDescending { it.releaseDate.orEmpty() }

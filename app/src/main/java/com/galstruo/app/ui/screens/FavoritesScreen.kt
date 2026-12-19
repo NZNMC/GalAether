@@ -78,6 +78,7 @@ import androidx.compose.material3.TextButton
 fun FavoritesScreen(
     onOpenGame: (GameItem) -> Unit,
     uiSettings: UiSettings,
+    onBack: () -> Unit,
 ) {
     val favorites by FavoriteStore.favorites.collectAsStateWithLifecycle()
     // 长按后要编辑哪个收藏（null = 没弹表）
@@ -85,19 +86,13 @@ fun FavoritesScreen(
     var filterStatus by remember { mutableStateOf(-1) }
 
     val listState = rememberLazyListState()
-    val collapse by remember {
-        derivedStateOf {
-            if (listState.firstVisibleItemIndex > 0) 56f
-            else (listState.firstVisibleItemScrollOffset / 3f).coerceIn(0f, 56f)
-        }
-    }
-
     val shown = remember(favorites, filterStatus) {
         if (filterStatus < 0) favorites else favorites.filter { it.status == filterStatus }
     }
 
     Box(Modifier.fillMaxSize().background(pageBackground)) {
         if (favorites.isEmpty()) {
+            ScrollTitle(title = "收藏", onBack = onBack, modifier = Modifier.padding(top = scrollTitleTopPadding()))
             EmptyState(
                 icon = Icons.Rounded.Favorite,
                 title = "还没有收藏",
@@ -109,12 +104,39 @@ fun FavoritesScreen(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    top = scrollTitleTopPadding() + Sp.filterBarHeight,
+                    top = scrollTitleTopPadding(),
                     bottom = contentBottomInset(),
                 ),
             ) {
                 item(key = "title") {
-                    ScrollTitle(title = "收藏", subtitle = " 部收藏")
+                    ScrollTitle(title = "收藏", onBack = onBack)
+                }
+                item(key = "filters") {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(Sp.filterBarHeight),
+                    ) {
+                        FilterBar(
+                            chipGroups = listOf(
+                                listOf(FilterChipSpec("全部 ${favorites.size}", filterStatus < 0) {
+                                    filterStatus = -1
+                                }) + listOf(
+                                    FavoriteStatus.WANT,
+                                    FavoriteStatus.PLAYING,
+                                    FavoriteStatus.DONE,
+                                ).map { st ->
+                                    FilterChipSpec(
+                                        "${FavoriteStatus.label(st)} ${favorites.count { it.status == st }}",
+                                        filterStatus == st,
+                                    ) { filterStatus = st }
+                                }
+                            ),
+                            sortLabel = "",
+                            onSortClick = {},
+                            stickyBackground = false,
+                        )
+                    }
                 }
                 items(shown, key = { it.gid }) { fav ->
                     FavoriteRow(
@@ -169,37 +191,7 @@ fun FavoritesScreen(
         }
 
         // 状态筛选条
-        if (favorites.isNotEmpty()) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = scrollTitleTopPadding())
-                    .height(Sp.filterBarHeight),
-            ) {
-                FilterBar(
-                    chipGroups = listOf(
-                        listOf(FilterChipSpec("全部 ${favorites.size}", filterStatus < 0) {
-                            filterStatus = -1
-                        }) + listOf(
-                            FavoriteStatus.WANT,
-                            FavoriteStatus.PLAYING,
-                            FavoriteStatus.DONE,
-                        ).map { st ->
-                            FilterChipSpec(
-                                "${FavoriteStatus.label(st)} ${favorites.count { it.status == st }}",
-                                filterStatus == st,
-                            ) { filterStatus = st }
-                        }
-                    ),
-                    sortLabel = "",
-                    onSortClick = {},
-                    onFilterClick = {},
-                    activeFilterCount = 0,
-                    stickyBackground = true,
-                    showSortAndFilter = false,
-                )
-            }
-        }
+
     }
 }
 
@@ -211,7 +203,7 @@ private fun FavoriteRow(
     onClick: () -> Unit,
     /** 长按：打开状态/备注编辑表 */
     onLongClick: (() -> Unit)? = null,
-) {
+) = com.galstruo.app.ui.SizedPart("收藏列表") {
     Row(
         Modifier
             .fillMaxWidth()

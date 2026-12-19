@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 使用指南与常见问题
+    url: https://github.com/NZNMC/GalAether/blob/main/docs/GUIDE.md
+    about: 导入游戏、选择 EXE、处理黑屏、恢复下载和备份。
+  - name: 私下报告隐私或安全问题
+    url: https://github.com/NZNMC/GalAether/security/policy
+    about: 请不要在公开页面提交敏感信息。
+  - name: 权利人反馈
+    url: https://github.com/NZNMC/GalAether/blob/main/docs/legal/DMCA.md
+    about: 查看权利人联系方式及反馈流程。

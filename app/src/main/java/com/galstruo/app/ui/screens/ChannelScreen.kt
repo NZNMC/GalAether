@@ -29,7 +29,6 @@ import com.galstruo.app.ui.components.GameListRow
 import com.galstruo.app.ui.components.RowDivider
 import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.home.HomeViewModel
-import com.galstruo.app.ui.kit.navBarTotalHeight
 import com.galstruo.app.ui.theme.Sp
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.Arrangement
@@ -39,7 +38,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -47,21 +45,28 @@ import coil.compose.AsyncImage
 import com.galstruo.app.ui.kit.springClickable
 import com.galstruo.app.ui.theme.AppText
 
-/**
- * 频道列表页 —— 首页任意区块点「全部」后进入这里。
- *
- * ## 为什么单独做一个页面而不是复用 CategoryScreen
- * [CategoryScreen] 是「按分类浏览」的**入口页**（自己发网络请求、有自己的筛选状态）。
- * 而这里是「我已经选好了一个频道，给我看这个频道的全部」——
- * 数据已经在首页算好了，不需要再请求一次，进来就应该是满的。
- *
- * 复用 CategoryScreen 会带来两个问题：进去先转圈（重新请求）、
- * 而且筛选条件和首页频道的语义对不上（频道是"短篇+全年龄+中文"，不是"某个分类"）。
- *
- * ## 为什么重新算一遍而不是把结果传过来
- * 传 List 走 Compose Navigation 需要序列化，几十条作品的封面 URL 拼进去会撑爆路由。
- * 而且数据在内存里，重算一次是毫秒级的 —— 换来的是路由干净。
- */
+import com.galstruo.app.data.home.ChannelPoolLoader
+import com.galstruo.app.data.home.NextMoeChannels
+import com.galstruo.app.data.library.VetoStore
+import com.galstruo.app.data.nextmoe.NextMoeRepository
+import com.galstruo.app.data.nextmoe.NextMoeWork
+import com.galstruo.app.ui.components.ActionPill
+import java.time.YearMonth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** 分区各自保留分页进度，进入作品详情后返回时仍能定位到原来那一行。 */
+internal class ChannelPages : androidx.lifecycle.ViewModel() {
+    var filtered by mutableStateOf<List<GameItem>>(emptyList())
+    var earlier by mutableStateOf<List<GameItem>>(emptyList())
+    var month by mutableStateOf<YearMonth?>(null)
+    var extraWorks by mutableStateOf<List<NextMoeWork>>(emptyList())
+    var nextCursor by mutableStateOf<String?>(null)
+    val visited = mutableSetOf<String>()
+    var failed by mutableStateOf(false)
+    var previousCount by mutableStateOf(-1)
+}
+
 @Composable
 fun ChannelScreen(
     channelKey: String,
@@ -96,204 +101,99 @@ fun ChannelScreen(
         return
     }
 
-    // ============================================================
-    // 精品 galgame：独立分支
-    // ============================================================
-    //
-    // 为什么不能走下面的月幕逻辑：
-    // 那个分支的数据源是 `HomeChannelBuilder.build(latest, ...)`，
-    // 而 `latest` 是**月幕**数据 —— 月幕接口不返回评分，
-    // 所以按评分排的精品榜在那边根本算不出来。
-    //
-    // 精品榜的数据在 `homeViewModel.nmMustPlay`（NextMoe 多源评分聚合）。
-    if (channelKey == "mustplay") {
-        MustPlayChannelScreen(
-            title = channelTitle,
-            onBack = onBack,
-            onOpen = onOpenNextMoe,
-            works = homeViewModel.nmMustPlay,
-            // ============================================================
-            // 问题 4：点「全部」先出现「暂无精品推荐」，点重试才出来
-            // ============================================================
-            //
-            // ## 根因
-            // 旧判断是：
-            // ```kotlin
-            // loading = nmLoading && nmMustPlay.isEmpty()
-            // ```
-            // 用户的时序是：首页刚打开 → 点了「全部」（此时 nmMustPlay 还空）
-            // → 频道页创建。如果这瞬间 `nmLoading` 恰好是 false
-            // （快速阶段刚结束、补数据阶段还没开始，或者根本没触发过加载），
-            // 就得到 `loading = false && true = false`，
-            // 加上 `works` 也是空 → 直接落到「暂无精品推荐」空态。
-            //
-            // 而空态里那个「重试」调 `loadNextMoe` → 数据来了 → 又出来了。
-            // 这就是用户描述的「先出现暂无，点重试又出来了」。
-            //
-            // ## 修法
-            // `loading` 不再只看 `nmLoading`（那个瞬时值不可靠），
-            // 而是「**还没加载过** 或者 正在加载」——`nmLoaded` 是 VM 里的
-            // 持久字段，页面重建不会丢，它才是"到底有没有试过加载"的真相。
-            loading = !homeViewModel.nmLoaded || homeViewModel.nmLoading,
-            // 频道页自己负责触发首次加载，不再依赖"首页是不是已经拉过"。
-            // loadNextMoe 内部有幂等守卫，重复调用不会真的重复发请求。
-            onRetry = { homeViewModel.loadNextMoe(uiSettings.nsfwAllowed, force = true) },
-            onEnsureLoaded = { homeViewModel.loadNextMoe(uiSettings.nsfwAllowed) },
-        )
-        return
-    }
-
-    // ★ showNsfw → nsfwAllowed：必须读合并判据，见 UiSettings.nsfwAllowed 的注释。
-    // 直接读裸 showNsfw 会在"从别人备份里继承了 showNsfw=true、本机没确认成年"
-    // 的情况下把限制级内容放进频道页 —— 门禁在这一页就漏掉了。
-    val latest = if (uiSettings.nsfwAllowed) homeViewModel.latest
-    else homeViewModel.latest.filterNot { it.restricted }
-
+    val adult = uiSettings.nsfwAllowed
+    val pages = androidx.lifecycle.viewmodel.compose.viewModel<ChannelPages>(key = channelKey + adult)
+    val ranked = channelKey == "mustplay"
     val library by LibraryStore.entries.collectAsStateWithLifecycle()
     val libMap = remember(library) { library.associateBy { it.gid } }
+    val vetoed by VetoStore.tags.collectAsStateWithLifecycle()
+    LaunchedEffect(channelKey, adult) {
+        if (ranked) homeViewModel.loadNextMoe(adult)
+        else if (homeViewModel.latest.isEmpty() && !homeViewModel.loading) homeViewModel.refresh(adult)
+    }
 
-    // ============================================================
-    // 数据没加载就自己拉一次
-    // ============================================================
-    //
-    // ## 之前的 bug
-    // > 学园日常等所有分类点全部按键全都加载不出游戏
-    //
-    // 频道页假设"首页已经加载好了数据"，但这个假设不成立：
-    // 用户可能直接从通知/深链进来，或者首页还在加载中就点了"全部"。
-    // 此时 `latest` 是空的，`HomeChannelBuilder.build()` 返回空列表，
-    // 于是每个频道都显示"这个频道暂时没有内容"。
-    //
-    // 现在：进频道页时如果数据为空就主动拉一次，
-    // 拉到之后再算这个频道。
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        if (homeViewModel.latest.isEmpty() && !homeViewModel.loading) {
-            // 传当前 NSFW 状态：关闭时用 8 年窗口，否则频道页也会因为
-            // 池子只有 1/4 而显得空（与首页同一个根因）。
-            homeViewModel.refresh(uiSettings.nsfwAllowed)
+    val latest = homeViewModel.latest
+    val extra = pages.earlier
+    val games = pages.filtered
+    var computing by remember(pages) { mutableStateOf(!ranked) }
+    LaunchedEffect(pages, latest, extra, libMap, vetoed) {
+        if (ranked) return@LaunchedEffect
+        computing = true
+        pages.filtered = withContext(Dispatchers.Default) {
+            HomeChannelBuilder.allGames(channelKey, extra + latest, libMap, adult, vetoed)
+        }
+        computing = false
+    }
+    val works = remember(ranked, homeViewModel.calendarWorks, homeViewModel.nmMustPlay, pages.extraWorks, adult) {
+        if (!ranked) emptyList() else {
+            val pool = (homeViewModel.calendarWorks + homeViewModel.nmMustPlay + pages.extraWorks)
+                .distinctBy { it.id }.filter { adult || !it.isAdult }
+            NextMoeChannels.mustPlay(pool, YearMonth.now().year, pool.size)
         }
     }
-
-    // ============================================================
-    // 深度数据池 —— 频道页不只用首页那批
-    // ============================================================
-    //
-    // ## 用户报的问题
-    // > 那个全部键，我要的不是显示首页那个小组的那几个galgame，
-    // > 我要的是显示所有的那个分类的galgame
-    //
-    // ## 根因
-    // 上面 `latest` 只来自 `YmgalRepository.latest(30)` ——
-    // 最近 30 天，实测 20~40 部。关掉 NSFW 后再少一半。
-    //
-    // 于是「全部」看到的是「首页那 10 部里符合该分类的 3 部」，
-    // 而不是「月幕上所有符合该分类的作品」。
-    //
-    // ## 解法
-    // 进频道页时额外调用 [ChannelPoolLoader.loadDeeper]，
-    // 按 50 天一段向前扩到约 3 年，把候选池做到 300 条量级。
-    //
-    // 为什么是"扩时间窗"而不是"翻页"：月幕没有按标签分页的接口，
-    // `searchGames(keyword, page)` 是关键词搜索，不是分类浏览。
-    // 这是接口能力决定的。
-    //
-    // ## 为什么是 300 条
-    // 每个频道显示 12 条，但稀有标签（如 HISTORICAL）命中率低，
-    // 需要更大的基数才凑得出结果。
-    var deepPool by remember(channelKey) { mutableStateOf<List<GameItem>>(emptyList()) }
-    var deepLoading by remember(channelKey) { mutableStateOf(false) }
-
-    androidx.compose.runtime.LaunchedEffect(channelKey) {
-        // 首页那批已经够多就不再拉 —— 省请求也省用户等待
-        if (latest.size >= 120) return@LaunchedEffect
-        deepLoading = true
-        runCatching {
-            com.galstruo.app.data.home.ChannelPoolLoader.loadDeeper(seed = latest)
-        }.onSuccess { deepPool = it }
-        deepLoading = false
-    }
-
-    // 合并：首页数据 + 深度池（去重，首页的优先因为它带本地库关联）
-    val mergedPool = remember(latest, deepPool) {
-        if (deepPool.isEmpty()) latest
-        else {
-            val seen = latest.map { it.gid }.toSet()
-            latest + deepPool.filterNot { it.gid in seen }
-        }
-    }
-
-    // ★ NSFW 过滤必须作用在**合并后**的池上。
-    // 首页那批已经在 HomeViewModel 里过滤过，但 deepPool 是裸数据，
-    // 不过滤会把限制级内容漏进频道页。
-    val pool = if (uiSettings.nsfwAllowed) mergedPool
-    else mergedPool.filterNot { it.restricted }
-
-    // 只算这一个频道。build() 是纯函数，重算成本可忽略。
-    val games = remember(pool, libMap, uiSettings.nsfwAllowed, channelKey) {
-        val all = HomeChannelBuilder.build(pool, libMap, uiSettings.nsfwAllowed)
-        all.firstOrNull { it.key == channelKey }
-            ?.slides
-            ?.flatten()
-            ?.mapNotNull { it.payload as? GameItem }
-            .orEmpty()
-    }
-
-    // 频道计算中（数据还在路上）—— 显示加载而不是"空"。
-    // 这个区分很重要：用户看到"加载中"会等，看到"没有内容"会走。
-    val stillLoading = games.isEmpty() && (latest.isEmpty() || deepLoading)
-
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(pageBackground)
-    ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                top = com.galstruo.app.ui.kit.scrollTitleTopPadding(),
-                bottom = navBarTotalHeight,
-            ),
-        ) {
-            item(key = "bar") {
-                com.galstruo.app.ui.kit.ScrollTitle(
-                    title = channelTitle,
-                    subtitle = if (games.isEmpty()) null else "${games.size} 部",
-                    onBack = onBack,
-                )
+    val count = if (ranked) works.size else games.size
+    val cursor = if (pages.visited.isEmpty()) homeViewModel.catalogCursor else pages.nextCursor
+    val end = pages.month ?: remember(latest) { ChannelPoolLoader.firstMonth(latest) }
+    val hasMore = if (ranked) !cursor.isNullOrBlank() else end.year >= 1900
+    val loading = if (ranked) homeViewModel.nmLoading else homeViewModel.loading || computing
+    var request by remember { mutableStateOf(false) }
+    LaunchedEffect(request) {
+        if (!request) return@LaunchedEffect
+        pages.failed = false
+        try {
+            if (ranked && cursor != null) {
+                val next = NextMoeRepository.browse(nsfw = adult, limit = 40, cursor = cursor)
+                pages.extraWorks = (pages.extraWorks + next.items).distinctBy { it.id }
+                pages.visited.add(cursor)
+                pages.nextCursor = next.nextCursor?.takeUnless { it in pages.visited }
+            } else if (!ranked) {
+                val chunk = ChannelPoolLoader.loadQuarter(end)
+                pages.earlier = (pages.earlier + chunk).distinctBy { it.gameId }
+                pages.month = end.minusMonths(3)
             }
-
-            when {
-                // ---- 数据还在路上 ----
-                // 和"没有内容"区分开：用户看到加载中会等，看到空会走。
-                stillLoading -> item(key = "loading") {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(200.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        com.galstruo.app.ui.components.PlayLoadingIndicator()
+            pages.previousCount = count
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            pages.failed = true
+        } finally {
+            request = false
+        }
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(pageBackground),
+        contentPadding = PaddingValues(top = com.galstruo.app.ui.kit.scrollTitleTopPadding(),
+            bottom = com.galstruo.app.ui.components.contentBottomInset()),
+    ) {
+        item(key = "bar") {
+            com.galstruo.app.ui.kit.ScrollTitle(title = channelTitle,
+                subtitle = if (count == 0) null else "已加载 " + count + " 部" + if (ranked) " · 按评分" else "",
+                onBack = onBack)
+        }
+        if (ranked) {
+            items(works, key = { "mp_" + it.id }) { work ->
+                GameListRow(item = NextMoeRepository.toGameItem(work), onClick = { onOpenNextMoe(work) },
+                    modifier = Modifier.padding(horizontal = Sp.base))
+                RowDivider()
+            }
+        } else {
+            items(games, key = { "ch_" + it.gameId }) { game ->
+                GameListRow(item = game, onClick = { onOpenGame(game) }, entry = libMap[game.gameId],
+                    modifier = Modifier.padding(horizontal = Sp.base))
+                RowDivider()
+            }
+        }
+        item(key = "channel_footer") {
+            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                when {
+                    request || loading -> com.galstruo.app.ui.components.InlineLoading()
+                    pages.failed -> ActionPill(onClick = { request = true }) { Text("加载失败，重试") }
+                    hasMore && pages.previousCount == count -> ActionPill(onClick = { request = true }) {
+                        Text(if (ranked) "继续加载" else "查找更早的作品")
                     }
-                }
-
-                // ---- 真的空 ----
-                games.isEmpty() -> item(key = "empty") {
-                    EmptyState(
-                        icon = Icons.Rounded.Search,
-                        title = "这个频道暂时没有内容",
-                        subtitle = "这批 ${latest.size} 部里没有符合「$channelTitle」的作品。" +
-                            "试试其他频道，或者下拉首页刷新。",
-                    )
-                }
-
-                else -> items(games, key = { "ch_${it.gameId}" }) { game ->
-                    GameListRow(
-                        item = game,
-                        onClick = { onOpenGame(game) },
-                        entry = libMap[game.gameId],
-                        modifier = Modifier.padding(horizontal = Sp.base),
-                    )
-                    RowDivider()
+                    hasMore -> LaunchedEffect(count, end, cursor) { request = true }
+                    count == 0 && ranked -> ActionPill(onClick = { homeViewModel.reloadNextMoe(adult) }) { Text("重新加载") }
+                    count == 0 -> Text("暂无符合条件的作品")
                 }
             }
         }
@@ -324,8 +224,8 @@ private fun HousesChannelScreen(
         if (!homeViewModel.nmLoaded) homeViewModel.loadNextMoe(uiSettings.nsfwAllowed)
     }
 
-    val pool = remember(homeViewModel.nmRecent, homeViewModel.nmThisMonth) {
-        (homeViewModel.nmThisMonth + homeViewModel.nmRecent).distinctBy { it.id }
+    val pool = remember(homeViewModel.calendarWorks, uiSettings.nsfwAllowed) {
+        homeViewModel.calendarWorks.filter { uiSettings.nsfwAllowed || !it.isAdult }
     }
 
     val houses = remember(pool) {
@@ -344,7 +244,7 @@ private fun HousesChannelScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 top = com.galstruo.app.ui.kit.scrollTitleTopPadding(),
-                bottom = navBarTotalHeight,
+                bottom = com.galstruo.app.ui.components.contentBottomInset(),
             ),
         ) {
             item(key = "title") {
@@ -400,7 +300,7 @@ private fun ChannelHouseCard(
     rank: Int,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
-) {
+) = com.galstruo.app.ui.SizedPart("会社列表") {
     Column(
         modifier
             .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 16.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
@@ -468,7 +368,7 @@ private fun ChannelHouseCard(
                     Modifier
                         .align(Alignment.TopEnd)
                         .padding(6.dp)
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+                        .clip(com.galstruo.app.ui.theme.Radius.continuous(4.dp))
                         .background(
                             when (rank) {
                                 0 -> androidx.compose.ui.graphics.Color(0xFFB8860B)
@@ -500,127 +400,6 @@ private fun ChannelHouseCard(
                 style = AppText.metaTiny,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-    }
-}
-
-// ============================================================
-// 精品 galgame 频道页
-// ============================================================
-
-/**
- * 「精品 galgame」的完整列表。
- *
- * ## 数据来源
- * `homeViewModel.nmMustPlay` —— NextMoe 多源评分聚合后按分排序。
- *
- * ## 为什么单独一个页面而不是复用月幕频道页
- * 月幕频道页的数据是 `GameItem`（月幕模型），点击走 `onOpenGame`
- * （月幕详情页路由 `game/{gid}`）。
- * 而精品榜是 `NextMoeWork`，点击必须走 `onOpenNextMoe`（路由 `nm/{id}`）——
- * 两套 ID 体系没有映射（NextMoe 的 refs 只有 vndb/dlsite，
- * 没有月幕 gid），所以点错路由会打开错误的作品。
- *
- * 列表行复用 [GameListRow]（和游戏库同一套行样式），
- * 保证"条目长什么样"全应用一致。
- */
-@Composable
-private fun MustPlayChannelScreen(
-    title: String,
-    onBack: () -> Unit,
-    onOpen: (com.galstruo.app.data.nextmoe.NextMoeWork) -> Unit,
-    works: List<com.galstruo.app.data.nextmoe.NextMoeWork>,
-    /** true = 数据还没到位（没加载过 / 正在加载），此时显示加载态而不是空态 */
-    loading: Boolean,
-    /** 「重试」按钮：强制重新拉 */
-    onRetry: () -> Unit,
-    /** 进入页面时的幂等补加载 */
-    onEnsureLoaded: () -> Unit,
-) {
-    // ============================================================
-    // 进页面就补一次加载（幂等）
-    // ============================================================
-    //
-    // 用户可能从通知/深链直接进这个频道页，而首页那次 loadNextMoe 可能
-    // 还没跑到精选那一步。这里补一脚，loadNextMoe 内部有幂等守卫，
-    // 已经加载过就直接 return，不会多发请求。
-    LaunchedEffect(Unit) { onEnsureLoaded() }
-
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(pageBackground),
-    ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                top = com.galstruo.app.ui.kit.scrollTitleTopPadding(),
-                bottom = navBarTotalHeight,
-            ),
-        ) {
-            item(key = "bar") {
-                com.galstruo.app.ui.kit.ScrollTitle(
-                    title = title,
-                    subtitle = when {
-                        works.isNotEmpty() -> "${works.size} 部 · 按多源评分排"
-                        loading -> "正在读取评分数据…"
-                        else -> null
-                    },
-                    onBack = onBack,
-                )
-            }
-
-            when {
-                // ---- 加载中（且还没数据）----
-                // 关键：这一个分支必须排在"空"前面。旧代码在 loading 判断里
-                // 混了瞬时值 nmLoading，导致"没加载过"也会落到空态。
-                loading && works.isEmpty() -> item(key = "loading") {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(200.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        com.galstruo.app.ui.components.CenteredLoading(
-                            message = "正在读取多源评分…",
-                            size = 36.dp,
-                        )
-                    }
-                }
-
-                // ---- 真的空（加载完了，就是没有达到 7.5 分的）----
-                works.isEmpty() -> item(key = "empty") {
-                    EmptyState(
-                        icon = Icons.Rounded.Star,
-                        title = "暂无精品推荐",
-                        subtitle = "评分数据来自 NextMoe 多源聚合（VNDB / Bangumi / " +
-                            "ErogameScape / DLsite 加权，门槛 7.5 分且发售满 3 年）。" +
-                            "如果你的网络访问不了 NextMoe，这个榜单会是空的 —— " +
-                            "其他频道不受影响。",
-                        action = {
-                            androidx.compose.material3.TextButton(onClick = onRetry) {
-                                Text("重试")
-                            }
-                        },
-                    )
-                }
-
-                else -> items(
-                    items = works,
-                    key = { "mp_${it.id}" },
-                ) { w ->
-                    // 用 GameItem 而不是自己拼行 —— 全应用的条目卡必须是
-                    // 同一个组件，否则"点进列表"和"点进首页卡片"看到的
-                    // 信息密度会不一致。
-                    //
-                    // 评分通过 toGameItem 带过去（那边已经从 qualityScore 映射）。
-                    GameListRow(
-                        item = com.galstruo.app.data.nextmoe.NextMoeRepository.toGameItem(w),
-                        onClick = { onOpen(w) },
-                    )
-                    RowDivider()
-                }
-            }
         }
     }
 }

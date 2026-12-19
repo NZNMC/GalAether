@@ -1,57 +1,36 @@
 package com.galstruo.app.ui.kit
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.rounded.CollectionsBookmark
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.galstruo.app.ui.theme.AppText
+import androidx.compose.ui.unit.sp
+import com.galstruo.app.ui.theme.Radius
+import kotlin.math.roundToInt
 
-/**
- * 悬浮胶囊底栏 —— **底部唯一有背景的东西**。
- *
- * ## 为什么底部没有"白条"
- * 关键就在这个组件:它在**胶囊之外没有任何背景**。
- *
- * 之前的做法是 `Box(Modifier.fillMaxWidth().background(pageBackground))` 铺满整宽,
- * 那就是用户说的"底部白条"。现在:
- *
- * - 外层只负责给胶囊定位 + 让出导航条高度,**不画任何颜色**;
- * - 只有胶囊自己有 `background` + `shadow`。
- *
- * 于是胶囊**左右两侧是透明的**,下面的列表内容会直接从那里透出来 ——
- * 视觉上是"一个胶囊浮在内容上",而不是"内容被一条白带切断"。
- *
- * ## 内容为什么会淡出
- * 胶囊后面如果不处理,列表会硬生生被胶囊切断。所以调用方要在列表的
- * `contentPadding.bottom` 留出 [navBarTotalHeight],并且在滚动内容最后
- * 加一个透明渐变的遮罩（见 [BottomFadeScrim]）。
- *
- * ## 导航条区域
- * 用 `navigationBarsPadding()` 让胶囊自己往上抬,而不是给外层加底色。
- * 这样手势导航条下方也是透的。
- */
+/** 普通版悬浮导航。系统手势区和胶囊外侧保持透明。 */
 @Composable
 fun FloatingNavBar(
     items: List<NavItem>,
@@ -59,36 +38,26 @@ fun FloatingNavBar(
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // 外层:定位 + 让出系统导航条。**不加任何 background**
+    val colors = MaterialTheme.colorScheme
     Box(
-        modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(start = 14.dp, end = 14.dp, bottom = 16.dp),
+        modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp).padding(bottom = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val shape = RoundedCornerShape(percent = 50)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(62.dp)
-                // 阴影先画,再裁切背景 —— 顺序反了阴影会被裁掉
-                .shadow(elevation = 10.dp, shape = shape, clip = false)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            items.forEach { item ->
-                val selected = currentRoute == item.route
-                NavCell(
-                    item = item,
-                    selected = selected,
-                    onClick = { onNavigate(item.route) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
+        SlidingTabs(
+            count = items.size,
+            current = items.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0),
+            expandedBy = 0.8f,
+            onSelect = { onNavigate(items[it].route) },
+            modifier = Modifier.widthIn(max = 404.dp).fillMaxWidth()
+                .shadow(8.dp, Radius.circle, clip = false,
+                    ambientColor = colors.primary, spotColor = colors.onSurface.copy(alpha = 0.36f))
+                .clip(Radius.circle)
+                .background(colors.surface)
+                .border(1.dp, colors.outlineVariant.copy(alpha = 0.46f), Radius.circle)
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .height(58.dp),
+        ) { index, focus ->
+            NavCell(items[index], focus)
         }
     }
 }
@@ -101,57 +70,38 @@ data class NavItem(
 )
 
 @Composable
-private fun NavCell(
-    item: NavItem,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(percent = 50))
-            // 按压回弹：整个格子按下时缩到 0.9，松手弹回。
-            // 不用涟漪 —— 胶囊里出现方块涟漪会破坏形状，而回弹本身就是反馈。
-            .springClickable(pressScale = 0.90f, onClick = onClick)
-            .padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+private fun NavCell(item: NavItem, expansion: Float) {
+    val active = expansion >= 0.5f
+    val icon = when (item.route) {
+        "home" -> if (active) item.icon else Icons.Outlined.Home
+        "discover" -> if (active) Icons.Rounded.Explore else Icons.Outlined.Explore
+        "downloads" -> if (active) item.icon else Icons.Outlined.FileDownload
+        "library" -> if (active) Icons.Rounded.CollectionsBookmark else Icons.Outlined.CollectionsBookmark
+        "profile" -> if (active) item.icon else Icons.Outlined.Person
+        else -> item.icon
+    }
+    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
     ) {
-        // 选中态:图标装进一个浅色胶囊里(M3 NavigationBar 的标准做法)
-        Box(
-            Modifier
-                .height(26.dp)
-                .width(46.dp)
-                .clip(RoundedCornerShape(percent = 50))
-                .background(
-                    if (selected) MaterialTheme.colorScheme.primaryContainer
-                    else androidx.compose.ui.graphics.Color.Transparent
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                item.icon,
-                contentDescription = item.label,
-                modifier = Modifier.size(19.dp),
-                tint = if (selected) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+        Icon(icon, contentDescription = item.label, Modifier.size(23.dp), tint = tint)
+        // 文字按实际字宽展开，图标与文字始终作为一个整体居中。
+        if (expansion > 0f) {
+            Text(
+                item.label,
+                Modifier.clearAndSetSemantics { }
+                    .clipToBounds()
+                    .layout { measurable, constraints ->
+                        val label = measurable.measure(constraints)
+                        layout((label.width * expansion).roundToInt(), label.height) { label.placeRelative(0, 0) }
+                    }
+                    .graphicsLayer { alpha = ((expansion - 0.45f) / 0.55f).coerceIn(0f, 1f) }
+                    .padding(start = 6.dp),
+                color = tint, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                lineHeight = 18.sp, maxLines = 1, softWrap = false,
             )
         }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            item.label,
-            style = AppText.navLabel,
-            color = if (selected) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            maxLines = 1,
-            softWrap = false,
-        )
     }
 }
 

@@ -177,9 +177,9 @@ fun NetdiskLoginScreen(
             .fillMaxSize()
             .background(pageBackground)
     ) {
-        Column(Modifier.fillMaxSize()) {
-            // ---- 标题 ----
-            ScrollTitle(
+        var hideHeader by remember { mutableStateOf(false) }
+        Column(Modifier.fillMaxSize().padding(top = scrollTitleTopPadding())) {
+            if (!hideHeader) ScrollTitle(
                 title = "登录${pan.label}",
                 subtitle = if (loggedIn) "已登录" else pan.why,
                 onBack = onBack,
@@ -202,7 +202,7 @@ fun NetdiskLoginScreen(
                         )
                     }
                 },
-                modifier = Modifier.padding(top = scrollTitleTopPadding()),
+
             )
 
             // ---- 状态条 ----
@@ -258,6 +258,7 @@ fun NetdiskLoginScreen(
                     // 界面显示说明 + 退路，而不是闪退。
                     val created = runCatching {
                         WebView(ctx).apply {
+                            setOnScrollChangeListener { _, _, y, _, _ -> hideHeader = y > 64 * resources.displayMetrics.density }
                             webView = this
                             // 登录页需要 JS
                             settings.javaScriptEnabled = true

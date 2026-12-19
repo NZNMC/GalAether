@@ -1,5 +1,6 @@
 package com.galstruo.app.ui.components
 
+import androidx.compose.foundation.layout.width
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
@@ -159,6 +160,9 @@ fun launchGameFromUi(
         runMode = runMode,
         pcLocale = pcLocale,
         pcCenterScale = pcCenterScale,
+        pcExe = LibraryStore.entries.value.firstOrNull {
+            normalizeLocalPath(it.localPath) == normalizeLocalPath(path)
+        }?.pcExe,
     )
     when {
         outcome is EngineDispatcher.LaunchOutcome.Started -> Unit
@@ -216,7 +220,7 @@ internal fun pcPackProgressLine(p: PcPackProgress): String = when (p.phase) {
     PcPackPhase.CHECKING ->
         "正在检查已下载的文件 " + p.fileNo + "/" + p.fileCount
     PcPackPhase.DOWNLOADING -> {
-        val head = "第 " + p.fileNo + "/" + p.fileCount + " 个文件 · " +
+        val head = "已完成 " + p.fileNo + "/" + p.fileCount + " 个文件 · " +
             p.percent.coerceIn(0, 100) + "%"
         if (p.totalBytes > 0) {
             head + "（" + formatPackMb(p.doneBytes) + " / " + formatPackMb(p.totalBytes) + "）"
@@ -439,7 +443,7 @@ internal fun pcPackSettingsStatus(p: PcPackProgress, ready: Boolean, bytes: Long
     p.phase == PcPackPhase.ERROR ->
         "上次下载失败：" + (p.error ?: "未知原因") + "（点「继续下载」会接着下）"
     bytes > 0 -> "没下载完 · 已下 " + formatPackMb(bytes) + "（点「继续下载」会接着下）"
-    else -> "未下载 · 约 120 MB · 玩电脑游戏前需要下载一次"
+    else -> "未下载 · 约 120 MB"
 }
 
 /** 设置页用：看运行包状态、下载 / 检查、删除（删除要再确认一次） */
@@ -503,15 +507,16 @@ fun PcPackSettingsRow() {
                 HintText(pcPackSettingsStatus(progress, ready, bytes))
             }
             if (running) {
-                TextButton(onClick = {}, enabled = false) { Text("下载中…", maxLines = 1, softWrap = false) }
+                ActionPill(onClick = {}, enabled = false) { Text("下载中…", maxLines = 1, softWrap = false) }
             } else {
                 if (bytes > 0) {
-                    TextButton(
+                    ActionPill(
                         enabled = !deleting && !PcRuntimePack.isBusy,
                         onClick = { askDelete = true },
                     ) { Text("删除", maxLines = 1, softWrap = false) }
                 }
-                TextButton(enabled = !deleting, onClick = { PcPackService.start(context) }) {
+                androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+                ActionPill(primary = true, enabled = !deleting, onClick = { PcPackService.start(context) }) {
                     Text(
                         when {
                             ready -> "检查"
@@ -523,6 +528,9 @@ fun PcPackSettingsRow() {
                     )
                 }
             }
+        }
+        if (ready) {
+            HintText("游戏中按返回键打开侧栏，可切换黑屏兼容模式和手柄按键。")
         }
         if (running) {
             LinearProgressIndicator(

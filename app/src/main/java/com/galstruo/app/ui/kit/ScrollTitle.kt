@@ -66,7 +66,7 @@ fun ScrollTitle(
     onBack: (() -> Unit)? = null,
     /** 右侧额外内容（比如刷新按钮） */
     actions: @Composable (() -> Unit)? = null,
-) {
+) = com.galstruo.app.ui.SizedPart("标题") {
     Row(
         modifier
             .fillMaxWidth()

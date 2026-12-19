@@ -1,5 +1,6 @@
 package com.galstruo.app.ui.components
 
+import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -54,39 +55,21 @@ import androidx.compose.ui.unit.Velocity
  */
 @Composable
 fun Modifier.overscrollBounce(): Modifier {
+    if (!LocalMotionEnabled.current) return this
+    val maxPull = with(androidx.compose.ui.platform.LocalDensity.current) { 88.dp.toPx() }
     var pull by remember { mutableStateOf(0f) }
 
-    // 回弹：阻尼比 0.55 有过冲，"弹"的感觉就在这一下
+    // 拖动时直接跟手，放开后才回弹。
     val offset by animateFloatAsState(
         targetValue = pull,
-        animationSpec = spring(
-            dampingRatio = 0.55f,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
+        animationSpec = if (pull != 0f) androidx.compose.animation.core.snap()
+            else spring(dampingRatio = 0.56f, stiffness = 515f),
         label = "overscroll_pull",
     )
 
-    val connection = remember {
+    val connection = remember(maxPull) {
         object : NestedScrollConnection {
-            /**
-             * 反向滚动时优先把位移吃掉。
-             *
-             * ## 修了什么（用户报的 bug）
-             * > 你做的触底反弹只有弹，我拉到最上方他不反回去
-             *
-             * 上一版只在 `onPreFling` 里 `pull = 0f`。这条路径有两个洞：
-             *
-             * 1. **慢速松手不会触发 fling。** Compose 只有在抬手速度超过
-             *    一定阈值时才调 `onPreFling`。手指慢慢拖出边界再轻轻松开，
-             *    速度接近 0 → 不调 fling → `pull` 永远留在那里。
-             *    结果就是内容被顶出去一段，再也不回来。
-             * 2. **向上滚的时候没有清零。** 内容已经被拉下去了，用户反向往上
-             *    滑，`onPostScroll` 只会继续加（因为还在边界外），
-             *    位移越积越多。
-             *
-             * 现在这里补上：**只要用户在反向滚，就先吃掉位移归零**。
-             * 这是最可靠的时机 —— 不管有没有 fling，只要手指在动就会经过这里。
-             */
+            // 只消耗与反向手势同号的实际位移，剩余距离继续交给列表。
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (pull == 0f) return Offset.Zero
 
@@ -95,11 +78,9 @@ fun Modifier.overscrollBounce(): Modifier {
                     (pull < 0f && available.y > 0f)
 
                 if (reversing) {
-                    val consumed = pull
-                    pull = 0f
-                    // 把"我吃掉的那部分"报回去，剩下的继续给容器滚。
-                    // 这样向上滑时先收弹性，再正常滚动，不会卡一下。
-                    return Offset(0f, consumed)
+                    val used = available.y.coerceIn(minOf(0f, -pull), maxOf(0f, -pull))
+                    pull += used
+                    return Offset(0f, used)
                 }
                 return Offset.Zero
             }
@@ -112,7 +93,7 @@ fun Modifier.overscrollBounce(): Modifier {
                 // available.y 非零 = 滚动容器已经处理不了这段位移了
                 if (available.y != 0f && source == NestedScrollSource.UserInput) {
                     pull = (pull + available.y * 0.35f)
-                        .coerceIn(-320f, 320f)
+                        .coerceIn(-maxPull, maxPull)
                     // 全部吃掉，不让它继续往上冒
                     return Offset(0f, available.y)
                 }
@@ -129,6 +110,18 @@ fun Modifier.overscrollBounce(): Modifier {
 
     return this
         .nestedScroll(connection)
+        .pointerInput(connection) {
+            try {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                        if (event.changes.none { it.pressed }) pull = 0f
+                    }
+                }
+            } finally {
+                pull = 0f
+            }
+        }
         .graphicsLayer {
             translationY = offset
         }
@@ -171,11 +164,8 @@ fun rememberPressFeedback(
 
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = spring(
-            // 0.42 是明显的过冲 —— 用户要的"Q 弹"
-            dampingRatio = 0.42f,
-            stiffness = 680f,
-        ),
+        animationSpec = com.galstruo.app.ui.theme.motionSpec(
+            if (pressed) com.galstruo.app.ui.theme.Motion.exit() else com.galstruo.app.ui.theme.Motion.press()),
         label = "press_scale",
     )
 
@@ -217,10 +207,8 @@ fun PressableBox(
 
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressScale else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.42f,
-            stiffness = 680f,
-        ),
+        animationSpec = com.galstruo.app.ui.theme.motionSpec(
+            if (pressed) com.galstruo.app.ui.theme.Motion.exit() else com.galstruo.app.ui.theme.Motion.press()),
         label = "pressable_scale",
     )
 

@@ -131,13 +131,17 @@ public abstract class DrawRequests {
         Drawable dstDrawable =  client.xServer.drawableManager.getDrawable(dstDrawableId);
         if (dstDrawable == null) throw new BadDrawable(dstDrawableId);
 
-        if (srcDrawable.isOffscreenStorage() && (srcDrawable.getData() == null || srcDrawable.isUseSharedData())) {
-            dstDrawable.setData(null);
-            dstDrawable.setTexture(srcDrawable.getTexture());
+        if (srcDrawable.isOffscreenStorage() && srcDrawable.getTexture() != null && (srcDrawable.getData() == null || srcDrawable.isUseSharedData())) {
+            synchronized (dstDrawable.renderLock) {
+                dstDrawable.setData(null);
+                dstDrawable.setTexture(srcDrawable.getTexture());
+            }
+            // The visible window is rendered on demand, independently of the offscreen source.
+            dstDrawable.forceUpdate();
 
             if (srcDrawableId != client.xServer.activity.frameRatingWindowId) {
                 Window srcWindow =  client.xServer.windowManager.getWindow(srcDrawableId);
-                client.xServer.activity.changeFrameRatingVisibility(srcWindow, true);
+                if (srcWindow != null) client.xServer.activity.changeFrameRatingVisibility(srcWindow, true);
             }
             return;
         }

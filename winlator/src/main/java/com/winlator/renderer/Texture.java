@@ -17,6 +17,7 @@ public class Texture {
     protected int format = GLES11Ext.GL_BGRA;
     protected boolean needsUpdate = true;
     private boolean flipY = false;
+    private boolean copiedFromGL;
     protected Drawable owner;
 
     public Texture(Drawable owner) {
@@ -124,7 +125,13 @@ public class Texture {
         }
         else if (needsUpdate) {
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId);
-            GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, owner.width, owner.height, format, GLES20.GL_UNSIGNED_BYTE, data);
+            if (copiedFromGL) {
+                // The GL front buffer was RGBA. Restore the CPU drawable's native BGRA storage.
+                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, format, owner.width, owner.height, 0, format, GLES20.GL_UNSIGNED_BYTE, data);
+                copiedFromGL = false;
+            } else {
+                GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, owner.width, owner.height, format, GLES20.GL_UNSIGNED_BYTE, data);
+            }
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
             needsUpdate = false;
         }
@@ -149,11 +156,21 @@ public class Texture {
         GLES20.glFlush();
     }
 
+    private final int[] savedBinding = new int[1];
+
     public void copyFromReadBuffer(short width, short height) {
-        if (!isAllocated()) allocateTexture(width, height, null);
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId);
+        // This runs inside the guest's current context. Preserve its active texture unit and binding.
+        GLES20.glGetIntegerv(GLES20.GL_TEXTURE_BINDING_2D, savedBinding, 0);
+        if (!isAllocated()) {
+            generateTextureId();
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId);
+            setTextureParameters();
+        } else {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId);
+        }
         GLES20.glCopyTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 0, 0, width, height, 0);
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
+        copiedFromGL = true;
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, savedBinding[0]);
         GLES20.glFlush();
     }
 

@@ -100,3 +100,16 @@ All modifications made by GalAether (2026-12, version 1.7.4):
    /data/data/com.galstruo.app/files/rt, and this link makes that path resolve to the rootfs.
    installIfNeededHeadless now calls ensureRtLink first and returns false when the link cannot
    be created. No other logic changed.
+16. XServerDisplayActivity and xserver_menu: per-executable VirGL desktop or Zink
+    alternatives for black windows with the existing WineD3D runtime. Invalidate
+    incomplete graphics installs and defer caching until extraction succeeds.
+17. GalGamepad and XServerDisplayActivity: optional per-title visual novel gamepad
+    mappings with pointer motion and input release on disconnect, pause or focus loss.
+18. XServerDisplayActivity and GLRenderer: wait for the shared EGL context before
+    starting guest components. Direct launches prefer VirGL with built-in WineD3D,
+    with an installation fallback to Gladio. Repair a missing libGL loader link.
+    Keep per-game windowed, Zink and Gladio choices. Add an in-game menu shortcut.
+19. Gladio and VirGL: preserve guest read/draw bindings across presentation and
+    refresh reused resources. Keep the last flush when coalescing repeated blits.
+20. X11 and renderer: notify the visible window after an offscreen copy, avoid
+    freeing borrowed textures, and accept full CPU frames after GL presentation.

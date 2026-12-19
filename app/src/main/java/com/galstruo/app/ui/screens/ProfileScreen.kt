@@ -1,5 +1,6 @@
 package com.galstruo.app.ui.screens
 
+import com.galstruo.app.ui.kit.springClickable
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -10,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -67,10 +70,14 @@ import com.galstruo.app.data.library.PlayStatus
 import com.galstruo.app.data.local.BackupManager
 import com.galstruo.app.data.netdisk.NetdiskLogin
 import com.galstruo.app.ui.components.HistoryIcon
-import com.galstruo.app.ui.components.RowDivider
-import com.galstruo.app.ui.components.SectionHeader
+import com.galstruo.app.ui.components.PreferenceCard
+import com.galstruo.app.ui.components.PreferenceDivider
+import com.galstruo.app.ui.components.PreferenceSection
 import com.galstruo.app.ui.components.contentBottomInset
 import com.galstruo.app.ui.components.pageBackground
+import com.galstruo.app.ui.components.panelColor
+import com.galstruo.app.ui.components.ActionPill
+import androidx.compose.foundation.layout.heightIn
 import com.galstruo.app.ui.kit.ScrollTitle
 import com.galstruo.app.ui.kit.contentWidthLimit
 import com.galstruo.app.ui.kit.scrollTitleTopPadding
@@ -98,10 +105,6 @@ import kotlinx.coroutines.launch
  * 云端开没开」时不会先去设置页翻。设置页只留真正的配置项
  * （主题 / 字体 / 代理 / 下载目录 / 权限），一处只回答一个问题。
  *
- * ## 排版规则
- * - 行节奏仍走 `Sp.rowHeight`(68dp) —— 与全 App 列表一致，不引入新的节拍。
- * - 圆角、间距、字号全部走 `Sp.*` / `AppText.*` / `Radius.*`，没有裸 dp。
- * - 平板由 `contentWidthLimit()` 限宽居中（配 TopCenter 语义，见 kit/Responsive.kt）。
  */
 @Composable
 fun ProfileScreen(
@@ -176,12 +179,11 @@ fun ProfileScreen(
                     name = user?.name,
                     avatarUrl = user?.avatar,
                     statusLine = when {
-                        user == null -> "未登录 · 点此登录鲲galgame"
+                        user == null -> "登录鲲 Galgame"
                         else -> buildString {
                             append("萌汁 ${user?.moemoepoint ?: 0}")
                             append(" · ")
                             append(if (user?.isCheckIn == true) "今日已签到" else "今日未签到")
-                            append(" · 已登录")
                         }
                     },
                     loggedIn = user != null,
@@ -277,163 +279,143 @@ fun ProfileScreen(
             // ============================================================
             // 4. 账号与同步 —— 身份与云端（原本散在设置页）
             // ============================================================
-            item(key = "account_gap") { Spacer(Modifier.height(Sp.section)) }
-            item(key = "account_header") { SectionHeader("账号与同步") }
-
-            // 鲲galgame 已在上方身份卡里，这里起 GitHub / WebDAV / 网盘
-            item(key = "github") {
-                Box {
+            item(key = "account") {
+                ProfileSection("账号与同步") {
+                    Box {
+                        ProfileRow(
+                            icon = Icons.Rounded.Cloud,
+                            title = if (uiSettings.githubUser.isNotBlank()) {
+                                "GitHub · ${uiSettings.githubUser}"
+                            } else {
+                                "GitHub 云备份"
+                            },
+                            subtitle = if (uiSettings.githubUser.isNotBlank()) {
+                                if (uiSettings.githubSyncEnabled) "自动同步" else "手动同步"
+                            } else {
+                                "未登录"
+                            },
+                            avatarUrl = uiSettings.githubAvatar.ifBlank { null },
+                            onClick = {
+                                if (uiSettings.githubUser.isNotBlank()) {
+                                    ghMenuOpen = true
+                                } else {
+                                    onOpenGithubSync()
+                                }
+                            },
+                        )
+                        DropdownMenu(
+                            expanded = ghMenuOpen,
+                            onDismissRequest = { ghMenuOpen = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("打开同步设置", style = AppText.body) },
+                                onClick = {
+                                    ghMenuOpen = false
+                                    onOpenGithubSync()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("退出登录", style = AppText.body) },
+                                onClick = {
+                                    ghMenuOpen = false
+                                    showGhLogout = true
+                                },
+                            )
+                        }
+                    }
+                    PreferenceDivider()
                     ProfileRow(
                         icon = Icons.Rounded.Cloud,
-                        title = if (uiSettings.githubUser.isNotBlank()) {
-                            "GitHub · ${uiSettings.githubUser}"
+                        title = "WebDAV 同步",
+                        subtitle = if (uiSettings.webdavEnabled) {
+                            "已开启"
                         } else {
-                            "GitHub 云备份"
+                            "未开启"
                         },
-                        subtitle = if (uiSettings.githubUser.isNotBlank()) {
-                            if (uiSettings.githubSyncEnabled) "已登录 · 自动同步已开启" else "已登录 · 自动同步已关闭"
-                        } else {
-                            "未登录 · 登录后数据自动备份到私有 Gist"
-                        },
-                        avatarUrl = uiSettings.githubAvatar.ifBlank { null },
-                        onClick = {
-                            if (uiSettings.githubUser.isNotBlank()) {
-                                ghMenuOpen = true
-                            } else {
-                                onOpenGithubSync()
-                            }
-                        },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(Sp.wide),
-                            )
-                        },
+                        onClick = onOpenWebdavSync,
                     )
-                    DropdownMenu(
-                        expanded = ghMenuOpen,
-                        onDismissRequest = { ghMenuOpen = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("打开同步设置", style = AppText.body) },
-                            onClick = {
-                                ghMenuOpen = false
-                                onOpenGithubSync()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("退出登录", style = AppText.body) },
-                            onClick = {
-                                ghMenuOpen = false
-                                showGhLogout = true
-                            },
-                        )
-                    }
+                    PreferenceDivider()
+                    ProfileRow(
+                        icon = Icons.Rounded.Lock,
+                        title = "网盘账号",
+                        subtitle = if (netdiskLogged > 0) {
+                            "$netdiskLogged / $netdiskTotal"
+                        } else {
+                            "未登录"
+                        },
+                        onClick = onOpenNetdiskAccount,
+                    )
                 }
-            }
-            item(key = "webdav") {
-                ProfileRow(
-                    icon = Icons.Rounded.Cloud,
-                    title = "WebDAV 同步",
-                    subtitle = if (uiSettings.webdavEnabled) {
-                        "已开启 · 配置在设置 › 云同步"
-                    } else {
-                        "未开启 · 用坚果云等自己的网盘存备份"
-                    },
-                    onClick = onOpenWebdavSync,
-                )
-            }
-            item(key = "netdisk") {
-                ProfileRow(
-                    icon = Icons.Rounded.Lock,
-                    title = "网盘账号",
-                    subtitle = if (netdiskLogged > 0) {
-                        "已登录 $netdiskLogged / $netdiskTotal 家 · 夸克 / 百度 等"
-                    } else {
-                        "未登录 · 登录一次后全局复用"
-                    },
-                    onClick = onOpenNetdiskAccount,
-                )
             }
 
             // ============================================================
             // 5. 数据 —— 备份是动作，不是配置
             // ============================================================
-            item(key = "data_gap") { Spacer(Modifier.height(Sp.section)) }
-            item(key = "data_header") { SectionHeader("数据") }
-            item(key = "backup") {
-                ProfileRow(
-                    icon = Icons.Rounded.Share,
-                    title = "数据备份",
-                    subtitle = if (backupBusy) "正在处理…" else "导出到下载目录 / 从备份文件恢复",
-                    onClick = {
-                        if (backupBusy) return@ProfileRow
-                        scope.launch {
-                            backupBusy = true
-                            Toast.makeText(
-                                context,
-                                BackupManager.export(context),
-                                Toast.LENGTH_LONG,
-                            ).show()
-                            backupBusy = false
-                        }
-                    },
-                    trailing = {
-                        TextButton(
-                            enabled = !backupBusy,
-                            onClick = {
-                                importLauncher.launch(
-                                    arrayOf("application/json", "text/*", "*/*")
-                                )
-                            },
-                        ) { Text("导入", style = AppText.chip) }
-                    },
-                )
+            item(key = "data") {
+                ProfileSection("数据") {
+                    ProfileRow(
+                        icon = Icons.Rounded.Share,
+                        title = "数据备份",
+                        subtitle = "",
+                        busy = backupBusy,
+                        onClick = {
+                            if (backupBusy) return@ProfileRow
+                            scope.launch {
+                                backupBusy = true
+                                Toast.makeText(
+                                    context,
+                                    BackupManager.export(context),
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                                backupBusy = false
+                            }
+                        },
+                        trailing = {
+                            ActionPill(
+                                enabled = !backupBusy,
+                                onClick = {
+                                    importLauncher.launch(
+                                        arrayOf("application/json", "text/*", "*/*")
+                                    )
+                                },
+                            ) { Text("导入", style = AppText.chip) }
+                        },
+                    )
+                }
             }
 
             // ============================================================
             // 6. 其他 —— 设置 / 关于
             // ============================================================
-            item(key = "other_gap") { Spacer(Modifier.height(Sp.section)) }
-            item(key = "other_header") { SectionHeader("其他") }
-            item(key = "settings") {
-                ProfileRow(
-                    icon = Icons.Rounded.Settings,
-                    title = "设置",
-                    subtitle = "主题 · 字体 · 剧透闸门 · 代理 · 下载目录 · 权限",
-                    onClick = onOpenThemeSettings,
-                )
-            }
-            item(key = "about") {
-                ProfileRow(
-                    icon = Icons.Rounded.Info,
-                    title = "关于 GalAether",
-                    subtitle = "版本 ${BuildConfig.VERSION_NAME} · 包名 ${BuildConfig.APPLICATION_ID}",
-                    onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse("https://github.com/NZNMC/GalAether"),
+            item(key = "other") {
+                ProfileSection("其他") {
+                    ProfileRow(
+                        icon = Icons.Rounded.Settings,
+                        title = "设置",
+                        subtitle = "",
+                        onClick = onOpenThemeSettings,
+                    )
+                    PreferenceDivider()
+                    ProfileRow(
+                        icon = Icons.Rounded.Info,
+                        title = "关于 GalAether",
+                        subtitle = "版本 ${BuildConfig.VERSION_NAME}",
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(
+                                        Intent.ACTION_VIEW,
+                                        Uri.parse("https://github.com/NZNMC/GalAether"),
+                                    )
                                 )
-                            )
-                        }.onFailure {
-                            Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                )
+                            }.onFailure {
+                                Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    )
+                }
             }
-            item(key = "other_divider") { RowDivider() }
 
-            item(key = "bottom_blank") {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(profileBottomBlank())
-                )
-            }
         }
     }
 
@@ -493,13 +475,13 @@ private fun IdentityCard(
     loggedIn: Boolean,
     onClick: () -> Unit,
     onLogout: (() -> Unit)?,
-) {
+) = com.galstruo.app.ui.SizedPart("账号卡片") {
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = Sp.gutter, vertical = Sp.base)
             .clip(Radius.continuous(Radius.poster))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(panelColor)
             .clickable(onClick = onClick)
             .padding(horizontal = Sp.item, vertical = Sp.item),
         verticalAlignment = Alignment.CenterVertically,
@@ -553,7 +535,7 @@ private fun IdentityCard(
         }
         if (onLogout != null) {
             Spacer(Modifier.width(Sp.base))
-            TextButton(onClick = onLogout) {
+            ActionPill(onClick = onLogout) {
                 Text("退出", style = AppText.chip)
             }
         }
@@ -573,11 +555,11 @@ private fun StatTile(
     label: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
-) {
+) = com.galstruo.app.ui.SizedPart("统计数字") {
     Column(
         modifier
             .clip(Radius.continuous(Radius.thumb))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(panelColor)
             .clickable(onClick = onClick)
             .padding(vertical = Sp.item, horizontal = Sp.base),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -612,11 +594,11 @@ private fun QuickTile(
     badge: String?,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
-) {
+) = com.galstruo.app.ui.SizedPart("快捷入口") {
     Column(
         modifier
             .clip(Radius.continuous(Radius.thumb))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(panelColor)
             .clickable(onClick = onClick)
             .padding(vertical = Sp.item),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -638,7 +620,14 @@ private fun QuickTile(
     }
 }
 
-/** 「我的」页的一行:左 32dp 图标位 + 标题 + 说明 + 右侧操作,高 68dp */
+@Composable
+private fun ProfileSection(title: String, content: @Composable ColumnScope.() -> Unit) = com.galstruo.app.ui.SizedPart(title) {
+    PreferenceSection(title, Modifier.padding(horizontal = Sp.gutter).padding(top = 20.dp)) {
+        PreferenceCard(content)
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ProfileRow(
     icon: ImageVector,
@@ -647,66 +636,32 @@ private fun ProfileRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     avatarUrl: String? = null,
+    busy: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    val colors = MaterialTheme.colorScheme
     Row(
-        modifier
-            .fillMaxWidth()
-            .height(Sp.rowHeight)
-            .clickable(onClick = onClick)
-            .padding(horizontal = Sp.gutter),
+        modifier.fillMaxWidth().springClickable(enabled = !busy, pressScale = 0.985f, onClick = onClick)
+            .padding(horizontal = 14.dp).heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(
-            Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (!avatarUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = avatarUrl,
-                    contentDescription = title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(CircleShape),
-                )
-            } else {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+        if (avatarUrl.isNullOrBlank()) {
+            Icon(icon, null, Modifier.size(22.dp), tint = colors.primary)
+        } else {
+            AsyncImage(model = avatarUrl, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.size(24.dp).clip(CircleShape))
         }
-        Spacer(Modifier.width(Sp.item))
-        Column(Modifier.weight(1f)) {
-            // Title 必须给 overflow = Ellipsis。
-            // 默认是 TextOverflow.Clip —— 超出的字被**硬切**在半空中
-            // （"ネコぱら Vol.4" 显示成 "ネコぱら Vol."），看起来像渲染错误。
-            // 这两个字段来源：title 是用户名/游戏名，subtitle 里是拼接串，都会超长。
-            Text(
-                title,
-                style = AppText.rowTitle,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(Sp.tight))
-            Text(
-                subtitle,
-                style = AppText.meta,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 2,
+            overflow = TextOverflow.Ellipsis)
+        if (subtitle.isNotEmpty()) {
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
         }
         if (trailing != null) {
-            Spacer(Modifier.width(Sp.base))
+            ActionPill(onClick = onClick, enabled = !busy) { Text(if (busy) "处理中" else "导出") }
             trailing()
+        } else {
+            Icon(Icons.Rounded.ChevronRight, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
         }
     }
 }
@@ -726,18 +681,4 @@ private fun formatPlaytime(minutes: Int): String = when {
         val tenths = (minutes % 60) * 10 / 60
         if (tenths == 0) "${h}h" else "$h.${tenths}h"
     }
-}
-
-/**
- * 「我的」页面底部的留白高度 = 屏幕高度的 1/4。
- *
- * ## 为什么用比例而不是固定 dp
- * 这是个"内容很少"的页面。固定 190dp 在小屏（5.5 寸）上会空掉近三分之一，
- * 看着像个 bug；在大屏（6.8 寸）上又不足以形成"结束感"。
- * 按屏幕高度取比例，在任何设备上都是"大约四分之一屏"的观感 —— 一致。
- */
-@Composable
-private fun profileBottomBlank(): androidx.compose.ui.unit.Dp {
-    val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
-    return (screenHeight.dp * 0.25f).coerceIn(120.dp, 260.dp)
 }

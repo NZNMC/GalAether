@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Scale
@@ -60,7 +61,7 @@ fun GameItemRow(
     tags: List<GameItemTag>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-) {
+) = com.galstruo.app.ui.SizedPart("作品列表") {
     val themeFallback = MaterialTheme.colorScheme.primary
     var coverColor by remember(coverUrl) { mutableStateOf(themeFallback) }
     val thumbShape = com.kyant.shapes.RoundedRectangle(cornerRadius = 9.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous)
@@ -113,7 +114,7 @@ fun GameItemRow(
         Column(Modifier.weight(1f)) {
             Text(
                 title,
-                style = AppText.rowTitle,
+                style = AppText.rowTitle.copy(fontSize = 13.sp, lineHeight = 18.sp),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -122,7 +123,7 @@ fun GameItemRow(
                 Spacer(Modifier.height(3.dp))
                 Text(
                     intro,
-                    style = AppText.meta,
+                    style = AppText.metaTiny,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -135,14 +136,14 @@ fun GameItemRow(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (duration.isNotBlank()) {
-                        MetaPill(
-                            text = duration,
-                            background = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            foreground = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        MetaPill(text = duration, background = MaterialTheme.colorScheme.surfaceContainerHigh)
                     }
-                    tags.take(3).forEach { t ->
-                        MetaPill(text = t.text, background = t.background, foreground = t.foreground)
+                    val colors = MaterialTheme.colorScheme
+                    tags.take(if (duration.isBlank()) 3 else 2).forEach { tag ->
+                        MetaPill(
+                            text = tag.text,
+                            background = if (tag.isWarning) colors.errorContainer else colors.secondaryContainer,
+                        )
                     }
                 }
             }
@@ -151,47 +152,13 @@ fun GameItemRow(
 }
 
 /** 条目卡里的小标签（时长 / 题材 / 尺度 / 会社） */
-data class GameItemTag(
-    val text: String,
-    /** 垫底图形颜色 */
-    val background: Color,
-    /**
-     * 文字颜色。
-     *
-     * ## 规则变更（用户要求「文字不要着色」）
-     * 这个字段**不再用来给文字上彩色**。所有胶囊的文字统一用
-     * [MetaPill] 内部的深灰（onSurfaceVariant 的同族色），
-     * 颜色只体现在 [background] 的垫底上。
-     *
-     * 保留字段是为了不改所有调用点；但调用方传什么都会被忽略 ——
-     * 见 [MetaPill] 的实现。
-     */
-    val foreground: Color = Color.Unspecified,
-)
+data class GameItemTag(val text: String, val isWarning: Boolean = false)
 
-/**
- * 小圆角胶囊标签 —— **实色垫底 + 深灰文字**。
- *
- * ## 设计规则（用户明确要求）
- * > 文字不要着色，分类里的小卡片的会社标签用圆角实色图形垫底，不要在前面加色块
- *
- * 所以：
- * 1. **颜色只在背景上**。文字用 `onSurfaceVariant`（深灰），
- *    保证在任何底色上都有足够对比度，也不会"满屏彩色字"。
- * 2. **不在前面加小色块**。之前有些地方是「● 纯爱」那种点 + 字结构，
- *    那是"图形 + 文字"两层信号，视觉上很吵。现在只用胶囊本身。
- * 3. **圆角 6dp**，比之前的 4dp 更圆一点，和 M3 的 expressive 形状
- *    语言（更柔）一致。
- *
- * 为什么用 `Box` 而不是 M3 的 `AssistChip`：
- * 后者有 32dp 最小高度和 8dp 内外边距，放进行内标签行会把行高撑开。
- * M3 的 chip 是为"独立可点的筛选器"设计的，不是行内元数据。
- */
+/** 标签只在背景上区分类型，文字统一使用主题的中性色。 */
 @Composable
-fun MetaPill(
+private fun MetaPill(
     text: String,
     background: Color,
-    @Suppress("UNUSED_PARAMETER") foreground: Color = Color.Unspecified,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -204,10 +171,7 @@ fun MetaPill(
         Text(
             text,
             style = AppText.metaTiny,
-            // ★ 关键：永远用中性深灰，不用 foreground。
-            // 这是"文字不着色"这条规则唯一的落点 —— 只要这里守住，
-            // 全项目的胶囊文字就都是同一种颜色。
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             softWrap = false,
         )

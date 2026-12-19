@@ -1,5 +1,9 @@
 package com.galstruo.app.ui.screens
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.verticalScroll
+import com.galstruo.app.ui.kit.contentWidthLimit
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
@@ -45,11 +51,11 @@ import com.galstruo.app.ui.components.EmptyState
 import com.galstruo.app.ui.components.FilterBar
 import com.galstruo.app.ui.components.FilterChipSpec
 import com.galstruo.app.ui.components.GameGridCell
+import com.galstruo.app.ui.components.contentBottomInset
 import com.galstruo.app.ui.components.GameListRow
 import com.galstruo.app.ui.components.OverlayTopBar
 import com.galstruo.app.ui.components.RowDivider
 import com.galstruo.app.ui.components.TopBarAction
-import com.galstruo.app.ui.components.tallBottomInset
 import com.galstruo.app.ui.components.overlayTopBarHeight
 import com.galstruo.app.ui.theme.AppText
 import com.galstruo.app.ui.theme.Sp
@@ -182,12 +188,14 @@ fun LibraryScreen(
     var filterStatus by rememberSaveable { mutableStateOf(-1) }
     var sortName by rememberSaveable { mutableStateOf(LibrarySort.RECENT.name) }
     val sort = LibrarySort.fromName(sortName)
-    var grid by rememberSaveable {
+    // 工具栏只临时切换布局。离开游戏库后按设置中的样式重新打开。
+    var grid by remember(uiSettings.listStyle) {
         mutableStateOf(uiSettings.listStyle == ListStyle.GRID)
     }
     // 长按/点击后要操作哪个条目 —— null 表示没弹菜单
     var actionTarget by remember { mutableStateOf<LibraryEntry?>(null) }
     // 「改成正确的游戏」弹层的对象（和操作表分开：操作表先关，再开搜索弹层）
+    var exeTarget by remember { mutableStateOf<LibraryEntry?>(null) }
     var rekeyTarget by remember { mutableStateOf<LibraryEntry?>(null) }
 
     var sortMenuOpen by remember { mutableStateOf(false) }
@@ -198,16 +206,9 @@ fun LibraryScreen(
 
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
-    val scrollOffset by remember {
-        derivedStateOf {
-            val idx = if (grid) gridState.firstVisibleItemIndex
-            else listState.firstVisibleItemIndex
-            val off = if (grid) gridState.firstVisibleItemScrollOffset
-            else listState.firstVisibleItemScrollOffset
-            if (idx > 0) 56f else (off / 3f).coerceIn(0f, 56f)
-        }
-    }
-
+    var journalId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val twoPane = uiSettings.tabletMode && uiSettings.tabletTwoPane &&
+        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 840
     val shown = remember(entries, filterStatus, sort) {
         val filtered = if (filterStatus < 0) entries else entries.filter { it.status == filterStatus }
         when (sort) {
@@ -225,217 +226,196 @@ fun LibraryScreen(
         }
     }
 
-    // ============================================================
-    // 顶部留白怎么算（用户说"最上方有白色底"的第二层原因）
-    // ============================================================
-    //
-    // 旧代码：
-    //     val topInset = statusTop + titleBlockHeight      // 状态栏 + 68dp
-    //     contentPadding(top = topInset + Sp.filterBarHeight)   // 再加 48dp
-    // 而列表/网格的**第一项又是 LibraryTitleBlock**（标题）。
-    //
-    // 于是标题被算了两次：
-    //   - topInset 里预留给它的 68dp
-    //   - 它自己作为 item 占的高度
-    // 结果列表开头凭空多出 68dp 空档，露出页面底色 —— 就是那"一块白"。
-    //
-    // 正确算法：列表只让出**状态栏**和**吸顶筛选条**的高度，
-    // 标题由 item 自己占位，不要再预留。
-    val statusTop = scrollTitleTopPadding()
-    val topInset = statusTop
-    val titleBlockHeight = 68.dp
-    val bottomInset = tallBottomInset()
-
-    Box(Modifier.fillMaxSize().background(pageBackground)) {
-        when {
-            entries.isEmpty() -> Column {
-                ScrollTitle(
-                    title = "游戏库",
-                    subtitle = "在详情页「我的记录」里选状态，游戏会出现在这里",
-                    actions = {
-                        if (openScan != null) {
-                            SpringIconAction(
-                                icon = Icons.Rounded.FolderOpen,
-                                desc = "扫描游戏文件夹",
-                                onClick = openScan,
-                            )
-                        }
-                        SpringIconAction(
-                            icon = Icons.Rounded.Insights,
-                            desc = "数据统计",
-                            onClick = onOpenStats,
-                        )
-                    },
-                    modifier = Modifier.padding(top = statusTop),
-                )
-                EmptyState(
-                    icon = Icons.Rounded.Favorite,
-                    title = "游戏库还是空的",
-                    subtitle = "在游戏详情页的「我的记录」里选一个状态,游戏就会出现在这里",
-                )
-            }
-
-            grid -> LazyVerticalGrid(
-                // ============================================================
-                // 自适应列数（平板适配）
-                // ============================================================
-                //
-                // 之前写死 `GridCells.Fixed(2)`：
-                // - 手机上 2 列是对的（每格约 170dp，海报 3:4 刚好）
-                // - 但平板上 2 列会把每格拉到 500dp+，海报巨大、一屏只看到
-                //   4 部作品 —— 白扔掉大屏的信息密度
-                //
-                // 改成 `GridCells.Adaptive(minSize = 132.dp)`：
-                // - 手机（390dp 可用）：约 2 列（390/132 ≈ 2.95 → 2~3 列）
-                // - 小平板（800dp）：约 5 列
-                // - 10 寸横屏（1200dp）：约 8 列
-                //
-                // 132dp 这个值的来由：海报是 3:4，132dp 宽的格子高 176dp，
-                // 加上标题两行（32dp）≈ 210dp —— 一行能放下的最小可读尺寸。
-                // 再小海报上的字就看不清了。
-                columns = GridCells.Adaptive(minSize = 132.dp),
-                state = gridState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .overscrollBounce(),
-                contentPadding = PaddingValues(
-                    start = Sp.gutter,
-                    end = Sp.gutter,
-                    top = topInset + Sp.filterBarHeight,
-                    bottom = bottomInset,
+    val filters: @Composable () -> Unit = {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(Sp.filterBarHeight),
+        ) {
+            FilterBar(
+                chipGroups = listOf(
+                    listOf(FilterChipSpec("全部 ${entries.size}", filterStatus < 0) {
+                        filterStatus = -1
+                    }) + PlayStatus.filterable.map { st ->
+                        FilterChipSpec(
+                            "${PlayStatus.label(st)} ${entries.count { it.status == st }}",
+                            filterStatus == st,
+                        ) { filterStatus = st }
+                    }
                 ),
-                horizontalArrangement = Arrangement.spacedBy(Sp.item),
-                verticalArrangement = Arrangement.spacedBy(Sp.item),
+                sortLabel = sort.label,
+                onSortClick = { sortMenuOpen = true },
+                grid = grid,
+                onToggleLayout = { grid = !grid },
+                stickyBackground = false,
+                horizontalPadding = if (grid) 0.dp else Sp.gutter,
+            )
+            DropdownMenu(
+                expanded = sortMenuOpen,
+                onDismissRequest = { sortMenuOpen = false },
             ) {
-                // 标题 + 筛选条作为 grid 的第一项（跨两列）
-                item(span = { GridItemSpan(maxLineSpan) }, key = "title") {
-                    LibraryTitleBlock(
-                        count = shown.size,
-                        total = entries.size,
-                        onOpenStats = onOpenStats,
-                        onOpenScan = openScan,
-                        modifier = Modifier.padding(bottom = Sp.item),
+                LibrarySort.entries.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(option.label, style = AppText.body) },
+                        onClick = {
+                            sortName = option.name
+                            sortMenuOpen = false
+                        },
                     )
-                }
-                gridItems(shown, key = { it.gid }) { e ->
-                    GameGridCell(
-                        item = e.toGameItem(),
-                        onClick = { actionTarget = e },
-                        entry = e,
-                        // ============================================================
-                        // ★ 修：网格视图以前**完全没接** onLaunchGame
-                        // ============================================================
-                        //
-                        // `LibraryScreen` 接了 `onLaunchGame` 参数、
-                        // `GalStoreApp` 也认真传了一个做扫描 + Toast 的 lambda，
-                        // 但网格分支这里没往下传 —— 于是用户在网格视图里
-                        // **看不到任何「开始」入口**，只能切回紧凑行才能启动。
-                        // 这是「用户要求本地游戏启动直接放在游戏库」这个需求
-                        // 在网格模式下的实现缺失。
-                        //
-                        // 只有回调非 null 且这一项确实有本地文件时才传，
-                        // GameGridCell 内部也会再判 `entry.canLaunch`。
-                        onLaunch = onLaunchGame?.let { launch -> { launch(e) } },
-                        showExtract = true,
-                    )
-                }
-            }
-
-            else -> LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .overscrollBounce(),
-                contentPadding = PaddingValues(
-                    start = Sp.base,
-                    end = Sp.base,
-                    top = topInset + Sp.filterBarHeight,
-                    bottom = bottomInset,
-                ),
-            ) {
-                item(key = "title") {
-                    LibraryTitleBlock(
-                        count = shown.size,
-                        total = entries.size,
-                        onOpenStats = onOpenStats,
-                        onOpenScan = openScan,
-                        modifier = Modifier.padding(bottom = Sp.item),
-                    )
-                }
-                items(shown, key = { it.gid }) { e ->
-                    GameListRow(
-                        item = e.toGameItem(),
-                        onClick = { actionTarget = e },
-                        entry = e,
-                        // ★ 同上：紧凑行视图也要接上启动入口。
-                        // 这里以前同样漏了 —— onLaunchGame 传进来但没人用，
-                        // 导致「游戏库里直接启动本地游戏」这个功能整条链路
-                        // 从 UI 层就是断的（引擎、数据层都写好了，唯独按钮不存在）。
-                        onLaunch = onLaunchGame?.let { launch -> { launch(e) } },
-                        showExtract = true,
-                    )
-                    RowDivider()
                 }
             }
         }
+    }
+    val lastJournal = entries.firstOrNull { !it.checkpoints.isNullOrEmpty() } ?: entries.firstOrNull()
+    val journal: @Composable () -> Unit = {
+        com.galstruo.app.ui.SizedPart("手账入口") {
+            lastJournal?.let { game ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = if (grid) 0.dp else Sp.gutter, vertical = 4.dp)
+                    .clip(com.galstruo.app.ui.theme.Radius.continuous(16.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                    .springClickable { journalId = game.gid }
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Bookmark, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text("回坑手账", style = AppText.rowTitle)
+                    Text(game.name, Modifier.weight(1f), style = AppText.meta, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Rounded.ChevronRight, "打开手账", Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+    val statusTop = scrollTitleTopPadding()
+    val topInset = statusTop
+    val bottomInset = contentBottomInset()
 
-        // 吸顶筛选条：贴在状态栏 + 标题之后。
-        // 注意没有背景色带 —— 它浮在内容上，靠 stickyBackground 自己遮挡。
-        if (entries.isNotEmpty()) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = topInset)
-                    .height(Sp.filterBarHeight),
-            ) {
-                FilterBar(
-                    chipGroups = listOf(
-                        listOf(FilterChipSpec("全部 ${entries.size}", filterStatus < 0) {
-                            filterStatus = -1
-                        }) + PlayStatus.filterable.map { st ->
-                            FilterChipSpec(
-                                "${PlayStatus.label(st)} ${entries.count { it.status == st }}",
-                                filterStatus == st,
-                            ) { filterStatus = st }
-                        }
+    Row(Modifier.fillMaxSize().background(pageBackground)) {
+        Box(Modifier.weight(1f)) {
+            when {
+                entries.isEmpty() -> Column {
+                    ScrollTitle(
+                        title = "游戏库",
+                        subtitle = null,
+                        actions = {
+                            if (openScan != null) {
+                                SpringIconAction(
+                                    icon = Icons.Rounded.FolderOpen,
+                                    desc = "扫描游戏文件夹",
+                                    onClick = openScan,
+                                )
+                            }
+                            SpringIconAction(
+                                icon = Icons.Rounded.Insights,
+                                desc = "数据统计",
+                                onClick = onOpenStats,
+                            )
+                        },
+                        modifier = Modifier.padding(top = statusTop),
+                    )
+                    EmptyState(
+                        icon = Icons.Rounded.Favorite,
+                        title = "游戏库还是空的",
+                        subtitle = "在游戏详情页的「我的记录」里选一个状态,游戏就会出现在这里",
+                    )
+                }
+
+                grid -> LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 95.dp),
+                    state = gridState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .overscrollBounce(),
+                    contentPadding = PaddingValues(
+                        start = Sp.gutter + Sp.base,
+                        end = Sp.gutter + Sp.base,
+                        top = topInset,
+                        bottom = bottomInset,
                     ),
-                    sortLabel = sort.label,
-                    onSortClick = { sortMenuOpen = true },
-                    onFilterClick = { grid = !grid },
-                    activeFilterCount = 0,
-                    stickyBackground = true,
-                )
-                DropdownMenu(
-                    expanded = sortMenuOpen,
-                    onDismissRequest = { sortMenuOpen = false },
+                    horizontalArrangement = Arrangement.spacedBy(Sp.item),
+                    verticalArrangement = Arrangement.spacedBy(Sp.item),
                 ) {
-                    LibrarySort.entries.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option.label, style = AppText.body) },
-                            onClick = {
-                                sortName = option.name
-                                sortMenuOpen = false
-                            },
+                    // 标题 + 筛选条作为 grid 的第一项（跨两列）
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "title") {
+                        LibraryTitleBlock(
+                            count = shown.size,
+                            total = entries.size,
+                            onOpenStats = onOpenStats,
+                            onOpenScan = openScan,
+                            modifier = Modifier.padding(bottom = Sp.item),
+                        )
+                    }
+                    item(span = { GridItemSpan(maxLineSpan) }) { journal() }
+                    item(span = { GridItemSpan(maxLineSpan) }) { filters() }
+                    gridItems(shown, key = { it.gid }) { e ->
+                        GameGridCell(
+                            item = e.toGameItem(),
+                            onClick = { actionTarget = e },
+                            entry = e,
+                            // ============================================================
+                            // ★ 修：网格视图以前**完全没接** onLaunchGame
+                            // ============================================================
+                            //
+                            // `LibraryScreen` 接了 `onLaunchGame` 参数、
+                            // `GalStoreApp` 也认真传了一个做扫描 + Toast 的 lambda，
+                            // 但网格分支这里没往下传 —— 于是用户在网格视图里
+                            // **看不到任何「开始」入口**，只能切回紧凑行才能启动。
+                            // 这是「用户要求本地游戏启动直接放在游戏库」这个需求
+                            // 在网格模式下的实现缺失。
+                            //
+                            // 只有回调非 null 且这一项确实有本地文件时才传，
+                            // GameGridCell 内部也会再判 `entry.canLaunch`。
+                            onLaunch = onLaunchGame?.let { launch -> { launch(e) } },
+                            showExtract = true,
                         )
                     }
                 }
-            }
-        }
 
-        // ============================================================
-        // 条目操作表
-        // ============================================================
-        //
-        // ## 为什么需要这个
-        // 之前点游戏库任何一项只能"进详情页"，**没有任何办法把游戏从库里去掉**。
-        // 用户在详情页改了状态之后，库里就永远留着，删不掉。
-        //
-        // ## 为什么点一下弹菜单而不是长按
-        // 长按是隐藏手势，用户不会主动去发现（尤其这是个人应用，
-        // 不会有人去读文档）。点一下弹菜单更直白。
-        // 代价是多一次点击才能进详情，但菜单里第一条就是"打开详情"，
-        // 所以实际路径没变长。
-        // 「扫描」面板
+                else -> LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .contentWidthLimit(840.dp)
+                        .overscrollBounce(),
+                    contentPadding = PaddingValues(
+                        start = Sp.base,
+                        end = Sp.base,
+                        top = topInset,
+                        bottom = bottomInset,
+                    ),
+                ) {
+                    item(key = "title") {
+                        LibraryTitleBlock(
+                            count = shown.size,
+                            total = entries.size,
+                            onOpenStats = onOpenStats,
+                            onOpenScan = openScan,
+                            modifier = Modifier.padding(bottom = Sp.item),
+                        )
+                    }
+                    item { journal() }
+                    item { filters() }
+                    items(shown, key = { it.gid }) { e ->
+                        GameListRow(
+                            modifier = Modifier.padding(horizontal = Sp.gutter - Sp.base),
+                            item = e.toGameItem(),
+                            onClick = { actionTarget = e },
+                            entry = e,
+                            showLibraryMeta = uiSettings.showLibraryMeta,
+                            showRadar = uiSettings.showRadarInList,
+                            // ★ 同上：紧凑行视图也要接上启动入口。
+                            // 这里以前同样漏了 —— onLaunchGame 传进来但没人用，
+                            // 导致「游戏库里直接启动本地游戏」这个功能整条链路
+                            // 从 UI 层就是断的（引擎、数据层都写好了，唯独按钮不存在）。
+                            onLaunch = onLaunchGame?.let { launch -> { launch(e) } },
+                            showExtract = true,
+                        )
+                        RowDivider()
+                    }
+                }
+            }
+
+        }
         if (scanOpen && settings != null) {
             LibraryScanSheet(
                 scanDirs = uiSettings.scanDirs,
@@ -445,11 +425,10 @@ fun LibraryScreen(
             )
         }
 
-        actionTarget?.let { target ->
-            androidx.compose.material3.ModalBottomSheet(
-                onDismissRequest = { actionTarget = null },
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ) {
+        val selected = entries.firstOrNull { it.gid == actionTarget?.gid }
+            ?: if (twoPane) shown.firstOrNull() else null
+        selected?.let { target ->
+            val options: @Composable () -> Unit = {
                 Column(Modifier.padding(bottom = Sp.chunk)) {
                     // 标题
                     Column(Modifier.padding(horizontal = Sp.wide, vertical = Sp.item)) {
@@ -472,6 +451,10 @@ fun LibraryScreen(
                     )
 
                     // 打开详情 —— 「未识别」条目（gid 为负数，月幕上没查到）没有详情页，不显示
+                    SheetAction("回坑手账 · 存档与分支", tint = MaterialTheme.colorScheme.primary) {
+                        journalId = target.gid
+                        if (!twoPane) actionTarget = null
+                    }
                     if (target.gid > 0) {
                         SheetAction("打开详情", tint = null) {
                             actionTarget = null
@@ -521,6 +504,13 @@ fun LibraryScreen(
                                     actionTarget = null
                                 }
                             }
+                        }
+                        SheetAction(
+                            "选择启动程序 · " + (target.pcExe?.substringAfterLast('/') ?: "自动选择 .exe"),
+                            tint = MaterialTheme.colorScheme.primary,
+                        ) {
+                            exeTarget = target
+                            if (!twoPane) actionTarget = null
                         }
                         // 电脑模式语言（1.7.7）：日语 / 简体中文 / 繁体中文。只在「自动」和「电脑模式」下显示
                         if (curMode == null || curMode == com.galstruo.app.data.library.RunMode.PC) {
@@ -596,8 +586,35 @@ fun LibraryScreen(
                     }
                 }
             }
+            if (twoPane) {
+                androidx.compose.material3.Surface(
+                    Modifier.weight(0.82f).padding(top = statusTop, bottom = 12.dp, end = 14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = com.galstruo.app.ui.theme.Radius.continuous(26.dp),
+                ) {
+                    androidx.compose.runtime.key(target.gid) {
+                        Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                            options()
+                        }
+                    }
+                }
+            } else {
+                androidx.compose.material3.ModalBottomSheet(
+                    onDismissRequest = { actionTarget = null },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { options() }
+                }
+            }
         }
-
+        journalId?.let { id ->
+            entries.firstOrNull { it.gid == id }?.let { game ->
+                StoryJournal(game, entries, { journalId = it }, { journalId = null })
+            }
+        }
+        exeTarget?.let { game ->
+            PcExePicker(game, onDismiss = { exeTarget = null })
+        }
         rekeyTarget?.let { t ->
             LibraryRekeySheet(target = t, onDismiss = { rekeyTarget = null })
         }
@@ -615,7 +632,7 @@ private fun SheetAction(
     label: String,
     tint: androidx.compose.ui.graphics.Color?,
     onClick: () -> Unit,
-) {
+) = com.galstruo.app.ui.SizedPart("操作菜单") {
     Box(
         Modifier
             .fillMaxWidth()

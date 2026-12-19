@@ -55,7 +55,7 @@ fun Modifier.springClickable(
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled) pressScale else 1f,
         animationSpec = if (motionOn) {
-            Motion.press()
+            if (pressed) Motion.exit() else Motion.press()
         } else {
             androidx.compose.animation.core.snap()
         },

@@ -129,7 +129,8 @@ void GLFramebuffer_delete(GLuint id) {
 }
 
 void GLFramebuffer_setReadBuffer(GLenum src) {
-    GLFramebuffer* framebuffer = GLFramebuffer_getBound(GL_FRAMEBUFFER);
+    GLFramebuffer* framebuffer = GLFramebuffer_getBound(GL_READ_FRAMEBUFFER);
+    if (!framebuffer) return;
     BITMASK_UNSET(framebuffer->flags, FLAG_READ_BUFFER_NONE);
 
     for (int i = 0, j = GETEXP(FLAG_READ_BUFFER_COLOR_ATTACHMENT); i < MAX_FB_COLOR_ATTACHMENTS; i++, j++) {
@@ -151,7 +152,8 @@ void GLFramebuffer_setReadBuffer(GLenum src) {
 }
 
 void GLFramebuffer_setDrawBuffers(GLuint count, GLenum* dst) {
-    GLFramebuffer* framebuffer = GLFramebuffer_getBound(GL_FRAMEBUFFER);
+    GLFramebuffer* framebuffer = GLFramebuffer_getBound(GL_DRAW_FRAMEBUFFER);
+    if (!framebuffer) return;
     BITMASK_UNSET(framebuffer->flags, FLAG_DRAW_BUFFER_NONE);
 
     for (int i = 0, j = GETEXP(FLAG_DRAW_BUFFER_COLOR_ATTACHMENT); i < MAX_FB_COLOR_ATTACHMENTS; i++, j++) {

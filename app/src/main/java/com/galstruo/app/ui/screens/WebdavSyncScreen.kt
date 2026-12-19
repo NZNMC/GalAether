@@ -18,7 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.galstruo.app.ui.components.ActionPill
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -143,7 +143,7 @@ fun WebdavSyncBlock(
     settings: SettingsStore,
     uiSettings: UiSettings,
     scope: CoroutineScope,
-) {
+) = com.galstruo.app.ui.SizedPart("同步设置") {
     val context = LocalContext.current
     var webdavUrl by rememberSaveable { mutableStateOf(uiSettings.webdavUrl) }
     var webdavUser by rememberSaveable { mutableStateOf(uiSettings.webdavUser) }
@@ -242,9 +242,9 @@ fun WebdavSyncBlock(
                 horizontalArrangement = Arrangement.spacedBy(Sp.tight),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(
+                ActionPill(
                     onClick = {
-                        if (testing) return@TextButton
+                        if (testing) return@ActionPill
                         testing = true
                         scope.launch {
                             saveFields()

@@ -110,7 +110,7 @@ fun GameListRow(
      * 就显示「解压」按钮。只有游戏库传 true，其它页面不显示。
      */
     showExtract: Boolean = false,
-) {
+) = com.galstruo.app.ui.SizedPart("作品列表") {
     val useJp = LocalShowJapaneseNames.current
     val title = if (useJp && !item.name.isNullOrBlank()) item.name.orEmpty() else item.displayName
 
@@ -119,11 +119,8 @@ fun GameListRow(
     val motion = LocalMotionEnabled.current
     val scale by animateFloatAsState(
         targetValue = if (pressed && motion) 0.98f else 1f,
-        animationSpec = if (pressed) {
-            tween(90)
-        } else {
-            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh)
-        },
+        animationSpec = com.galstruo.app.ui.theme.motionSpec(
+            if (pressed) com.galstruo.app.ui.theme.Motion.exit() else com.galstruo.app.ui.theme.Motion.press()),
         label = "rowPress",
     )
 
@@ -459,12 +456,7 @@ private fun RingProgress(progress: Float) {
     }
 }
 
-/**
- * 2 列海报网格单元(收藏页/画廊用)。**文字绝不压在封面上** ——
- * 158dp 宽下压字不可扫读,还要逐图算对比度,得不偿失。
- *
- * 网格只回答三件事:这是哪个游戏、哪年、几分。
- */
+/** 游戏库自适应海报，标题和游玩状态排在封面下方。 */
 @Composable
 fun GameGridCell(
     item: GameItem,
@@ -481,231 +473,47 @@ fun GameGridCell(
      * 就显示「解压」按钮。只有游戏库传 true，其它页面不显示。
      */
     showExtract: Boolean = false,
-) {
+) = com.galstruo.app.ui.SizedPart("海报") {
     val useJp = LocalShowJapaneseNames.current
     val title = if (useJp && !item.name.isNullOrBlank()) item.name.orEmpty() else item.displayName
 
-    Column(
-        modifier
-            .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 12.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
-            .springClickable(pressScale = 0.965f, onClick = onClick)
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(3f / 4f)
-                .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 12.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-        ) {
-            AsyncImage(
-                model = item.coverUrl,
-                contentDescription = item.displayName,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            // ---- 限制级角标（右上角）----
-            //
-            // 网格单元的信息位分布：左上象限 = 状态标签（正在玩/已通关），
-            // 右上象限 = 「开始游戏」浮标（只在本地有文件时出现），
-            // 底部 = 进度条。所以限制级角标放**右上**会和浮标撞。
-            //
-            // 处理：浮标存在时角标下移到浮标下方（用 padding-top 让位），
-            // 浮标不存在时角标直接贴右上角。两者都只占一个 18dp 徽章的高度，
-            // 不会侵入封面的人脸区域（galgame 封面主体在中下部）。
+    val colors = MaterialTheme.colorScheme
+    val status = entry?.status ?: PlayStatus.NONE
+    val extractId = rememberExtractableRecordId(if (showExtract && entry?.canLaunch != true) entry?.gid else null)
+    Column(modifier.springClickable(pressScale = 0.965f, onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(0.82f).clip(Radius.continuous(15.dp))
+            .background(Brush.linearGradient(listOf(colors.primaryContainer, colors.tertiaryContainer))),
+            contentAlignment = Alignment.Center) {
+            Text(title.take(1), style = MaterialTheme.typography.headlineMedium, color = colors.onPrimaryContainer)
+            AsyncImage(model = item.coverUrl, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize())
             if (item.restricted) {
-                NsfwCoverCornerMark(
-                    unlocked = LocalShowNsfw.current,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(
-                            top = if (onLaunch != null && entry?.canLaunch == true) 28.dp else 6.dp,
-                            end = 6.dp,
-                        ),
-                )
+                NsfwCoverCornerMark(unlocked = LocalShowNsfw.current,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp))
             }
-
-            // ---- 底部渐变：进度条和标签在任何封面上都要看得清 ----
-            if (entry != null && entry.status != PlayStatus.NONE) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.Transparent,
-                                1f to Color.Black.copy(alpha = 0.55f),
-                            )
-                        )
-                )
-            }
-
-            // ============================================================
-            // 「开始游戏」浮标（右上角）
-            // ============================================================
-            //
-            // 网格视图里每张封面右下角已经被状态标签占了，
-            // 右上角是空的 —— 放这里不会和封面本身的主体（人物脸）
-            // 冲突（galgame 封面的人脸几乎都在中下部）。
-            //
-            // 用半透明黑底 + 白图标而不是主色调：封面颜色千变万化，
-            // 只有中性色在任何封面上都清晰。
-            //
-            // ## ★ 触控尺寸（无障碍修复）
-            // 旧实现 `.padding(6.dp)` 之后视觉块约 48×20dp，
-            // 而 `.clickable` 就挂在这个 20dp 高的块上 —— 远低于 48dp。
-            // 网格单元宽约 132~170dp，横向有富余、纵向在封面上也有富余，
-            // 所以这里给一个 48dp 的正方形命中盒（`size(48.dp)`），
-            // 视觉胶囊居中放在里面：视觉不变、命中区合规。
-            //
-            // ## ★ 嵌套点击
-            // 外层 Column 有 `springClickable`（打开详情），
-            // 这个浮标是它的子节点。Compose 里子节点的 pointerInput 先拿到事件，
-            // 消费掉之后父节点收不到 —— 所以点浮标**不会**同时触发打开详情。
             if (onLaunch != null && entry?.canLaunch == true) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .size(48.dp)
-                        .clickable(onClick = onLaunch),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(
-                        Modifier
-                            .clip(Radius.circle)
-                            .background(Color.Black.copy(alpha = 0.55f))
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Icon(
-                            Icons.Rounded.PlayArrow,
-                            contentDescription = "开始游戏",
-                            modifier = Modifier.size(13.dp),
-                            tint = Color.White,
-                        )
-                        Text(
-                            "开始",
-                            style = AppText.metaTiny,
-                            color = Color.White,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
+                Box(Modifier.align(Alignment.BottomEnd).size(46.dp).clickable(onClick = onLaunch),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.PlayArrow, "开始游戏",
+                        Modifier.size(30.dp).background(colors.primary, Radius.circle).padding(5.dp),
+                        tint = colors.onPrimary)
                 }
-            }
-
-            // 「解压」浮标：和「开始」浮标在同一个位置，但两者不会同时出现。
-            val extractId = rememberExtractableRecordId(
-                if (showExtract && entry?.canLaunch != true) entry?.gid else null
-            )
-            if (extractId != null) {
-                ExtractOverlayChip(extractId, Modifier.align(Alignment.TopEnd))
-            }
-
-            // ---- 状态标签（左上角）----            // 之前是个 7dp 小圆点 —— 用户看不出颜色代表什么。
-            // 改成带文字的标签，一眼就知道"正在玩"还是"已通关"
-            val st = entry?.status ?: PlayStatus.NONE
-            if (st != PlayStatus.NONE) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopStart)
-                        .padding(7.dp)
-                        .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 5.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
-                        .background(
-                            when (st) {
-                                PlayStatus.DONE -> Color(0xFF3A6449).copy(alpha = 0.92f)
-                                PlayStatus.PLAYING -> Color(0xFF3A4D8F).copy(alpha = 0.92f)
-                                else -> Color.White.copy(alpha = 0.9f)
-                            }
-                        )
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        PlayStatus.label(st),
-                        style = AppText.metaTiny,
-                        color = if (st == PlayStatus.DONE || st == PlayStatus.PLAYING) {
-                            Color.White
-                        } else {
-                            Color(0xFF2A3A6B)
-                        },
-                    )
-                }
-            }
-
-            // ---- 进度条（压底边，不占额外高度）----
-            if (st != PlayStatus.NONE) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .background(Color.White.copy(alpha = 0.25f))
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth(
-                                fraction = when (st) {
-                                    PlayStatus.DONE -> 1f
-                                    PlayStatus.PLAYING -> 0.45f
-                                    else -> 0.12f
-                                }
-                            )
-                            .fillMaxSize()
-                            .background(Color.White)
-                    )
-                }
+            } else if (extractId != null) {
+                ExtractOverlayChip(extractId, Modifier.align(Alignment.BottomEnd))
             }
         }
-
-        Spacer(Modifier.height(Sp.snug))
-
-        // ============================================================
-        // ★ 修：`height(38.dp)` 写死 → `heightIn(min = 38.dp)`
-        // ============================================================
-        //
-        // 旧写法是 `Column(Modifier.height(38.dp))`。38dp 这个值是算出来的：
-        //   标题 meta（12sp / lineHeight 16sp）= 16dp
-        // + 1dp 间隔
-        // + 次行 metaTiny（11sp / lineHeight 16sp）= 16dp
-        // = 33dp，留 5dp 余量。
-        //
-        // **只对「字体缩放 = 1.0」成立**。设置页有「字体大小：小/标准/大」三档，
-        // 大档会把 sp 放大；系统无障碍里还能单独再放大字体。
-        // 一旦行高变成 20dp + 20dp = 41dp，这两行文字就会被 38dp 的容器
-        // **纵向裁掉**（Compose 的固定 height 是硬约束，超出部分被 clip）。
-        //
-        // 改成 `heightIn(min = 38.dp)`：标准字号下高度完全不变（内容撑不到 38，
-        // min 生效）；字号变大时容器跟着长高，文字不再消失。
-        // 代价是网格里同一行的单元格高度可能比别的行高一点 ——
-        // 但这比"标题后半截看不见"要好得多。
-        Column(Modifier.heightIn(min = 38.dp)) {
-            Text(
-                title,
-                style = AppText.meta,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(1.dp))
-            Text(
-                buildString {
-                    val mins = entry?.playtimeMinutes ?: 0
-                    if (mins > 0) {
-                        val h = mins / 60
-                        val m = mins % 60
-                        if (h > 0) append("${h}h")
-                        if (m > 0) append("${m}m")
-                        append(" · ")
-                    }
-                    append(item.orgName?.takeIf { it.isNotBlank() } ?: "未知会社")
-                },
-                style = AppText.metaTiny,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Spacer(Modifier.height(6.dp))
+        Text(title, style = AppText.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val minutes = entry?.playtimeMinutes ?: 0
+        val meta = listOfNotNull(
+            if (status == PlayStatus.NONE) null else PlayStatus.label(status),
+            if (minutes > 0) {
+                if (minutes >= 60) (minutes / 60).toString() + " 小时" else minutes.toString() + " 分钟"
+            } else item.orgName?.takeUnless { it.isBlank() || it == "未知会社" },
+        ).joinToString(" · ")
+        if (meta.isNotEmpty()) {
+            Text(meta, style = AppText.metaTiny, color = colors.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

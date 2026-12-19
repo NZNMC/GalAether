@@ -2,6 +2,7 @@ package com.galstruo.app.data.download
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
 import androidx.core.content.ContextCompat
 import com.galstruo.app.GalAetherApp
 import com.galstruo.app.core.AppLog
@@ -21,7 +22,16 @@ import okhttp3.Request
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
-import java.nio.ByteBuffer
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -76,10 +86,12 @@ data class DownloadTask(
      * 存成 `Map` 而不是几个具名字段，是因为不同网盘需要的头不一样
      * （有的要 Cookie，有的要 x-share-token）。
      *
-     * 这个字段**不进下载记录持久化** —— 直链本身都只有几十分钟有效期，
-     * 请求头更是和当次解析绑定。恢复下载时必须重新解析。
+     * 请求头只保留在加密的待下载队列里，不进入历史或云备份。链接过期仍需重新解析。
      */
     val headers: Map<String, String> = emptyMap(),
+    val bytesPerSecond: Long = 0,
+    val retryNumber: Int = 0,
+    val archiving: Boolean = false,
 ) {
     val progress: Float
         get() = if (totalBytes > 0) downloadedBytes.toFloat() / totalBytes else 0f
@@ -192,20 +204,44 @@ object DownloadManager {
 
     private fun recordsFile(): File = File(GalAetherApp.appContext.filesDir, "download_records.json")
 
-    /** 从本地文件恢复下载记录(应用启动时调用) */
+    /** 由 Application 的 IO 启动任务调用，恢复队列前要先拿到完整的历史记录。 */
+    @Synchronized
     fun loadRecords() {
+        val f = recordsFile()
+        if (!f.exists()) return
+        try {
+            val list = gson.fromJson<List<DownloadRecord>>(
+                f.readText(), object : TypeToken<List<DownloadRecord>>() {}.type,
+            ) ?: emptyList()
+            _records.value = (_records.value + list).distinctBy { it.url }
+        } catch (e: Exception) {
+            AppLog.w("读取下载记录失败，历史记录可能丢失", e)
+        }
+    }
+
+    /** 有的系统不会自动重建前台服务，下一次打开应用时补一次恢复。 */
+    fun restartIfPending() {
         scope.launch {
-            val f = recordsFile()
-            if (!f.exists()) return@launch
-            try {
-                val list = gson.fromJson<List<DownloadRecord>>(
-                    f.readText(), object : TypeToken<List<DownloadRecord>>() {}.type,
-                ) ?: emptyList()
-                _records.value = list
-            } catch (e: Exception) {
-                // 旧实现是空 catch —— 记录读坏了用户完全不知道，
-                // 只会觉得"我下的东西怎么没了"。至少留一条日志。
-                AppLog.w("读取下载记录失败，历史记录可能丢失", e)
+            if (PendingDownloads.ids().none { it !in tasks.value }) return@launch
+            val context = GalAetherApp.appContext
+            runCatching {
+                ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
+            }.onFailure { AppLog.w("等待下次打开应用恢复下载", it) }
+        }
+    }
+
+    internal suspend fun restorePending() = withContext(Dispatchers.IO) {
+        val pending = PendingDownloads.ids().filterNot { it in tasks.value }
+        if (pending.isEmpty()) return@withContext
+        GalAetherApp.bootJob.join()
+        for (id in pending) {
+            val task = PendingDownloads.load(id) ?: continue
+            currentCoroutineContext().ensureActive()
+            synchronized(this@DownloadManager) {
+                if (id !in _tasks.value) {
+                    enqueue(task.copy(state = DownloadState.QUEUED, downloadedBytes = fileOf(task).length(),
+                        bytesPerSecond = 0, retryNumber = 0, error = null), restored = true)
+                }
             }
         }
     }
@@ -224,6 +260,7 @@ object DownloadManager {
      * 现在写临时文件再 rename（同目录 rename 在 POSIX 上是原子的），
      * 要么旧内容要么新内容，不存在"半截"。
      */
+    @Synchronized
     private fun saveRecords() {
         val target = recordsFile()
         val tmp = File(target.parentFile, target.name + ".tmp")
@@ -240,6 +277,7 @@ object DownloadManager {
         }
     }
 
+    @Synchronized
     private fun upsertRecord(record: DownloadRecord) {
         val list = _records.value.filterNot { it.url == record.url }.toMutableList()
         list.add(0, record)
@@ -347,9 +385,7 @@ object DownloadManager {
     ) {
         val url = file.downloadUrl()
         val id = url.hashCode().toString()
-        if (_tasks.value[id]?.state == DownloadState.DOWNLOADING) return
-        set(
-            id,
+        enqueue(
             DownloadTask(
                 id = id,
                 fileName = file.fileName,
@@ -361,9 +397,6 @@ object DownloadManager {
             )
         )
         // 启动前台服务,显示下载通知
-        val context = GalAetherApp.appContext
-        ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
-        scope.launch { run(id) }
     }
 
     /**
@@ -399,11 +432,10 @@ object DownloadManager {
         /** 游戏封面，透传到 DownloadRecord 与游戏库条目 */
         gameCover: String? = null,
     ) {
-        if (url.isBlank()) return
+        require(url.isNotBlank()) { "下载链接为空，请重新打开资源页或换一个资源" }
+        require(fileName.isNotBlank()) { "下载文件名为空，请重新打开资源页" }
         val id = url.hashCode().toString()
-        if (_tasks.value[id]?.state == DownloadState.DOWNLOADING) return
-        set(
-            id,
+        enqueue(
             DownloadTask(
                 id = id,
                 fileName = fileName,
@@ -415,18 +447,12 @@ object DownloadManager {
                 coverUrl = gameCover,
             )
         )
-        val context = GalAetherApp.appContext
-        ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
-        scope.launch { run(id) }
     }
 
     /** 重新下载(失败后重试) */
     fun retry(id: String) {
         val task = _tasks.value[id] ?: return
-        val context = GalAetherApp.appContext
-        set(id, task.copy(state = DownloadState.QUEUED, error = null))
-        ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
-        scope.launch { run(id) }
+        enqueue(task.copy(state = DownloadState.QUEUED, error = null, bytesPerSecond = 0, retryNumber = 0))
     }
 
     /**
@@ -445,7 +471,6 @@ object DownloadManager {
      * - 没有（App 重启过）→ 只能裸重试，但**明确告诉用户**重新解析更可靠
      */
     fun retryRecord(record: DownloadRecord) {
-        val context = GalAetherApp.appContext
         val inMemory = _tasks.value[record.id]
         val task = DownloadTask(
             id = record.id,
@@ -456,10 +481,10 @@ object DownloadManager {
             headers = inMemory?.headers ?: emptyMap(),
             gid = record.gid ?: inMemory?.gid,
             gameName = record.gameName ?: inMemory?.gameName,
+            // 失败重试也要保留封面，否则重试完成后重新建库会变成灰色占位图。
+            coverUrl = record.coverUrl ?: inMemory?.coverUrl,
         )
-        set(record.id, task)
-        ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
-        scope.launch { run(record.id) }
+        enqueue(task)
     }
 
     /**
@@ -470,8 +495,13 @@ object DownloadManager {
      * 都看不到,只能重新去搜资源(合集动辄几个 GB)。
      * 现在取消后该条目会留在列表里,可以重试或手动删除。
      */
+    @Synchronized
     fun cancel(id: String) {
         val task = _tasks.value[id]
+        if (task?.state == DownloadState.DONE) return
+        workers[id]?.cancel()
+        PendingDownloads.remove(id)
+
         activeCalls.remove(id)?.cancel()
         task?.let {
             runCatching { fileOf(it).delete() }
@@ -488,10 +518,67 @@ object DownloadManager {
         _tasks.value = _tasks.value - id
     }
 
-    private suspend fun run(id: String) {
+    private val workers = mutableMapOf<String, Job>()
+    private val slots = Semaphore(3)
+    private class PermanentFailure(message: String) : IOException(message)
+
+    @Synchronized
+    private fun enqueue(request: DownloadTask, restored: Boolean = false) {
+        val id = request.id
+        if (id in workers) return
+        val name = safeFileName(request.fileName)
+        val collision = _tasks.value.values.any {
+            it.id != id && safeFileName(it.fileName).equals(name, ignoreCase = true)
+        } || _records.value.any {
+            it.url != request.url && !it.archived && safeFileName(it.fileName).equals(name, ignoreCase = true)
+        }
+        val task = if (collision && !restored) request.copy(fileName = "$id-$name") else request
+        set(id, task)
+        val context = GalAetherApp.appContext
+        try {
+            if (!restored) ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
+        } catch (e: IllegalStateException) {
+            set(id, task.copy(state = DownloadState.ERROR, error = "请在应用前台重新开始下载"))
+            return
+        }
+        val worker = scope.launch(start = CoroutineStart.LAZY) {
+            if (!restored) PendingDownloads.save(task) { isActive }
+            var failures = 0
+            while (isActive) {
+                val generation = networkGeneration.value
+                try {
+                    slots.withPermit { run(id, failures) }
+                    break
+                } catch (retry: Reconnect) {
+                    failures = retry.failures
+                    // 等待时不占并发槽。Wi-Fi 与移动数据切换后立即重连。
+                    withTimeoutOrNull(retry.waitMs) {
+                        networkGeneration.first { it != generation }
+                    }
+                }
+            }
+        }
+        workers[id] = worker
+        worker.invokeOnCompletion { synchronized(this@DownloadManager) { workers.remove(id, worker) } }
+        worker.start()
+    }
+
+    private val networkGeneration = MutableStateFlow(0L)
+    internal fun networkAvailable() { networkGeneration.value++ }
+
+    private class Reconnect(val failures: Int, val waitMs: Long) : IOException()
+    private fun offline(): Boolean = runCatching {
+        GalAetherApp.appContext.getSystemService(ConnectivityManager::class.java).activeNetwork == null
+    }.getOrDefault(false)
+
+    private suspend fun run(id: String, attempt: Int) {
         val task = _tasks.value[id] ?: return
-        val dest = requireNotNull(destFile(id))
-        set(id, task.copy(state = DownloadState.DOWNLOADING, error = null))
+        val dest = fileOf(task)
+        val before = dest.length()
+        var receivedResponse = false
+        var retryAfterMs = 0L
+        setActive(id, task.copy(state = DownloadState.DOWNLOADING, error = null, retryNumber = 0))
+
         try {
             // ============================================================
             // 断点续传：只有当磁盘上那个文件**确实是这个 URL 下的**才续
@@ -508,9 +595,9 @@ object DownloadManager {
 
             if (!sameSource && dest.exists()) {
                 // 来源不同（或旧版本没有 sidecar）：不能续，直接清掉重下
-                runCatching { dest.delete() }
+                if (!dest.delete() && dest.exists()) throw PermanentFailure("无法清理不完整的文件")
             }
-            runCatching { sidecar.writeText(task.url) }
+            sidecar.writeText(task.url)
 
             val existing = if (dest.exists()) dest.length() else 0L
             val resumeTag = if (existing > 0) readResumeTag(dest) else null
@@ -549,6 +636,7 @@ object DownloadManager {
                 //
                 // 现在用 sidecar 记录"这个文件是哪个 URL 下的"。对不上就重头下。
                 .apply {
+                    header("Accept-Encoding", "identity")
                     if (existing > 0) {
                         header("Range", "bytes=$existing-")
                         // 让服务端在文件已变更时回 200 全量而不是 206 半截
@@ -558,7 +646,9 @@ object DownloadManager {
                 .build()
             val call = currentClient().newCall(request)
             activeCalls[id] = call
+            currentCoroutineContext().ensureActive()
             call.execute().use { resp ->
+                receivedResponse = true
                 when {
                     resp.code == 416 -> {  // 已完整
                         // 416 = 请求的 Range 起点 >= 文件总长。
@@ -571,7 +661,7 @@ object DownloadManager {
                             finish(id, task, existing)
                         } else {
                             // 本地文件不可信：清掉重来
-                            runCatching { dest.delete() }
+                            if (!dest.delete() && dest.exists()) throw PermanentFailure("无法清理不完整的文件")
                             throw IOException(
                                 "本地残留文件与服务器的文件不一致（已清理），请重新点下载"
                             )
@@ -580,53 +670,59 @@ object DownloadManager {
                     }
 
                     resp.code != 200 && resp.code != 206 ->
-                        throw IOException("HTTP ${resp.code}")
+                        if (resp.code in listOf(408, 429, 500, 502, 503, 504)) {
+                            retryAfterMs = (resp.header("Retry-After")?.toLongOrNull() ?: 0L)
+                                .coerceIn(0L, 3600L) * 1000L
+                            throw IOException("服务暂时不可用")
+                        }
+                        else throw PermanentFailure("HTTP ${resp.code}")
 
                     else -> {
-                        val total = if (resp.code == 206) {
-                            resp.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
-                                ?: (existing + (resp.body?.contentLength() ?: 0))
-                        } else {
-                            resp.body?.contentLength() ?: -1
-                        }
                         val body = resp.body ?: throw IOException("响应为空")
+                        if (resp.header("Content-Type")?.startsWith("text/html", true) == true)
+                            throw PermanentFailure("链接返回了网页，请重新获取直链")
+                        val total = if (resp.code == 206) {
+                            val range = resp.header("Content-Range").orEmpty()
+                            val expected = resumeTotal(range, existing, body.contentLength())
+                            val tag = resp.header("ETag") ?: resp.header("Last-Modified")
+                            if (expected == null || (resumeTag != null && tag != null && tag != resumeTag)) {
+                                if (!dest.delete() && dest.exists()) throw PermanentFailure("无法清理过期文件")
+                                throw IOException("续传位置已变化，请重新连接")
+                            }
+                            expected
+                        } else body.contentLength()
 
-                        // ============================================================
-                        // 服务端没理会 Range，回了 200 全量 → 必须从头写
-                        // ============================================================
-                        //
-                        // 旧代码：`downloaded = if (resp.code == 206) existing else 0L`
-                        // 但下面 `raf.seek(existing)` 只在 206 时才 setLength(0)，
-                        // 200 分支确实 truncate 了 —— 这部分是对的。
-                        // 真正的问题在 `finish`：它按 `downloaded` 写记录，
-                        // 而 200 分支下载 _整个_ 文件却把 downloaded 从 0 起算，
-                        // 长度是对的。所以这里保留原有语义，仅补 ETag 记录。
                         var downloaded = if (resp.code == 206) existing else 0L
 
                         // 记下这次响应的 ETag/Last-Modified，下次续传带 If-Range，
                         // 服务端换了文件就会回 200 全量而不是 206 半截
-                        saveResumeTag(dest, resp)
 
                         RandomAccessFile(dest, "rw").use { raf ->
-                            val channel = raf.channel
                             if (resp.code == 206) raf.seek(existing) else raf.setLength(0)
+                            saveResumeTag(dest, resp)
+                            var lastTime = android.os.SystemClock.elapsedRealtime()
                             var lastReport = downloaded
+                            val running = task.copy(state = DownloadState.DOWNLOADING, retryNumber = 0,
+                                downloadedBytes = downloaded, totalBytes = total)
+                            setActive(id, running)
+
                             body.byteStream().use { input ->
                                 val buf = ByteArray(64 * 1024)
                                 while (true) {
                                     val n = input.read(buf)
                                     if (n < 0) break
-                                    channel.write(ByteBuffer.wrap(buf, 0, n))
+                                    raf.write(buf, 0, n)
                                     downloaded += n
-                                    // 节流:每 256KB 或完成时更新一次状态
-                                    if (downloaded - lastReport >= 256 * 1024) {
+                                    val now = android.os.SystemClock.elapsedRealtime()
+                                    val elapsed = now - lastTime
+                                    if (elapsed >= 500) {
+                                        currentCoroutineContext().ensureActive()
+                                        setActive(id, running.copy(downloadedBytes = downloaded,
+                                            bytesPerSecond = (downloaded - lastReport) * 1000 / elapsed))
+                                        lastTime = now
                                         lastReport = downloaded
-                                        set(id, task.copy(
-                                            state = DownloadState.DOWNLOADING,
-                                            downloadedBytes = downloaded,
-                                            totalBytes = total,
-                                        ))
                                     }
+
                                 }
                             }
                         }
@@ -638,7 +734,7 @@ object DownloadManager {
                         // 直链过期/被限流时服务端常常"正常返回 200"但内容是
                         // 一段 HTML 或空体。旧代码直接 `finish()` 当成成功，
                         // 用户会在下载页看到"已完成"，打开才发现是坏文件。
-                        if (total > 0 && downloaded < total) {
+                        if (downloaded == 0L || total >= 0 && downloaded != total) {
                             throw IOException(
                                 "下载不完整（$downloaded/$total 字节）。直链可能已过期，重新解析后再试"
                             )
@@ -647,12 +743,28 @@ object DownloadManager {
                     }
                 }
             }
-        } catch (e: IOException) {
-            // 协程/请求被取消：不是失败，别污染 UI
-            if (e.message?.contains("Canceled") == true || !activeCalls.containsKey(id)) return
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (e is IOException && e !is PermanentFailure &&
+                e !is javax.net.ssl.SSLHandshakeException && e !is javax.net.ssl.SSLPeerUnverifiedException &&
+                e !is java.io.FileNotFoundException &&
+                e.message?.contains("ENOSPC") != true && e.message?.contains("EACCES") != true) {
+                val bytes = dest.length()
+                val disconnected = !receivedResponse && offline()
+                val retry = nextDownloadRetry(attempt, bytes > before, disconnected)
+                if (retry != null) {
+                    setActive(id, (_tasks.value[id] ?: return).copy(state = DownloadState.QUEUED,
+                        downloadedBytes = bytes, bytesPerSecond = 0, retryNumber = retry.coerceAtLeast(1)))
+                    val wait = maxOf(retryAfterMs, if (disconnected) 60000L else
+                        (2000L shl (retry - 1).coerceIn(0, 5)).coerceAtMost(60000L))
+                    throw Reconnect(retry, wait)
+                }
+            }
+
             val current = _tasks.value[id] ?: return
             val error = e.message ?: "下载失败"
-            set(id, current.copy(state = DownloadState.ERROR, error = error))
+            setActive(id, current.copy(state = DownloadState.ERROR, error = error, bytesPerSecond = 0))
+            PendingDownloads.remove(id)
             // ============================================================
             // 失败记录要留下**已经下了多少**
             // ============================================================
@@ -686,8 +798,9 @@ object DownloadManager {
     private fun saveResumeTag(dest: File, resp: okhttp3.Response) {
         val tag = resp.header("ETag")?.takeIf { it.isNotBlank() }
             ?: resp.header("Last-Modified")?.takeIf { it.isNotBlank() }
-            ?: return
-        runCatching { File(dest.parentFile, dest.name + ".etag").writeText(tag) }
+        val file = File(dest.parentFile, dest.name + ".etag")
+        if (tag != null) file.writeText(tag) else if (resp.code == 200) file.delete()
+
     }
 
     private fun readResumeTag(dest: File): String? = runCatching {
@@ -700,16 +813,27 @@ object DownloadManager {
 
     /** 下载完成:更新状态、写入记录、触发智能归档 */
     private fun finish(id: String, task: DownloadTask, downloaded: Long) {
-        val done = task.copy(state = DownloadState.DONE, downloadedBytes = downloaded, totalBytes = downloaded)
-        set(id, done)
-        upsertRecord(
-            DownloadRecord(
-                url = task.url, fileName = task.fileName, typeLabel = task.typeLabel,
-                fileSize = downloaded, time = System.currentTimeMillis(), state = "DONE",
-                gid = task.gid, gameName = task.gameName, coverUrl = task.coverUrl,
+        val done = synchronized(this) {
+            if (workers[id]?.isActive != true) return
+            val current = _tasks.value[id] ?: task
+            current.copy(state = DownloadState.DONE, downloadedBytes = downloaded, totalBytes = downloaded,
+                bytesPerSecond = 0, retryNumber = 0, archiving = true).also { set(id, it) }
+        }
+        try {
+            upsertRecord(
+                DownloadRecord(
+                    url = done.url, fileName = done.fileName, typeLabel = done.typeLabel,
+                    fileSize = downloaded, time = System.currentTimeMillis(), state = "DONE",
+                    gid = done.gid, gameName = done.gameName, coverUrl = done.coverUrl,
+                )
             )
-        )
-        SmartArchive.handleCompleted(id, done)
+            PendingDownloads.remove(id)
+            SmartArchive.handleCompleted(id, done)
+        } catch (e: Exception) {
+            AppLog.w("文件已下载，自动归档未完成", e)
+        } finally {
+            synchronized(this) { _tasks.value[id]?.let { set(id, it.copy(archiving = false)) } }
+        }
     }
 
     /**
@@ -766,8 +890,12 @@ object DownloadManager {
         return truncated + ext
     }
 
-    private fun destFile(id: String): File? =
-        _tasks.value[id]?.let { fileOf(it) }
+    @Synchronized
+    private fun setActive(id: String, task: DownloadTask) {
+        if (workers[id]?.isActive == true) set(id, task)
+    }
+
+    @Synchronized
 
     private fun set(id: String, task: DownloadTask) {
         _tasks.value = _tasks.value + (id to task)
@@ -794,4 +922,23 @@ internal fun rekeyRecordList(
         } else r
     }
     return out to changed
+}
+
+internal fun resumeTotal(range: String, offset: Long, length: Long): Long? {
+    val match = Regex("""bytes (\d+)-(\d+)/(\d+)""", RegexOption.IGNORE_CASE)
+        .matchEntire(range.trim()) ?: return null
+    val start = match.groupValues[1].toLongOrNull() ?: return null
+    val end = match.groupValues[2].toLongOrNull() ?: return null
+    val total = match.groupValues[3].toLongOrNull() ?: return null
+    return total.takeIf { start == offset && end >= start && end < total &&
+        (length < 0 || length == end - start + 1) }
+}
+
+
+/** 只累计连续无进展的联网失败，断网不扣次数，收到新数据即重置。 */
+internal fun nextDownloadRetry(previous: Int, advanced: Boolean, offline: Boolean): Int? = when {
+    advanced -> 1
+    offline -> previous
+    previous >= 10 -> null
+    else -> previous + 1
 }

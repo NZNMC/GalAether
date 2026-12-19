@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -152,7 +151,7 @@ fun NextMoeResourceSection(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = Sp.gutter)
-                .clip(RoundedCornerShape(Radius.chip))
+                .clip(com.galstruo.app.ui.theme.Radius.continuous(Radius.chip))
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f))
                 .padding(horizontal = Sp.item, vertical = Sp.base),
         ) {
@@ -455,7 +454,7 @@ private fun NextMoeLinksDialog(
                                 Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = Sp.base)
-                                    .clip(RoundedCornerShape(Radius.chip))
+                                    .clip(com.galstruo.app.ui.theme.Radius.continuous(Radius.chip))
                                     .background(
                                         MaterialTheme.colorScheme.surfaceContainerHighest
                                             .copy(alpha = 0.5f)

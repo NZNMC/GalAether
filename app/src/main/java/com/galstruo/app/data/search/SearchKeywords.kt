@@ -116,14 +116,28 @@ object SearchKeywords {
         val primary = (detail.chineseName ?: detail.name)?.let { stripSubtitle(it) }?.clean()
         if (!primary.isNullOrBlank()) out += primary
 
-        return out.take(MAX_KEYWORDS)
+        return variants(out, listOf(detail.chineseName, detail.name))
     }
 
     /** 从一个裸名字列表生成（NextMoe 页用，那边没有 GameDetail） */
     fun from(names: List<String?>): List<String> {
         val out = LinkedHashSet<String>()
         names.forEach { out += it?.clean() ?: return@forEach }
-        return out.filter { it.isNotBlank() }.take(MAX_KEYWORDS)
+        return variants(out, names)
+    }
+
+    private fun variants(original: Set<String>, raw: List<String?>): List<String> {
+        val names = original.filter { it.isNotBlank() }
+        val variants = raw.filterNotNull().flatMap { title ->
+            val normalized = java.text.Normalizer.normalize(title, java.text.Normalizer.Form.NFKC)
+            val main = stripSubtitle(normalized).clean()
+            listOf(main, normalized.clean(), main.replace(Regex("""[\s・·。!！?？☆★]+"""), ""))
+        }.filter { it.length >= 2 }
+        // 两种正式名称优先。把简短主标题放进聚合站的前三次请求。
+        val short = raw.filterNotNull().map { stripSubtitle(it).clean() }
+            .firstOrNull { it.isNotEmpty() && it !in names.take(2) }
+        return (names.take(2) + listOfNotNull(short) + names.drop(2) + variants)
+            .distinctBy { it.lowercase() }.take(MAX_KEYWORDS)
     }
 
     /**

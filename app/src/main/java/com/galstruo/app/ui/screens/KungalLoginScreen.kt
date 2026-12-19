@@ -446,6 +446,7 @@ fun KungalLoginScreen(onBack: () -> Unit) {
     // 浏览器登录退路需要 startActivity —— 从 Composable 里取 Activity context
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    var hideHeader by remember { mutableStateOf(false) }
     var success by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
     var extracting by remember { mutableStateOf(false) }
@@ -569,7 +570,7 @@ fun KungalLoginScreen(onBack: () -> Unit) {
         Box(
             Modifier
                 .fillMaxSize()
-                .padding(top = overlayTopBarHeight()),
+                .padding(top = if (hideHeader) com.galstruo.app.ui.kit.scrollTitleTopPadding() else overlayTopBarHeight()),
         ) {
             // WebView 必须显式 destroy():只靠 GC 回收对象会泄漏底层 Chromium 渲染进程。
             // 反复进出登录页(登录失败重试几次)内存会持续上涨,低端机上可能 OOM。
@@ -611,6 +612,7 @@ fun KungalLoginScreen(onBack: () -> Unit) {
                     // 同时保留"用浏览器登录"的退路。
                     val webView = runCatching {
                         WebView(ctx).apply {
+                            setOnScrollChangeListener { _, _, y, _, _ -> hideHeader = y > 64 * resources.displayMetrics.density }
                             webViewRef.value = this
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
@@ -815,7 +817,7 @@ fun KungalLoginScreen(onBack: () -> Unit) {
         }
 
         // 悬浮顶栏放最后 = 画在最上层,不会被 WebView 盖住
-        OverlayTopBar(
+        if (!hideHeader) OverlayTopBar(
             title = if (success) "登录成功" else "登录鲲galgame",
             showTitle = true,
             navigationIcon = { OverlayTopBarWithBackNav(onBack) },

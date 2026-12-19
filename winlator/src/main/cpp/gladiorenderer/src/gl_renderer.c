@@ -1400,16 +1400,18 @@ void* GLRenderer_getTexImage(GLRenderer* renderer, GLenum target, GLint level, G
     *imageSize = texture ? computeTexImageDataSize(format, type, texture->width, texture->height, 1) : 0;
     if (*imageSize == 0) return NULL;
 
+    GLint previousRead;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previousRead);
     GLuint framebuffer;
     glGenFramebuffers(1, &framebuffer);
-    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
 
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, target, texture->id, 0);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, target, texture->id, 0);
 
     void* pixels = malloc(*imageSize);
     GLRenderer_readPixels(renderer, 0, 0, texture->width, texture->height, format, type, pixels);
 
-    glBindFramebuffer(GL_FRAMEBUFFER, renderer->clientState.framebuffer[indexOfGLTarget(GL_FRAMEBUFFER)]);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, previousRead);
     glDeleteFramebuffers(1, &framebuffer);
     return pixels;
 }

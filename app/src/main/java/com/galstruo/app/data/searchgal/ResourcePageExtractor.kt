@@ -2,10 +2,12 @@ package com.galstruo.app.data.searchgal
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.galstruo.app.data.archive.ArchiveNames
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -96,6 +98,20 @@ object ResourcePageExtractor {
      * @param label 页面上这段链接旁边的文字，给用户看的
      * @param kind 分类，见 [Kind]
      */
+    /**
+     * 判断一个 SearchGal URL 本身是否已经是可下载文件直链。
+     * UI 和下载动作必须共用这一判定；否则会出现“显示下载按钮，点击后
+     * 却把 .7z 文件当成详情页再抓一次”的假成功。
+     */
+    fun isDirectUrl(url: String): Boolean {
+        val last = runCatching { Uri.decode(Uri.parse(url).lastPathSegment.orEmpty()) }
+            .getOrDefault(url.substringBefore('?').substringBefore('#'))
+            .trim()
+            .lowercase()
+        return ArchiveNames.isArchive(last) ||
+            listOf(".iso", ".exe", ".apk", ".xapk", ".msi").any(last::endsWith)
+    }
+
     data class ExtractedLink(
         val url: String,
         val label: String,

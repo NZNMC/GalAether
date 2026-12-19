@@ -39,17 +39,6 @@ object ShinnkuApi {
     }
 
     /** 匹配内嵌的转义 JSON 结果:{\"id\":\"...\",\"info\":{\"file_path\":\"...\",...}} */
-    private val itemRegex = Regex(
-        """\{\\"id\\":\\"([^\\]+)\\",\\"info\\":\{\\"file_path\\":\\"([^\\]+)\\",\\"upload_timestamp\\":(\d+),\\"file_size\\":(\d+)\}\}"""
-    )
-
-    /**
-     * 对 shinnku.com 的请求节流（每秒最多 1 次）。
-     *
-     * 这个站是个人维护的资源索引，搜索页是服务端渲染的整页 HTML ——
-     * 一次搜索就是一次完整的页面渲染开销。连发几次就可能给它造成
-     * 可感知的负担。详见 [ThirdPartyThrottle] 的类注释。
-     */
     private val throttle = ThirdPartyThrottle.forResourceSite("shinnku")
 
     /** 按关键词搜索资源文件(最多返回站点内嵌的 200 条) */
@@ -62,38 +51,33 @@ object ShinnkuApi {
             .build()
         currentClient().newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("真红小站访问失败: HTTP ${resp.code}")
-            val body = resp.readJson()
-            // SearchGal 上游已经切换到解析 HTML 链接：当前真红页面不再稳定地
-            // 内嵌旧版 \"file_path\" JSON。先按站点实际返回的 /files/shinnku/ 链接解析，
-            // 再保留旧 JSON 解析作为兼容，避免新旧页面结构互相影响。
-            val htmlFiles = Regex(
-                """<a\b[^>]*href=["'](/files/shinnku/[^"']+)[^>]*>""",
-                RegexOption.IGNORE_CASE,
-            ).findAll(body).mapNotNull { m ->
-                val encoded = m.groupValues[1].substringAfter("/files/shinnku/")
-                val path = runCatching { URLDecoder.decode(encoded, "UTF-8") }.getOrNull()
-                    ?: return@mapNotNull null
-                path.takeIf { it.isNotBlank() }?.let { ShinnkuFile(filePath = it) }
-            }.toList()
-            if (htmlFiles.isNotEmpty()) {
-                htmlFiles.distinctBy { it.filePath }
-            } else {
-                itemRegex.findAll(body).map { m ->
-                    ShinnkuFile(
-                        filePath = decodeEscapes(m.groupValues[1]),
-                        uploadTimestamp = m.groupValues[3].toLongOrNull() ?: 0,
-                        fileSize = m.groupValues[4].toLongOrNull() ?: 0,
-                    )
-                }.toList()
-            }
+            parseFiles(resp.readJson())
         }
     }
 
-    /** 还原 HTML 中的转义序列(\uXXXX、\"、\\) */
-    private fun decodeEscapes(s: String): String = s
-        .replace(Regex("""\\u([0-9a-fA-F]{4})""")) { m ->
-            m.groupValues[1].toInt(16).toChar().toString()
-        }
-        .replace("\\\"", "\"")
-        .replace("\\\\", "\\")
+    internal fun parseFiles(body: String): List<ShinnkuFile> {
+        val htmlFiles = Regex(
+            """<a\b[^>]*\bhref\s*=\s*["'](?:https?://(?:www\.)?shinnku\.com)?(/files/shinnku/[^"'?#]+)["'?#]""",
+            RegexOption.IGNORE_CASE,
+        ).findAll(body).mapNotNull { m ->
+            val encoded = m.groupValues[1].substringAfter("/files/shinnku/")
+            val path = runCatching { URLDecoder.decode(encoded.replace("+", "%2B"), "UTF-8") }.getOrNull()
+                ?: return@mapNotNull null
+            path.takeIf { it.isNotBlank() }?.let { ShinnkuFile(filePath = it) }
+        }.toList()
+        // 同一页可能同时有链接和渲染数据，链接不一定列出所有文件。
+        val json = body.replace("\\\"", "\"").replace("\\\\", "\\")
+        val embedded = Regex("""\{[^{}]{0,2048}"file_path"\s*:[^{}]{0,4096}\}""")
+            .findAll(json).mapNotNull { match ->
+                runCatching {
+                    val info = com.google.gson.JsonParser.parseString(match.value).asJsonObject
+                    val path = info.get("file_path").asString.trimStart('/')
+                    if (path.isBlank() || path.endsWith('/')) return@runCatching null
+                    ShinnkuFile(filePath = path,
+                        uploadTimestamp = info.get("upload_timestamp")?.asString?.toLongOrNull() ?: 0,
+                        fileSize = info.get("file_size")?.asString?.toLongOrNull() ?: 0)
+                }.getOrNull()
+            }.toList()
+        return (embedded + htmlFiles).distinctBy { it.filePath }
+    }
 }

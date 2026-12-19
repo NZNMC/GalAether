@@ -58,11 +58,8 @@ fun Modifier.pressScale(scale: Float = 0.98f): Modifier = composed {
     var pressed by remember { mutableStateOf(false) }
     val anim by animateFloatAsState(
         targetValue = if (pressed) scale else 1f,
-        animationSpec = if (pressed) {
-            tween(90)
-        } else {
-            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh)
-        },
+        animationSpec = com.galstruo.app.ui.theme.motionSpec(
+            if (pressed) com.galstruo.app.ui.theme.Motion.exit() else com.galstruo.app.ui.theme.Motion.press()),
         label = "pressScale",
     )
     pointerInput(Unit) {

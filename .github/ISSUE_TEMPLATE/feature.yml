@@ -1,0 +1,21 @@
+name: 功能建议
+description: 分享使用中遇到的不便和你希望的改进。
+title: '[建议] '
+body:
+- type: markdown
+  attributes:
+    value: 请勿上传游戏本体、存档、账号、Cookie、令牌或未脱敏的日志。
+- type: textarea
+  id: problem
+  attributes:
+    label: 你想解决什么问题？
+    placeholder: 描述具体使用场景和现在不方便的地方。
+  validations:
+    required: true
+- type: textarea
+  id: proposal
+  attributes:
+    label: 你希望怎样操作？
+    placeholder: 可以描述理想的使用步骤。
+  validations:
+    required: false

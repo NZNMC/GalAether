@@ -97,7 +97,7 @@ fun OverlayTopBar(
     hideOnScroll: Boolean = false,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
-) {
+) = com.galstruo.app.ui.SizedPart("标题") {
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val titleAlpha = if (showTitle) (scrollOffset / 24f).coerceIn(0f, 1f) else 0f
     // 顶栏总高 = 状态栏 + 56。整体从屏幕 y=0 开始画,

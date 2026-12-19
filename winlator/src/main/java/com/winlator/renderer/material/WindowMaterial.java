@@ -6,7 +6,7 @@ public class WindowMaterial extends ShaderMaterial {
     public static class Uniforms {
         public final Uniform xform = new Uniform("xform");
         public final Uniform viewSize = new Uniform("viewSize");
-        public final Uniform texture = new Uniform("texture");
+        public final Uniform texture = new Uniform("windowTexture");
         public final Uniform noAlpha = new Uniform("noAlpha");
         public final Uniform flipY = new Uniform("flipY");
     }

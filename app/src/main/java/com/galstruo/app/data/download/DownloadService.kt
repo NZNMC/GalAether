@@ -6,7 +6,11 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.galstruo.app.MainActivity
 import kotlinx.coroutines.CoroutineScope
@@ -14,20 +18,43 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-/** 下载前台服务:在通知栏显示下载进度,保证后台下载不被系统杀死 */
+/** 下载期间的前台通知、唤醒与网络恢复。 */
 class DownloadService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var collectJob: Job? = null
     private var foregroundStarted = false
+    private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) { DownloadManager.networkAvailable() }
+    }
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var heldSince = 0L
+
+    private fun keepAwake(transferring: Boolean) {
+        if (!transferring) {
+            wakeLock?.let { if (it.isHeld) it.release() }
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        val lock = wakeLock ?: getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GalAether:Download")
+            .also { it.setReferenceCounted(false); wakeLock = it }
+        if (!lock.isHeld || now - heldSince >= 240_000L) {
+            lock.acquire(300_000L)
+            heldSince = now
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         createChannel(this)
+        runCatching { connectivity.registerDefaultNetworkCallback(networkCallback) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -54,7 +81,7 @@ class DownloadService : Service() {
         ensureForeground()
 
         startObserving()
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     /**
@@ -86,12 +113,17 @@ class DownloadService : Service() {
     private fun startObserving() {
         if (collectJob != null) return
         collectJob = scope.launch {
+            DownloadManager.restorePending()
             DownloadManager.tasks.collect { map ->
                 val active = map.values.filter {
-                    it.state == DownloadState.QUEUED || it.state == DownloadState.DOWNLOADING
+                    it.archiving || it.state == DownloadState.QUEUED || it.state == DownloadState.DOWNLOADING
                 }
+                keepAwake(active.any { it.state == DownloadState.DOWNLOADING || it.archiving })
                 when {
-                    active.isNotEmpty() -> updateNotification(active)
+                    active.isNotEmpty() -> {
+                        updateNotification(active)
+                        kotlinx.coroutines.delay(750)
+                    }
 
                     // ============================================================
                     // 没有活跃任务时**不要立刻 stopSelf**
@@ -112,7 +144,7 @@ class DownloadService : Service() {
                     map.isEmpty() || foregroundStarted -> {
                         kotlinx.coroutines.delay(STOP_CONFIRM_MS)
                         val stillIdle = DownloadManager.tasks.value.values.none {
-                            it.state == DownloadState.QUEUED || it.state == DownloadState.DOWNLOADING
+                            it.archiving || it.state == DownloadState.QUEUED || it.state == DownloadState.DOWNLOADING
                         }
                         if (stillIdle) stopAndShutDown()
                     }
@@ -125,14 +157,21 @@ class DownloadService : Service() {
 
     private fun updateNotification(active: List<DownloadTask>) {
         val totalDone = active.sumOf { it.downloadedBytes }
-        val totalSize = active.sumOf { it.totalBytes }
+        val totalSize = if (active.all { it.totalBytes > 0 }) active.sumOf { it.totalBytes } else 0L
+        val speed = active.sumOf { it.bytesPerSecond }
+        val status = when {
+            active.all { it.archiving } -> "正在保存文件"
+            speed > 0 -> android.text.format.Formatter.formatFileSize(this, speed) + "/s"
+            active.any { it.retryNumber > 0 } -> "等待网络重连"
+            else -> "正在连接"
+        }
         val percent = if (totalSize > 0) (totalDone * 100 / totalSize).toInt() else 0
         val title = if (active.size == 1) active.first().fileName else "正在下载 ${active.size} 个文件"
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(title)
-            .setContentText("$percent%")
+            .setContentText(if (totalSize > 0) "$percent% · $status" else status)
             .setProgress(100, percent, totalSize <= 0)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -160,7 +199,9 @@ class DownloadService : Service() {
     }
 
     override fun onDestroy() {
-        collectJob?.cancel()
+        runCatching { connectivity.unregisterNetworkCallback(networkCallback) }
+        keepAwake(false)
+        scope.cancel()
         collectJob = null
         super.onDestroy()
     }
@@ -174,7 +215,6 @@ class DownloadService : Service() {
          *
          * 取值考虑：够长以覆盖"`startForegroundService` → `run()` 把任务写进
          * StateFlow"这段间隙（正常是微秒级，主线程繁忙时可能到几十毫秒），
-         * 又远小于 `START_NOT_STICKY` 允许的宽容时长。
          */
         private const val STOP_CONFIRM_MS = 1500L
 

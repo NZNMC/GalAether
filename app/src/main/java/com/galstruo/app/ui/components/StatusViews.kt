@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
@@ -99,7 +98,7 @@ private fun SkeletonRow(alpha: Float) {
                 Modifier
                     .fillMaxWidth(0.6f)
                     .height(12.dp)
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(com.galstruo.app.ui.theme.Radius.continuous(4.dp))
                     .background(block),
             )
             Spacer(Modifier.height(6.dp))
@@ -108,7 +107,7 @@ private fun SkeletonRow(alpha: Float) {
                 Modifier
                     .fillMaxWidth(0.4f)
                     .height(10.dp)
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(com.galstruo.app.ui.theme.Radius.continuous(4.dp))
                     .background(block),
             )
         }
@@ -256,7 +255,7 @@ fun SectionHeader(
     title: String,
     modifier: Modifier = Modifier,
     action: (@Composable () -> Unit)? = null,
-) {
+) = com.galstruo.app.ui.SizedPart("分区标题") {
     Row(
         modifier
             .fillMaxWidth()

@@ -129,6 +129,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private EnvVars overrideEnvVars;
     private ClipboardManager clipboardManager;
     private SharedPreferences preferences;
+    private GalGamepad galPad;
+    private boolean galPadEnabled;
+    private String graphicsKey;
+    private int graphicsMode;
     private final WinHandler winHandler = new WinHandler(this);
     private float globalCursorSpeed = 1.0f;
     private boolean capturePointerOnExternalMouse = true;
@@ -155,6 +159,17 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         drawerLayout = findViewById(R.id.DrawerLayout);
         drawerLayout.setOnApplyWindowInsetsListener((view, windowInsets) -> windowInsets.replaceSystemWindowInsets(0, 0, 0, 0));
         drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED);
+        drawerLayout.addDrawerListener(new DrawerLayout.SimpleDrawerListener() {
+            @Override public void onDrawerOpened(View view) {
+                if (galPad != null) galPad.reset();
+            }
+        });
+
+        View quickMenu = findViewById(R.id.pc_quick_menu);
+        if (!isGenerateWineprefix()) {
+            quickMenu.setVisibility(View.VISIBLE);
+            quickMenu.setOnClickListener(view -> drawerLayout.openDrawer(GravityCompat.START));
+        }
 
         NavigationView navigationView = findViewById(R.id.NavigationView);
         ProcessHelper.removeAllDebugCallbacks();
@@ -165,6 +180,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         navigationView.setNavigationItemSelectedListener(this);
 
         rootFS = RootFS.find(this);
+        String game = getIntent().getStringExtra("exec_path");
+        menu.findItem(R.id.menu_item_gal_graphics).setVisible(game != null);
+        menu.findItem(R.id.menu_item_gal_pad).setVisible(game != null);
+        if (game != null) {
+            graphicsKey = "gal_graphics:" + game;
+            graphicsMode = preferences.getInt(graphicsKey, 0);
+            galPadEnabled = preferences.getBoolean("gal_pad:" + game, true);
+        }
 
         if (!isGenerateWineprefix()) {
             ContainerManager containerManager = new ContainerManager(this);
@@ -234,6 +257,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
             this.graphicsDriver = GraphicsDrivers.parseIdentifiers(graphicsDriver);
             this.graphicsDriverConfig = GraphicsDrivers.parseConfigs(graphicsDriver, graphicsDriverConfig);
+            if (graphicsKey != null) {
+                // Direct launches use Wine's built-in D3D. Keep the container and shortcuts intact.
+                this.graphicsDriver[1] = graphicsMode == 2 ? GraphicsDrivers.ZINK :
+                        graphicsMode == 3 ? GraphicsDrivers.GLADIO : GraphicsDrivers.VIRGL;
+                this.graphicsDriverConfig[1] = new KeyValueSet();
+                dxwrapper = DXWrappers.WINED3D;
+                dxwrapperConfig = graphicsMode == 1 ? "csmt=0" : "";
+            }
             this.dxwrapper = DXWrappers.parseIdentifier(dxwrapper);
             this.dxwrapperConfig = DXWrappers.parseConfigs(dxwrapper, dxwrapperConfig);
         }
@@ -243,7 +274,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         inputControlsManager = new InputControlsManager(this);
         xServer = new XServer(this, screenInfo);
         xServer.setWinHandler(winHandler);
-        final boolean[] flags = {false, shortcut != null || getIntent().hasExtra("exec_path")};
+        // Some engines draw into the Wine desktop instead of mapping a separate window.
+        final boolean[] flags = {false, graphicsMode != 1 && (shortcut != null || getIntent().hasExtra("exec_path"))};
         xServer.windowManager.addOnWindowModificationListener(new WindowManager.OnWindowModificationListener() {
             @Override
             public void onUpdateWindowContent(Window window) {
@@ -274,14 +306,37 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         });
 
         setupUI();
+        if (graphicsKey != null) {
+            galPad = new GalGamepad(xServer);
+            getSystemService(android.hardware.input.InputManager.class).registerInputDeviceListener(galPad, null);
+        }
 
         Executors.newSingleThreadExecutor().execute(() -> {
             if (!isGenerateWineprefix()) {
                 setupWineSystemFiles();
-                extractGraphicsDriverFiles();
+                if (!extractGraphicsDriverFiles()) {
+                    showGraphicsError(preloaderDialog, "图形驱动未能加载", "请检查可用空间并重新启动。若仍失败，请在设置中重新下载 PC 运行包。");
+                    return;
+                }
                 changeWineAudioDriver();
             }
-            setupXEnvironment();
+            // Both VirGL and Gladio share textures with the surface's EGL context.
+            if (!xServerView.getRenderer().awaitSurface()) {
+                showGraphicsError(preloaderDialog, "游戏画面初始化超时", "请回到前台后重新启动游戏。");
+                return;
+            }
+            if (!isFinishing() && !isDestroyed()) setupXEnvironment();
+        });
+    }
+
+    private void showGraphicsError(PreloaderDialog preloaderDialog, String title, String message) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            preloaderDialog.closeOnUiThread();
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle(title).setMessage(message)
+                    .setCancelable(false)
+                    .setPositiveButton("返回", (dialog, which) -> finish()).show();
         });
     }
 
@@ -304,6 +359,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus && galPad != null) galPad.reset();
 
         if (hasFocus) {
             if (capturePointerOnExternalMouse) {
@@ -333,6 +389,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     public void onPause() {
+        if (galPad != null) galPad.reset();
         ForegroundService.onPauseSession(this);
         super.onPause();
         if (environment != null && !isInPictureInPictureMode()) {
@@ -344,11 +401,17 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     @Override
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        findViewById(R.id.pc_quick_menu).setVisibility(
+                isInPictureInPictureMode || isGenerateWineprefix() ? View.GONE : View.VISIBLE);
         ForegroundService.setPipMode(isInPictureInPictureMode);
     }
 
     @Override
     protected void onDestroy() {
+        if (galPad != null) {
+            getSystemService(android.hardware.input.InputManager.class).unregisterInputDeviceListener(galPad);
+            galPad.reset();
+        }
         winHandler.stop();
         if (environment != null) environment.stopEnvironmentComponents();
         ForegroundService.stopSession(this);
@@ -388,6 +451,27 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             renderer.refreshScene();
             android.widget.Toast.makeText(this, on ? "已开启：居中放大游戏画面" : "已关闭：居中放大游戏画面", android.widget.Toast.LENGTH_SHORT).show();
             drawerLayout.closeDrawers();
+        }
+        else if (menuItemId == R.id.menu_item_gal_graphics) {
+            drawerLayout.closeDrawers();
+            String[] choices = {"自动 · 优先 VirGL", "兼容窗口 · VirGL", "备用 · Zink", "原渲染 · Gladio"};
+            new android.app.AlertDialog.Builder(this)
+                .setTitle("黑屏修复 · 仅此游戏")
+                .setSingleChoiceItems(choices, preferences.getInt(graphicsKey, 0), (dialog, which) -> {
+                    preferences.edit().putInt(graphicsKey, which).apply();
+                    dialog.dismiss();
+                    android.widget.Toast.makeText(this, "已保存，退出游戏再启动即可生效。", android.widget.Toast.LENGTH_LONG).show();
+                }).setNegativeButton("取消", null).show();
+        }
+        else if (menuItemId == R.id.menu_item_gal_pad) {
+            drawerLayout.closeDrawers();
+            galPad.reset();
+            new android.app.AlertDialog.Builder(this).setTitle("手柄 · " + (galPadEnabled ? "阅读模式" : "原生模式"))
+                .setMessage("左摇杆移动鼠标，A 左键，B 右键\n十字键选项，Start 确认\nX 空格，Y Esc，LB 向上滚动，按住 RB 快进\n\n自定义控制配置优先。游戏自带手柄支持时可切回原生模式。")
+                .setPositiveButton(galPadEnabled ? "切回原生" : "开启阅读模式", (dialog, which) -> {
+                    galPadEnabled = !galPadEnabled;
+                    preferences.edit().putBoolean("gal_pad:" + getIntent().getStringExtra("exec_path"), galPadEnabled).apply();
+                }).setNegativeButton("关闭", null).show();
         }
         else if (menuItemId == R.id.menu_item_task_manager) {
             (new TaskManagerDialog(this)).show();
@@ -535,11 +619,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (container != null) {
             if (container.getHUDMode() == FrameRating.Mode.FULL.ordinal()) envVars.put("X11_WND_GPU_INFO", "1");
 
-            String desktopName = shortcut != null || getIntent().hasExtra("exec_path") ? "nogui" : "shell";
+            String desktopName = graphicsMode != 1 && (shortcut != null || getIntent().hasExtra("exec_path")) ? "nogui" : "shell";
             String guestExecutable = "wine explorer /desktop="+desktopName+","+xServer.screenInfo+" "+getWineStartCommand();
             guestProgramLauncherComponent.setGuestExecutable(guestExecutable);
 
             envVars.putAll(container.getEnvVars());
+            if (graphicsMode == 1) envVars.put("mesa_glthread", "false");
             if (shortcut != null) envVars.putAll(shortcut.getExtra("envVars"));
             if (!envVars.has("WINEESYNC")) envVars.put("WINEESYNC", "1");
 
@@ -613,7 +698,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         renderer.setCursorColor(preferences.getInt("cursor_color", 0xffffff));
         renderer.setCursorScale(preferences.getFloat("cursor_scale", 1.0f));
         // GalAether：启动时可通过 galaether_force_fullscreen 默认开启「居中放大游戏画面」
-        boolean galForceFullscreen = getIntent() != null && getIntent().getBooleanExtra("galaether_force_fullscreen", false);
+        boolean galForceFullscreen = graphicsMode != 1 && getIntent() != null && getIntent().getBooleanExtra("galaether_force_fullscreen", false);
         renderer.setForceWindowsFullscreen((shortcut != null && shortcut.getExtra("forceFullscreen", "0").equals("1")) || galForceFullscreen);
 
         xServer.setRenderer(renderer);
@@ -747,7 +832,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         xServerView.getRenderer().setCursorVisible(profile == null || profile.isCursorVisible());
     }
 
-    private void extractGraphicsDriverFiles() {
+    private boolean extractGraphicsDriverFiles() {
         envVars.put("vblank_mode", "0");
 
         String cacheId = "";
@@ -762,6 +847,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         File rootDir = rootFS.getRootDir();
         File libDir = rootFS.getLibDir();
 
+        File libGL = new File(libDir, "libGL.so.1");
+        changed |= !libGL.isFile() || libGL.length() == 0;
+        boolean installed = true;
         if (changed) {
             FileUtils.delete(new File(libDir, "libvulkan_freedreno.so"));
             FileUtils.delete(new File(libDir, "libvulkan_vortek.so"));
@@ -771,7 +859,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             FileUtils.delete(vulkanICDDir);
             vulkanICDDir.mkdirs();
 
-            preferences.edit().putString("current_graphics_driver", cacheId).apply();
+            // Mark the driver ready only after extraction. Interrupted installs must be retried.
+            preferences.edit().remove("current_graphics_driver").apply();
         }
 
         if (graphicsDriver[0].equals(GraphicsDrivers.TURNIP)) {
@@ -783,7 +872,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             }
         }
         else if (graphicsDriver[0].equals(GraphicsDrivers.VORTEK) && (changed || MainActivity.DEBUG_MODE)) {
-            TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "graphics_driver/vortek-" + DefaultVersion.VORTEK + ".tzst", rootDir);
+            installed &= TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "graphics_driver/vortek-" + DefaultVersion.VORTEK + ".tzst", rootDir);
         }
 
         switch (graphicsDriver[1]) {
@@ -792,7 +881,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 envVars.put("ZINK_CONTEXT_THREADED", "1");
                 if (graphicsDriver[0].equals(GraphicsDrivers.VORTEK)) envVars.put("MESA_GL_VERSION_OVERRIDE", "3.3");
 
-                if (changed) TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "graphics_driver/zink-"+DefaultVersion.ZINK+".tzst", rootDir);
+                if (changed) installed &= TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "graphics_driver/zink-"+DefaultVersion.ZINK+".tzst", rootDir);
                 break;
             case GraphicsDrivers.VIRGL:
                 envVars.put("GALLIUM_DRIVER", "virpipe");
@@ -800,14 +889,36 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 envVars.put("VIRGL_SERVER_PATH", rootDir+UnixSocketConfig.VIRGL_SERVER_PATH);
                 VirGLConfigDialog.setEnvVars(graphicsDriverConfig[1], envVars);
 
-                if (changed) TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "graphics_driver/virgl-"+DefaultVersion.VIRGL+".tzst", rootDir);
+                if (changed) installed &= TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "graphics_driver/virgl-"+DefaultVersion.VIRGL+".tzst", rootDir);
                 break;
             case GraphicsDrivers.GLADIO:
                 envVars.put("GLADIO_NO_ERROR", "1");
 
-                if (changed || MainActivity.DEBUG_MODE) TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "graphics_driver/gladio-"+DefaultVersion.GLADIO+".tzst", rootDir);
+                if (changed || MainActivity.DEBUG_MODE) installed &= TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "graphics_driver/gladio-"+DefaultVersion.GLADIO+".tzst", rootDir);
                 break;
         }
+        // All three driver archives only contain the versioned file. The loader link
+        // belongs to rootfs and can be missing after an interrupted first installation.
+        if (installed && !libGL.isFile() && new File(libDir, "libGL.so.1.7.0").length() > 0) {
+            FileUtils.symlink("libGL.so.1.7.0", libGL.getAbsolutePath());
+        }
+        installed &= libGL.isFile() && libGL.length() > 0;
+        if (!installed && graphicsMode == 0 && graphicsKey != null &&
+                GraphicsDrivers.VIRGL.equals(graphicsDriver[1])) {
+            // Retry exactly once without leaking Mesa's virpipe settings into Gladio.
+            graphicsDriver[1] = GraphicsDrivers.GLADIO;
+            graphicsDriverConfig[1] = new KeyValueSet();
+            envVars.remove("GALLIUM_DRIVER");
+            envVars.remove("VIRGL_NO_READBACK");
+            envVars.remove("VIRGL_SERVER_PATH");
+            envVars.remove("MESA_EXTENSION_OVERRIDE");
+            envVars.remove("MESA_GL_VERSION_OVERRIDE");
+            return extractGraphicsDriverFiles();
+        }
+        if (changed && installed) {
+            preferences.edit().putString("current_graphics_driver", cacheId).apply();
+        }
+        return installed;
     }
 
     private void showTouchpadHelpDialog() {
@@ -820,13 +931,22 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent event) {
-        return !winHandler.onGenericMotionEvent(event) && !touchpadView.onExternalMouseEvent(event) && super.dispatchGenericMotionEvent(event);
+        if (touchpadView == null || drawerLayout.isDrawerOpen(GravityCompat.START)) return super.dispatchGenericMotionEvent(event);
+        if (useGalPad(event.getDevice()) && galPad.move(event)) return true;
+        return winHandler.onGenericMotionEvent(event) || touchpadView.onExternalMouseEvent(event) || super.dispatchGenericMotionEvent(event);
     }
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        return (!inputControlsView.onKeyEvent(event) && !winHandler.onKeyEvent(event) && xServer.keyboard.onKeyEvent(event)) ||
+        if (inputControlsView == null || drawerLayout.isDrawerOpen(GravityCompat.START)) return super.dispatchKeyEvent(event);
+        if (useGalPad(event.getDevice()) && galPad.handle(event)) return true;
+        return inputControlsView.onKeyEvent(event) || winHandler.onKeyEvent(event) || xServer.keyboard.onKeyEvent(event) ||
                (!ExternalController.isGameController(event.getDevice()) && super.dispatchKeyEvent(event));
+    }
+
+    private boolean useGalPad(android.view.InputDevice device) {
+        return galPad != null && galPadEnabled && ExternalController.isGameController(device)
+            && inputControlsView.getProfile() == null && hasWindowFocus();
     }
 
     public InputControlsView getInputControlsView() {
@@ -1029,6 +1149,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         if (execPath != null) {
             String execDir = FileUtils.getDirname(execPath);
+            // G: is the drive's last working directory, while G:\ is the mounted game root.
+            if (execDir.length() == 2 && execDir.charAt(1) == ':') execDir += "\\";
             String filename = FileUtils.getName(execPath);
             int dotIndex, spaceIndex;
             if ((dotIndex = filename.lastIndexOf(".")) != -1 && (spaceIndex = filename.indexOf(" ", dotIndex)) != -1) {

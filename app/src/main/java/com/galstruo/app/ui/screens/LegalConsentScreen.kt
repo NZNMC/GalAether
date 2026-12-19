@@ -212,7 +212,7 @@ fun LegalConsentScreen(
                             start = Sp.wide,
                             end = Sp.wide,
                             top = Sp.item,
-                            bottom = Sp.section,
+                            bottom = com.galstruo.app.ui.components.contentBottomInset(),
                         ),
                     ) {
                         docs!!.forEachIndexed { index, (name, text) ->

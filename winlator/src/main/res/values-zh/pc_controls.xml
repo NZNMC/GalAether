@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="input_controls">虚拟按键</string>
+    <string name="updating_system_files">正在准备运行环境…</string>
+    <string name="starting_up">正在启动游戏…</string>
+    <string name="keyboard">键盘</string>
+    <string name="toggle_fullscreen">切换全屏</string>
+    <string name="exit">退出</string>
+    <string name="ok">确定</string>
+    <string name="cancel">取消</string>
+    <string name="touchpad_help">触控手势</string>
+    <string name="task_manager">任务管理器</string>
+    <string name="magnifier">放大镜</string>
+    <string name="logs">运行日志</string>
+    <string name="screen_effect">画面效果</string>
+    <string name="active_windows">切换窗口</string>
+    <string name="pip_mode">画中画</string>
+</resources>

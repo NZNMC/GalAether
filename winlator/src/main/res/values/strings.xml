@@ -360,4 +360,5 @@
     <string name="save_mem_on_run_from_steam">Save memory on run from Steam</string>
     <string name="present_mode">Present Mode</string>
     <string name="galaether_force_fullscreen">居中放大游戏画面</string>
+    <string name="pc_open_controls">打开游戏控制菜单</string>
 </resources>

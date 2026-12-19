@@ -64,11 +64,12 @@ fun DeveloperScreen(onBack: () -> Unit) {
             state = rememberLazyListState(),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                top = scrollTitleTopPadding() + 68.dp,
-                bottom = Sp.chunk,
+                top = scrollTitleTopPadding(),
+                bottom = com.galstruo.app.ui.components.contentBottomInset(),
             ),
         ) {
             // ---- 两位开发者 ----
+            item { com.galstruo.app.ui.kit.ScrollTitle("开发者", onBack = onBack) }
             item(key = "nznmc") {
                 DeveloperCard(
                     avatarRes = R.drawable.avatar_nznmc,
@@ -154,7 +155,6 @@ fun DeveloperScreen(onBack: () -> Unit) {
             }
         }
 
-        OverlayTopBarWithBack(title = "开发者", onBack = onBack)
     }
 }
 
@@ -175,7 +175,7 @@ private fun DeveloperCard(
     role: String,
     desc: String,
     links: List<Pair<String, String>>,
-) {
+) = com.galstruo.app.ui.SizedPart("开发者卡片") {
     Row(
         Modifier
             .fillMaxWidth()
@@ -263,7 +263,7 @@ private fun DeveloperCard(
  * 用「行 + 细分割线」而不是表格：移动端表格在窄屏上必然挤压。
  */
 @Composable
-private fun InfoCard(title: String, rows: List<Pair<String, String>>) {
+private fun InfoCard(title: String, rows: List<Pair<String, String>>) = com.galstruo.app.ui.SizedPart("信息卡片") {
     Column(
         Modifier
             .fillMaxWidth()

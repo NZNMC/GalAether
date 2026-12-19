@@ -6,6 +6,10 @@ import com.google.gson.JsonParser
 import com.winlator.core.AssetSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,11 +54,11 @@ internal data class PcPackIndex(val packVersion: Int, val tag: String, val files
  * PC 运行包(Winlator 运行文件,约 120 MB)下载器。
  *
  * 运行包放在 GitHub 预发布版 pc-runtime-1 里,不打进 APK(APK 体积上限 150 MB)。
- * 流程:下载 index.json 并核对写死的 SHA-256 → 逐个文件下载到 `<rel>.part`
+ * 流程:读取内置清单并核对写死的 SHA-256 → 并发下载到 `<rel>.part`
  * (断点续传)→ 校验 SHA-256 → 改名为正式文件 → 全部通过后写 `.pack_ready`。
  * Winlator 侧 AssetSource 只认 `.pack_ready`,且忽略 `.part` / `.tmp`,
  * 所以下载到一半时游戏不会用到残缺文件。
- * 直连 GitHub 失败时依次回退 gh-proxy.com、ghfast.top。
+ * 优先使用 v4 加速，失败后切换线路，后续文件优先复用成功线路。
  */
 object PcRuntimePack {
 
@@ -66,10 +70,8 @@ object PcRuntimePack {
 
     private const val LOG_TAG = "PcRuntimePack"
     private const val REPO = "NZNMC/GalAether"
-    private const val INDEX_ASSET = "index.json"
     private const val PART = ".part"
     private const val UA = "GalAether-PcRuntime/1"
-    private const val MAX_INDEX_BYTES = 1L shl 20
     private const val ATTEMPTS_PER_URL = 2
     private const val PUBLISH_STEP = 256L * 1024
 
@@ -79,13 +81,17 @@ object PcRuntimePack {
     private val base = "https://github.com/$REPO/releases/download/$TAG/"
 
     /** 空串 = 直连;其余为加速镜像前缀 */
-    internal val MIRRORS = listOf("", "https://gh-proxy.com/", "https://ghfast.top/")
+    private const val FAST_ROUTE = "https://v4.gh-proxy.org/"
+    internal val MIRRORS = listOf("", FAST_ROUTE, "https://gh-proxy.com/", "https://ghfast.top/")
 
-    internal fun candidateUrls(asset: String): List<String> = MIRRORS.map { it + base + asset }
+    internal fun candidateUrls(asset: String, first: String = ""): List<String> =
+        (listOf(first) + (MIRRORS - first)).map { it + base + asset }
+
+    @Volatile private var preferred = FAST_ROUTE
 
     private fun buildClient() = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(16, TimeUnit.SECONDS)
         .also { NetConfig.apply(it) }
         .build()
 
@@ -155,7 +161,10 @@ object PcRuntimePack {
 
     private suspend fun downloadAll(context: Context) {
         _progress.value = PcPackProgress(phase = PcPackPhase.CHECKING)
-        val index = parseIndex(fetchIndex())
+        val bytes = context.assets.open("pc_runtime_index.json").use { it.readBytes() }
+        if (sha256Hex(bytes) != INDEX_SHA256) throw IOException("清单校验失败")
+        val index = parseIndex(bytes.toString(Charsets.UTF_8))
+        preferred = FAST_ROUTE
         val dir = AssetSource.getPackDir(context)
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("无法创建运行包目录")
         File(dir, AssetSource.READY_MARKER).delete()
@@ -180,15 +189,33 @@ object PcRuntimePack {
             throw IOException("存储空间不足:还需要约 ${(need + SPACE_MARGIN) / (1024 * 1024)} MB")
         }
 
+        // Give the large rootfs a head start, while smaller files share the other slots.
+        val slots = Semaphore(4)
+        val received = LongArray(pending.size)
+        var completed = count - pending.size
         lastPublished = done
-        for ((i, e) in pending.withIndex()) {
-            val start = done
-            val fileNo = count - pending.size + i + 1
-            publish(start, total, fileNo, count, force = true)
-            downloadEntry(e, dir) { partBytes -> publish(start + partBytes, total, fileNo, count) }
-            done += e.bytes
-            publish(done, total, fileNo, count, force = true)
+        publish(done, total, completed, count, force = true)
+        coroutineScope {
+            pending.sortedByDescending { it.bytes }.forEachIndexed { i, entry ->
+                launch {
+                    slots.withPermit {
+                        downloadEntry(entry, dir) { bytes ->
+                            synchronized(received) {
+                                done += bytes - received[i]
+                                received[i] = bytes
+                                publish(done, total, completed, count)
+                            }
+                        }
+                        synchronized(received) {
+                            done += entry.bytes - received[i]
+                            completed++
+                            publish(done, total, completed, count, force = true)
+                        }
+                    }
+                }
+            }
         }
+        currentCoroutineContext().ensureActive()
 
         val marker = File(dir, AssetSource.READY_MARKER)
         val tmp = File(dir, AssetSource.READY_MARKER + ".tmp")
@@ -208,13 +235,14 @@ object PcRuntimePack {
 
     private suspend fun downloadEntry(entry: PcPackEntry, dir: File, onBytes: (Long) -> Unit) {
         val dest = File(dir, entry.rel)
-        dest.parentFile?.let { if (!it.isDirectory && !it.mkdirs()) throw IOException("无法创建目录:${entry.rel}") }
+        dest.parentFile?.let { if (!it.isDirectory && !it.mkdirs() && !it.isDirectory) throw IOException("无法创建目录:${entry.rel}") }
         val part = File(dest.path + PART)
         var lastErr: Exception? = null
-        for (url in candidateUrls(entry.asset)) {
-            for (attempt in 0 until ATTEMPTS_PER_URL) {
+        for (attempt in 0 until ATTEMPTS_PER_URL) {
+            for (url in candidateUrls(entry.asset, preferred)) {
                 currentCoroutineContext().ensureActive()
                 try {
+                    val fromNetwork = part.length() != entry.bytes
                     fetchToPart(url, part, entry.bytes, onBytes)
                     if (sha256Of(part) != entry.sha256) {
                         part.delete()
@@ -222,6 +250,7 @@ object PcRuntimePack {
                     }
                     if (dest.exists() && !dest.delete()) throw IOException("无法替换旧文件:${entry.rel}")
                     if (!part.renameTo(dest)) throw IOException("无法保存文件:${entry.rel}")
+                    if (fromNetwork) preferred = url.removeSuffix(base + entry.asset)
                     return
                 } catch (e: CancellationException) {
                     throw e
@@ -235,7 +264,7 @@ object PcRuntimePack {
         throw IOException("下载 ${entry.rel} 失败:${lastErr?.message ?: "未知错误"}")
     }
     /** 把 [url] 下载/续传到 [part],结束时 part 长度必须正好等于 [expected] */
-    private suspend fun fetchToPart(url: String, part: File, expected: Long, onBytes: (Long) -> Unit) {
+    internal suspend fun fetchToPart(url: String, part: File, expected: Long, onBytes: (Long) -> Unit) {
         var existing = if (part.isFile) part.length() else 0L
         if (existing > expected) {
             part.delete()
@@ -251,25 +280,20 @@ object PcRuntimePack {
                 resp.code == 206 -> {
                     val start = resp.header("Content-Range")
                         ?.removePrefix("bytes")?.trim()?.substringBefore('-')?.toLongOrNull()
-                    if (start != existing) {
-                        part.delete()
-                        throw IOException("续传位置不对")
-                    }
+                    // A bad mirror must not discard the prefix already downloaded from another route.
+                    if (start != existing) throw IOException("续传位置不对")
                     true
-                }
-                resp.code == 416 -> {
-                    // 本地 .part 比服务器文件还长或已损坏:清掉,下一轮从头下
-                    part.delete()
-                    throw IOException("HTTP 416")
                 }
                 resp.isSuccessful -> false  // 服务器没理会 Range,回了全量:从头写
                 else -> throw IOException("HTTP ${resp.code}")
             }
             val body = resp.body ?: throw IOException("响应为空")
+            if (body.contentType()?.subtype == "html") throw IOException("镜像返回网页")
             val len = body.contentLength()
             val startAt = if (append) existing else 0L
             // 镜像偶尔回 200 + HTML 错误页:长度对不上直接拒收,不碰本地已有的 .part
             if (len >= 0 && startAt + len != expected) throw IOException("文件大小不对")
+            onBytes(startAt)
             FileOutputStream(part, append).use { out ->
                 body.byteStream().use { input ->
                     val buf = ByteArray(64 * 1024)
@@ -288,31 +312,6 @@ object PcRuntimePack {
             }
         }
     }
-    private suspend fun fetchIndex(): String {
-        var lastErr: Exception? = null
-        for (url in candidateUrls(INDEX_ASSET)) {
-            currentCoroutineContext().ensureActive()
-            try {
-                val bytes = execute(Request.Builder().url(url).header("User-Agent", UA).build()) { resp ->
-                    if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
-                    val body = resp.body ?: throw IOException("响应为空")
-                    if (body.contentLength() > MAX_INDEX_BYTES) throw IOException("清单过大")
-                    body.bytes()
-                }
-                if (bytes.size > MAX_INDEX_BYTES) throw IOException("清单过大")
-                if (sha256Hex(bytes) != INDEX_SHA256) throw IOException("清单校验失败")
-                return String(bytes, Charsets.UTF_8)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                currentCoroutineContext().ensureActive()
-                Log.w(LOG_TAG, "fetch index failed via $url", e)
-                lastErr = e
-            }
-        }
-        throw IOException("获取运行包清单失败:${lastErr?.message ?: "未知错误"}")
-    }
-
     private inline fun <T> execute(request: Request, block: (Response) -> T): T =
         currentClient().newCall(request).execute().use { block(it) }
 

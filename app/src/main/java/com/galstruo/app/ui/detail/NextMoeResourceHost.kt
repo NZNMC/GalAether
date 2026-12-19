@@ -1,5 +1,7 @@
 package com.galstruo.app.ui.detail
 
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -175,8 +177,8 @@ class NextMoeResourceHost(
      * NextMoe 给的是 `localizedName`（中文）+ `displayName`（原名），
      * 正好对应月幕的 `chineseName` + `name`，所以判定质量一致。
      */
-    override val relevanceWords: List<String> =
-        relevanceWordsOf(listOf(primaryName, fallbackName ?: gameName))
+    override val relevanceWords: List<String>
+        get() = relevanceWordsOf(keywords())
 
     // ============================================================
     // 搜索
@@ -193,9 +195,15 @@ class NextMoeResourceHost(
      * 也就是说这条路径早就预留了，只是一直没人接上。
      */
     private fun keywords(): List<String> =
-        SearchKeywords.from(listOf(primaryName, fallbackName))
+        if (manualQuery.isBlank()) SearchKeywords.from(listOf(primaryName, fallbackName, gameName)) else listOf(manualQuery)
 
-    override fun searchAll() {
+    private var directJob: kotlinx.coroutines.Job? = null
+    private var diskJob: kotlinx.coroutines.Job? = null
+    private var sitesJob: kotlinx.coroutines.Job? = null
+    private var manualQuery by mutableStateOf("")
+
+    override fun searchAll(keyword: String) {
+        manualQuery = keyword.trim()
         searchShinnku()
         searchKungal()
         searchMoreSites()
@@ -209,20 +217,32 @@ class NextMoeResourceHost(
      * 所以不是"非空就停"，而是累加到够数或别名用尽。
      */
     fun searchShinnku() {
-        viewModelScope.launch {
+        directJob?.cancel()
+        directJob = viewModelScope.launch {
+            resources = emptyList()
+            resourcesSearched = false
             resourcesLoading = true
             resourcesError = null
             try {
                 val kws = keywords()
                 val found = mutableListOf<ShinnkuFile>()
+                var failed = 0
                 for (kw in kws) {
                     if (found.size >= TARGET_HITS) break
-                    val hits = runCatching { ShinnkuApi.searchFiles(kw) }.getOrDefault(emptyList())
-                    if (hits.isNotEmpty()) found += hits
+                    val hits = runCatching { ShinnkuApi.searchFiles(kw) }.getOrElse {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
+                        failed++
+                        emptyList()
+                    }
+                    ensureActive()
+                    if (hits.isNotEmpty()) {
+                        found += hits
+                        resources = found.distinctBy { it.filePath }
+                    }
                 }
                 resources = found.distinctBy { it.filePath }
                 if (resources.isEmpty()) {
-                    resourcesError = buildString {
+                    resourcesError = if (failed > 0) "部分直链站请求未成功，请稍后重试或换个名称。" else buildString {
                         append("真红小站没有找到这部作品的直链资源。")
                         if (kws.isNotEmpty()) {
                             append("\n已尝试：")
@@ -230,33 +250,48 @@ class NextMoeResourceHost(
                         }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 resourcesError = e.message ?: "网络异常"
             } finally {
-                resourcesLoading = false
-                resourcesSearched = true
+                if (isActive) {
+                    resourcesLoading = false
+                    resourcesSearched = true
+                }
             }
         }
     }
 
     /** 鲲galgame：同策略 */
     fun searchKungal() {
-        viewModelScope.launch {
+        diskJob?.cancel()
+        diskJob = viewModelScope.launch {
+            kungalResources = emptyList()
+            kungalSearched = false
             kungalLoading = true
             kungalError = null
             kungalOfficial = false
             try {
                 val kws = keywords()
                 val found = mutableListOf<KungalResource>()
+                var failed = 0
                 for (kw in kws) {
                     if (found.size >= TARGET_HITS) break
-                    val hits = runCatching { KungalApi.searchResources(kw) }
-                        .getOrDefault(emptyList())
-                    if (hits.isNotEmpty()) found += hits
+                    val hits = runCatching { KungalApi.searchResources(kw) }.getOrElse {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
+                        failed++
+                        emptyList()
+                    }
+                    ensureActive()
+                    if (hits.isNotEmpty()) {
+                        found += hits
+                        kungalResources = found.distinctBy { it.id }
+                    }
                 }
                 kungalResources = found.distinctBy { it.id }
                 if (kungalResources.isEmpty()) {
-                    kungalError = buildString {
+                    kungalError = if (failed > 0) "部分网盘站请求未成功，请稍后重试或换个名称。" else buildString {
                         append("鲲 galgame 没有找到这部作品的网盘资源。")
                         if (kws.isNotEmpty()) {
                             append("\n已尝试：")
@@ -264,11 +299,15 @@ class NextMoeResourceHost(
                         }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 kungalError = e.message ?: "网络异常"
             } finally {
-                kungalLoading = false
-                kungalSearched = true
+                if (isActive) {
+                    kungalLoading = false
+                    kungalSearched = true
+                }
             }
         }
     }
@@ -280,39 +319,54 @@ class NextMoeResourceHost(
      * 所以同一平台在不同别名下的结果不会互相覆盖。
      */
     fun searchMoreSites() {
-        viewModelScope.launch {
+        sitesJob?.cancel()
+        sitesJob = viewModelScope.launch {
+            sgPlatforms = emptyList()
+            sgSearched = false
             sgLoading = true
             sgError = null
-            sgSearched = false
-            sgPlatforms = emptyList()
             sgProgress = null
             try {
-                val kws = keywords()
+                // 更多站一次会请求 27+ 个站。最多尝试前三个关键词，且只有
+                // 收集到足够的相关结果才提前停止，避免“有结果但全不相关”。
+                val kws = keywords().take(3)
+                val relevanceWords = relevanceWordsOf(kws)
                 val byName = LinkedHashMap<String, SearchGalPlatform>()
-                var totalItems = 0
+                var totalRelevant = 0
 
+                var failed = 0
                 for (kw in kws) {
-                    if (totalItems >= TARGET_HITS) break
+                    if (totalRelevant >= TARGET_HITS || failed >= 2) break
                     val platforms = runCatching {
                         SearchGalApi.searchGal(
                             kw,
-                            onProgress = { c, t -> sgProgress = c to t },
+                            onProgress = { c, t -> if (isActive) sgProgress = c to t },
                             onPlatform = { p ->
+                                ensureActive()
                                 mergePlatform(byName, p)
-                                totalItems = byName.values.sumOf { it.items.size }
+                                totalRelevant = byName.values.sumOf { platform ->
+                                    platform.items.count { relevanceOf(it.name, relevanceWords) > 0 }
+                                }
                                 sgPlatforms = byName.values.toList()
                             },
                         )
-                    }.getOrDefault(emptyList())
+                    }.getOrElse {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
+                        failed++
+                        emptyList()
+                    }
 
+                    ensureActive()
                     platforms.forEach { mergePlatform(byName, it) }
-                    totalItems = byName.values.sumOf { it.items.size }
+                    totalRelevant = byName.values.sumOf { platform ->
+                        platform.items.count { relevanceOf(it.name, relevanceWords) > 0 }
+                    }
                     sgPlatforms = byName.values.toList()
                 }
 
                 sgPlatforms = byName.values.toList()
                 if (sgPlatforms.isEmpty()) {
-                    sgError = buildString {
+                    sgError = if (failed > 0) "部分聚合站请求未成功，请稍后重试或换个名称。" else buildString {
                         append("27+ 个资源站都没有找到这部作品。")
                         if (kws.isNotEmpty()) {
                             append("\n已尝试：")
@@ -320,11 +374,15 @@ class NextMoeResourceHost(
                         }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 sgError = e.message ?: "网络异常"
             } finally {
-                sgLoading = false
-                sgSearched = true
+                if (isActive) {
+                    sgLoading = false
+                    sgSearched = true
+                }
             }
         }
     }
@@ -430,6 +488,18 @@ class NextMoeResourceHost(
             netdiskError = null
             pendingLoginPan = null
             try {
+                // SearchGal 直接返回文件直链时跳过 WebView，直接开始下载。
+                if (com.galstruo.app.data.searchgal.ResourcePageExtractor.isDirectUrl(item.url)) {
+                    startExtractedDownload(
+                        com.galstruo.app.data.searchgal.ResourcePageExtractor.ExtractedLink(
+                            item.url, item.name,
+                            com.galstruo.app.data.searchgal.ResourcePageExtractor.ExtractedLink.Kind.DIRECT,
+                        ),
+                        item.name,
+                    )
+                    return@launch
+                }
+
                 val panOf = NetdiskResolver.Pan.of(item.url)
                 val isNetdiskShare = panOf != NetdiskResolver.Pan.OTHER
                 var shareUrl = item.url

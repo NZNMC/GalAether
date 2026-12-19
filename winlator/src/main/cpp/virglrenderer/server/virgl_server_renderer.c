@@ -388,6 +388,8 @@ int virgl_server_resource_destroy(struct virgl_client *client, UNUSED uint32_t l
    vrend_renderer_resource_detach_iov(client, handle, NULL, NULL);
    util_hash_table_remove(client->renderer->iovec_hash, intptr_to_pointer(handle));
 
+   // A later window can reuse the same resource number for a new color attachment.
+   if (client->renderer->handle == handle) client->renderer->handle = 0;
    vrend_renderer_resource_unref(client, handle);
    return 0;
 }
@@ -550,26 +552,28 @@ int virgl_server_flush_frontbuffer(struct virgl_client *client, UNUSED uint32_t 
    handle = recv_buf[0];
    drawable = recv_buf[1];
 
-   if (handle != client->renderer->handle) {
+   if (!handle) return 0;
+   GLint previousRead, previousDraw;
+   glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previousRead);
+   glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previousDraw);
+
+   if (handle != client->renderer->handle || !client->renderer->framebuffer) {
       struct vrend_context *ctx = vrend_lookup_renderer_ctx(client, client->renderer->ctx_id);
+      if (!ctx) return 0;
       struct vrend_resource *res = vrend_renderer_ctx_res_lookup(ctx, handle);
+      if (!res) return 0;
 
-      if (client->renderer->framebuffer)
-         glDeleteFramebuffers(1, &client->renderer->framebuffer);
-
-      GLuint framebuffer;
-      glGenFramebuffers(1, &framebuffer);
-      glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
-
+      if (!client->renderer->framebuffer)
+         glGenFramebuffers(1, &client->renderer->framebuffer);
+      glBindFramebuffer(GL_FRAMEBUFFER, client->renderer->framebuffer);
       vrend_fb_bind_texture(res, 0, 0, 0);
-
-      glBindFramebuffer(GL_FRAMEBUFFER, 0);
-
-      client->renderer->framebuffer = framebuffer;
       client->renderer->handle = handle;
    }
 
    (*jni_info.env)->CallVoidMethod(jni_info.env, jni_info.obj, jni_info.flush_frontbuffer, drawable, client->renderer->framebuffer);
+   // VirGL caches both targets. Returning with FBO 0 bound loses subsequent window draws.
+   glBindFramebuffer(GL_READ_FRAMEBUFFER, previousRead);
+   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previousDraw);
    return 0;
 }
 

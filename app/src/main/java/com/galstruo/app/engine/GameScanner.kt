@@ -101,8 +101,15 @@ object GameScanner {
         // 判定链 —— 顺序照抄上游 EngineScanner.detectEngine
         // ============================================================
 
-        // ---- SIGLUS：scene.pck + gameexe*.dat，最强特征（96） ----
-        if (names.contains("scene.pck") && hasGameexeDat) {
+        // Siglus 也会把场景和配置放在 Data 下，交给引擎的根目录仍然是游戏目录。
+        val dataDir = dirs.firstOrNull { it.name.equals("data", true) }
+        val dataFiles = if (hasGameexeDat || hasGameexeIni || "siglusengine.exe" in names) {
+            dataDir?.listFiles()?.filter { it.isFile }.orEmpty()
+        } else emptyList()
+        val hasScene = "scene.pck" in names || dataFiles.any { it.name.equals("scene.pck", true) }
+        if (hasScene && (hasGameexeDat || hasGameexeIni || dataFiles.any {
+                GAMEEXE_DAT_RE.matches(it.name) || GAMEEXE_INI_RE.matches(it.name)
+            })) {
             return ScanResult(EngineType.SIGLUS, 96, "DIR", dir.name)
         }
 
@@ -140,8 +147,12 @@ object GameScanner {
             return ScanResult(EngineType.AVG32, 88, "DIR", dir.name)
         }
 
+        if (seenTxt != null && isRealLiveArchive(seenTxt)) {
+            return ScanResult(EngineType.REALLIVE, 95, "DIR", dir.name)
+        }
+
         // ---- Siglus 弱特征：只有 scene.pck ----
-        if (names.contains("scene.pck")) {
+        if (hasScene) {
             return ScanResult(EngineType.SIGLUS, 85, "DIR", dir.name)
         }
 
@@ -203,8 +214,7 @@ object GameScanner {
             return ScanResult(EngineType.RPGMAKER, 96, rgss.absolutePath, dir.name)
         }
         if (names.contains("game.ini")) {
-            val dataDir = File(dir, "data")
-            if (dataDir.isDirectory) {
+            if (dataDir != null) {
                 val rxdata = dataDir.listFiles()?.any {
                     val e = it.extension.lowercase()
                     e == "rxdata" || e == "rvdata" || e == "rvdata2"
@@ -344,20 +354,13 @@ object GameScanner {
         // 之后、UNKNOWN 之前。
         //
         // 选哪个 exe：
-        // 1. 先排除安装 / 卸载 / 设置 / 运行库 / 崩溃上报这类工具（见 PC_EXE_SKIP_RE）
+        // 1. 先排除安装 / 卸载 / 设置 / 运行库 / 崩溃上报这类工具（包括独立引擎）
         // 2. 文件名（不含扩展名）和目录名相同的优先 —— 大多数游戏都这样命名
-        // 3. 否则取体积最大的那个（同样大时按文件名排序，保证每次结果一致）
+        // 3. 优先常见游戏主程序，否则取体积最大的那个（同样大时按文件名排序，保证每次结果一致）
         //
         // 置信度给 60：.exe 不是引擎特征，只说明「看起来像 Windows 游戏」。
         // launchTarget 直接写 exe 的绝对路径，分发侧不用再找一遍。
-        val exeCandidates = files.filter {
-            it.extension.equals("exe", ignoreCase = true) &&
-                !PC_EXE_SKIP_RE.matches(it.nameWithoutExtension)
-        }
-        if (exeCandidates.isNotEmpty()) {
-            val exe = exeCandidates.firstOrNull {
-                it.nameWithoutExtension.equals(dir.name, ignoreCase = true)
-            } ?: exeCandidates.maxWith(compareBy<File>({ it.length() }, { it.name.lowercase() }))
+        chooseExe(dir, files)?.let { exe ->
             return ScanResult(EngineType.PC, 60, exe.absolutePath, dir.name)
         }
 
@@ -408,39 +411,84 @@ object GameScanner {
     /** AVG32 用 3 位场景号：seen100.txt */
     private val SEEN_AVG32_RE = Regex("""^seen\d{3}\.txt$""", RegexOption.IGNORE_CASE)
 
-    /**
-     * PC 兜底规则要跳过的 exe（对不含扩展名的文件名整名匹配，大小写不敏感）。
-     *
-     * 这些是安装器、卸载器、设置工具、运行库安装包和崩溃上报程序，不是游戏本体：
-     * - unins000：Inno Setup 卸载器的固定命名（编号可能递增）
-     * - UnityCrashHandler64：Unity 游戏自带，体积常常比 Game.exe 还大，
-     *   不排除的话「取最大」会选错
-     */
-    private val PC_EXE_SKIP_RE = Regex(
-        """^(setup.*|uninst.*|unins\d+|config|vcredist.*|dxsetup|dxwebsetup|unitycrashhandler(32|64)?)$""",
+    // RealLive 的 SEEN.TXT 有 10,000 个小端偏移、长度对，首个有效场景可能在末尾。
+    private fun isRealLiveArchive(file: File): Boolean {
+        val length = file.length()
+        val indexSize = 10_000 * 8
+        if (length <= indexSize) return false
+        val bytes = ByteArray(indexSize)
+        try {
+            file.inputStream().use { java.io.DataInputStream(it).readFully(bytes) }
+        } catch (_: java.io.IOException) {
+            return false
+        }
+        val entries = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        var hasScript = false
+        while (entries.hasRemaining()) {
+            val offset = entries.int
+            val size = entries.int
+            if (offset == 0 && size == 0) continue
+            if (offset < indexSize || size <= 0 || offset.toLong() + size > length) return false
+            hasScript = true
+        }
+        return hasScript
+    }
+
+    // 放在名称和体积排序之前，避免大体积的工具、引擎宿主抢占游戏入口。
+    private val PC_TOOL = Regex(
+        """unins|unwise|卸载|卸載|アンインスト|削除|설치제거|removegame|setup|install|安装|安裝|インストール|redist|directx|dx(setup|websetup)|dotnetfx|crash(handler|report|pad)|updater|unpacker|config|环境设定|環境設定|游戏设置|修复工具|引擎|[_ .-]engine$""",
         RegexOption.IGNORE_CASE,
     )
+    private val PC_AUXILIARY = Regex(
+        """(settings?|update|patch(er)?|unpack|unrar|7z[ag]?|unrealcefsubprocess|notification_helper|helper|editor|unity|unityplayer|engine|gameengine|siglusengine|reallive|avg32|krkrz?|kirikiri|artemis|bgi|onscripter|nscripter|renpy|nw(js)?|electron|pythonw?|rpg_rt)([_. -]?(x86|x64|32|64|v?[0-9.]+|cn|chs|cht|jp|en))*""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val PC_NON_GAME_DIRS = setOf(
+        "redist", "_commonredist", "directx", "vcredist", "tools", "engine", "runtime",
+        "support", "installer", "uninstall", "plugins", "renpy", "lib", "运行库", "工具",
+    )
 
-    /**
-     * 「电脑模式」强制运行时挑 exe —— **不看**扫描器的引擎判断
-     * （用户已经明确说了要当电脑游戏跑）。
-     *
-     * 挑法和上面的 PC 兜底一样（排除安装/卸载/运行库，同名优先，否则取最大）；
-     * 这一层没有就往下找一层子文件夹（很多压缩包解出来会多套一层目录）。
-     */
-    fun pickPcExe(dir: File): File? {
-        fun pickIn(d: File): File? {
-            val c = (d.listFiles() ?: return null).filter {
-                it.isFile && it.extension.equals("exe", ignoreCase = true) &&
-                    !PC_EXE_SKIP_RE.matches(it.nameWithoutExtension)
-            }
-            if (c.isEmpty()) return null
-            return c.firstOrNull { it.nameWithoutExtension.equals(d.name, ignoreCase = true) }
-                ?: c.maxWith(compareBy<File>({ it.length() }, { it.name.lowercase() }))
+    private fun chooseExe(dir: File, files: List<File>): File? {
+        val candidates = files.filter {
+            if (!it.extension.equals("exe", true)) return@filter false
+            val stem = it.nameWithoutExtension
+            !PC_TOOL.containsMatchIn(stem) &&
+                !PC_AUXILIARY.matches(stem) && it.canRead() && it.length() > 0
         }
+        if (candidates.isEmpty()) return null
+        val title = dir.name.lowercase()
+        val sidecars = files.mapTo(hashSetOf()) { it.name.lowercase() }
+        return candidates.maxWithOrNull(compareBy<File>(
+            { it.nameWithoutExtension.equals(title, true) },
+            {
+                val name = it.nameWithoutExtension.lowercase()
+                "${name}.ini" in sidecars || "${name}.xp3" in sidecars || File(dir, "${it.nameWithoutExtension}_Data").isDirectory
+            },
+            { it.nameWithoutExtension.length >= 3 && title.contains(it.nameWithoutExtension, ignoreCase = true) },
+            { it.nameWithoutExtension.lowercase() in setOf("game", "play", "start", "启动游戏", "开始游戏") },
+            { !it.nameWithoutExtension.equals("launcher", true) },
+            { it.length() }, { it.name.lowercase() },
+        ))
+    }
+
+    /** A missing manual choice must never silently fall back to a different program. */
+    fun selectedPcExe(dir: File, relativePath: String): File? {
+        if (!relativePath.endsWith(".exe", true) || File(relativePath).isAbsolute ||
+            relativePath.split('/').any { it == ".." } || '\\' in relativePath || ':' in relativePath) return null
+        return runCatching {
+            val root = dir.canonicalFile
+            File(root, relativePath).canonicalFile.takeIf {
+                it.toPath().startsWith(root.toPath()) && it.extension.equals("exe", true) && it.isFile && it.canRead()
+            }
+        }.getOrNull()
+    }
+
+    /** 自动和指定电脑模式共用同一套入口排序。压缩包多套了一层时也能找到程序。 */
+    fun pickPcExe(dir: File): File? {
+        fun pickIn(d: File) = chooseExe(d, d.listFiles()?.filter { it.isFile }.orEmpty())
         return try {
             pickIn(dir) ?: (dir.listFiles() ?: emptyArray())
-                .filter { it.isDirectory }
+                .filter { it.isDirectory && it.name.lowercase() !in PC_NON_GAME_DIRS }
                 .sortedBy { it.name.lowercase() }
                 .firstNotNullOfOrNull { pickIn(it) }
         } catch (_: Exception) {

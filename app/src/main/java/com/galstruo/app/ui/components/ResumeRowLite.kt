@@ -45,7 +45,7 @@ fun ResumeRowLite(
     entry: LibraryEntry,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-) {
+) = com.galstruo.app.ui.SizedPart("继续游玩") {
     // 停滞天数：0 = 今天玩过，-1 = 没有记录
     val staleDays = if (entry.lastPlayedAt > 0) {
         ((System.currentTimeMillis() - entry.lastPlayedAt) / 86_400_000L).toInt()

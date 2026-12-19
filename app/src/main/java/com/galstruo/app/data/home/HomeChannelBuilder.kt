@@ -110,187 +110,66 @@ object HomeChannelBuilder {
     ): List<HomeChannel> {
         if (latest.isEmpty()) return emptyList()
 
-        // ---- 1. 转成算法候选 ----
         val gameByGid = latest.associateBy { it.gameId }
-
-        val pool = latest.map { it.toCandidate(library[it.gameId], showNsfw) }
-
-        //
-        // 为什么要这张表：频道的算法候选（ChannelCandidate）是给算法用的扁平对象，
-        // （路由要 orgName、详情页要 releaseDate 等）。
-
-        // ---- 2. 逐个频道算 ----
+        val pool = latest.filterNot { it.coverUrl.isNullOrBlank() }.map { it.toCandidate(library[it.gameId], showNsfw) }
         val out = mutableListOf<HomeChannel>()
-
-        // 猜你喜欢：需要"用户历史"和"已收藏"两个输入
-        val owned = library.keys
-        val history = library.values.map { it.toCandidateForHistory(showNsfw) }
-        addIfNotEmpty(
-            out, "foryou", "猜你喜欢", "算法",
-            HomeChannels.forYou(pool, history, owned, count = 12),
-            library, gameByGid,
-        )
-
-        // ============================================================
-        // 「热门经典」频道已删除（问题 1b：重复分类）
-        // ============================================================
-        //
-        // 它和首页的「精品 galgame」（NextMoe mustPlay，多源评分 ≥7.5 + 满 3 年）
-        // 语义完全重叠，而它的实际判据只是「发售满 10 年」——
-        // 一部没有任何人评价过的无名老作品也会进"热门经典"，
-        // 那个"热门"是假的。真正的经典在精品榜里，按真实评分排。
-        //
-        // 用户报的是「首页有些重复的分类」，这一块就是最直接的那一个。
-
-        // 时长分档
-        addIfNotEmpty(
-            out, "short", "一晚就能通关", null,
-            HomeChannels.byDuration(pool, HomeChannels.DurationBucket.SHORT, count = 12),
-            library, gameByGid,
-        )
-        addIfNotEmpty(
-            out, "long", "值得通宵的长篇", null,
-            HomeChannels.byDuration(pool, HomeChannels.DurationBucket.LONG, count = 12),
-            library, gameByGid,
-        )
-
-        // ============================================================
-        // 情绪 / 题材频道
-        // ============================================================
-        //
-        // ## 之前为什么这些频道全是空的
-        // 用的 tag key 是**编出来的**：PURE_LOVE / NAKI / MYSTERY。
-        // 而 ContentRadar 里真实存在的 key 是：
-        //   YURI BL HAREM SCHOOL DAILY FANTASY SCIFI CRY
-        //   HISTORICAL MILITARY ALL_AGES NUKIGE UTSUTE
-        //
-        // `byTag` 要求 `it.key == requireTag` 精确相等，所以：
-        //   SCHOOL ✅ 唯一对的那个 → 学园日常有内容
-        //   PURE_LOVE / NAKI / MYSTERY ❌ 永远匹配不到 → 永远空
-        //
-        // 这就是用户说的「学园日常等所有分类点全部按键全都加载不出游戏」
-        // —— 只有学园日常能出，其他全空。
-        //
-        // ## 现在怎么改
-        // 全部换成真实 key，并且把标签组合用起来，让频道更多更细：
-        // 单标签不够细的，就用多标签交叉（见 byTags 那几行）。
-
-        // ---- 泣系（催泪）----
-        // 用真实 key CRY。不排除警告：「催泪」本来就该带致郁标注，那是它的价值
-        addIfNotEmpty(
-            out, "tearjerker", "催泪预警", "有雷点标注",
-            HomeChannels.byTag(pool, "CRY", excludeWarnings = false, count = 12),
-            library, gameByGid,
-        )
-
-        // ---- 学园 ----
-        addIfNotEmpty(
-            out, "school", "学园日常", null,
-            HomeChannels.byTag(pool, "SCHOOL", excludeWarnings = false, count = 12),
-            library, gameByGid,
-        )
-
-        // ---- 日常 ----
-        addIfNotEmpty(
-            out, "daily", "日常悠闲", null,
-            HomeChannels.byTag(pool, "DAILY", excludeWarnings = false, count = 12),
-            library, gameByGid,
-        )
-
-        // ---- 奇幻 ----
-        addIfNotEmpty(
-            out, "fantasy", "奇幻世界", null,
-            HomeChannels.byTag(pool, "FANTASY", excludeWarnings = false, count = 12),
-            library, gameByGid,
-        )
-
-        // ---- 科幻 ----
-        addIfNotEmpty(
-            out, "scifi", "科幻未来", null,
-            HomeChannels.byTag(pool, "SCIFI", excludeWarnings = false, count = 12),
-            library, gameByGid,
-        )
-
-        // ---- 百合 ----
-        //
-        // ## 为什么原来有两个百合频道，现在只有一个
-        // 之前是「百合」+「百合 · 全年龄」，后者是前者的**严格子集** ——
-        // 全年龄百合本来就在百合里。首页上于是出现两块高度重合的列表，
-        // 用户报的「首页有些重复的分类」就是指这种。
-        //
-        // 现在合成一个，用 badge 说明它**也包含全年龄**（信息没丢，列表少一块）。
-        addIfNotEmpty(
-            out, "yuri", "百合", "含全年龄",
-            HomeChannels.byTag(pool, "YURI", excludeWarnings = false, count = 12),
-            library, gameByGid,
-        )
-
-        // ---- 后宫 ----
-        addIfNotEmpty(
-            out, "harem", "后宫", null,
-            HomeChannels.byTag(pool, "HAREM", excludeWarnings = false, count = 12),
-            library, gameByGid,
-        )
-
-        // ---- 郁系 ----
-        // 和「泣系」的区别：泣是感动到哭，郁是压抑难受。
-        // 两者受众不同，所以分开列而不是合并
-        addIfNotEmpty(
-            out, "utsute", "郁系 · 后劲大", "有雷点标注",
-            HomeChannels.byTag(pool, "UTSUTE", excludeWarnings = false, count = 12),
-            library, gameByGid,
-        )
-
-        // ---- 历史 ----
-        addIfNotEmpty(
-            out, "historical", "历史时代剧", null,
-            HomeChannels.byTag(pool, "HISTORICAL", excludeWarnings = false, count = 12),
-            library, gameByGid,
-        )
-
-        // ---- 纯爱：学园 + 日常 + 排除警告 ----
-        // 没有单独的 PURE_LOVE 标签，所以用组合近似：
-        // 「学园或日常」且没有任何警告标签，就是玩家心里的纯爱
-        addIfNotEmpty(
-            out, "purelove", "纯爱至上", "无雷点",
-            HomeChannels.byAnyTag(
-                pool,
-                listOf("SCHOOL", "DAILY"),
-                excludeWarnings = true,
-                count = 12,
-            ),
-            library, gameByGid,
-        )
-
-        // 尺度 / 语言
-        //
-        // ## 「全年龄 · 安心玩」频道已删除（问题 1b：重复分类）
-        // 「全年龄」是一项**属性**，不是题材。它和几乎所有题材频道都会重合：
-        // 全年龄百合、全年龄学园、全年龄纯爱…… 全都在这个频道里再出现一遍。
-        // 而"想只看全年龄"这个需求的真实入口是**设置里的 NSFW 开关**
-        // （关掉它就全场都是全年龄，包括这里所有频道），
-        // 不需要再单开一个必然重合的区块。
-        addIfNotEmpty(
-            out, "localized", "已汉化 · 开箱即玩", null,
-            HomeChannels.localized(pool, count = 12),
-            library, gameByGid,
-        )
-
-        // ## 「第一次玩从这里开始」频道已删除（问题 1b：重复分类）
-        // 它的判据是「短篇 + 全年龄 + 有汉化 + 路线≤3」，也就是前三者的交集 ——
-        // 首页上已经有「一晚就能通关」和「已汉化」，这个频道必然与它们重合。
-        // 而且 `routeCount` 在首页数据里恒为 0（列表接口不返回路线数），
-        // 那道门槛是假的，它实际只是"短篇 ∩ 全年龄 ∩ 汉化"。
-
-        // 最近收录
-        addIfNotEmpty(
-            out, "recent", "最近收录", null,
-            HomeChannels.recentlyAdded(pool, System.currentTimeMillis(), count = 12),
-            library, gameByGid,
-        )
-
+        fun preview(key: String, title: String, badge: String? = null) {
+            val items = matches(key, pool, library, showNsfw, SLIDES_PER_GROUP * MAX_GROUPS)
+            addIfNotEmpty(out, key, title, badge, items, library, gameByGid)
+        }
+        preview("foryou", "猜你喜欢", "算法")
+        preview("short", "一晚就能通关")
+        preview("long", "值得通宵的长篇")
+        preview("tearjerker", "催泪预警", "有雷点标注")
+        preview("school", "学园日常")
+        preview("daily", "日常悠闲")
+        preview("fantasy", "奇幻世界")
+        preview("scifi", "科幻未来")
+        preview("yuri", "百合", "含全年龄")
+        preview("harem", "后宫")
+        preview("utsute", "郁系 · 后劲大", "有雷点标注")
+        preview("historical", "历史时代剧")
+        preview("purelove", "纯爱至上", "无雷点")
+        preview("localized", "已汉化 · 开箱即玩")
+        preview("recent", "最近收录")
         return dedupe(out)
     }
+
+    /** 详情与首页共用筛选规则，但不裁掉尾组，也不参与首页的相似频道去重。 */
+    fun allGames(
+        key: String, games: List<GameItem>, library: Map<Long, LibraryEntry>, showNsfw: Boolean,
+        vetoed: Set<String> = emptySet(),
+    ): List<GameItem> {
+        val unique = games.associateBy { it.gameId }
+        val pool = unique.values.asSequence().filter { showNsfw || !it.restricted }
+            .map { it.toCandidate(library[it.gameId], showNsfw) }
+            .filterNot { item -> item.tags.any { it.label in vetoed } }
+            .toList()
+        return matches(key, pool, library, showNsfw, pool.size).mapNotNull { unique[it.gid] }
+    }
+
+    private fun matches(
+        key: String, pool: List<ChannelCandidate>, library: Map<Long, LibraryEntry>, showNsfw: Boolean, limit: Int,
+    ): List<ChannelCandidate> = when (key) {
+        "foryou" -> HomeChannels.forYou(pool, library.values.map { it.toCandidateForHistory(showNsfw) }, library.keys, count = limit)
+        "short" -> HomeChannels.byDuration(pool, HomeChannels.DurationBucket.SHORT, count = limit)
+        "long" -> HomeChannels.byDuration(pool, HomeChannels.DurationBucket.LONG, count = limit)
+        "tearjerker" -> HomeChannels.byTag(pool, "CRY", excludeWarnings = false, count = limit)
+        "school" -> HomeChannels.byTag(pool, "SCHOOL", excludeWarnings = false, count = limit)
+        "daily" -> HomeChannels.byTag(pool, "DAILY", excludeWarnings = false, count = limit)
+        "fantasy" -> HomeChannels.byTag(pool, "FANTASY", excludeWarnings = false, count = limit)
+        "scifi" -> HomeChannels.byTag(pool, "SCIFI", excludeWarnings = false, count = limit)
+        "yuri" -> HomeChannels.byTag(pool, "YURI", excludeWarnings = false, count = limit)
+        "harem" -> HomeChannels.byTag(pool, "HAREM", excludeWarnings = false, count = limit)
+        "utsute" -> HomeChannels.byTag(pool, "UTSUTE", excludeWarnings = false, count = limit)
+        "historical" -> HomeChannels.byTag(pool, "HISTORICAL", excludeWarnings = false, count = limit)
+        "purelove" -> HomeChannels.byTag(pool, "PURE_LOVE", excludeWarnings = true, count = limit)
+        "mystery" -> HomeChannels.byTag(pool, "MYSTERY", count = limit)
+        "localized" -> HomeChannels.localized(pool, count = limit)
+        "recent" -> HomeChannels.recentlyAdded(pool, System.currentTimeMillis(), count = limit)
+        else -> emptyList()
+    }
+
 
     /**
      * 算出来非空才加进结果；同时把候选按 3 个一组切开。
@@ -498,35 +377,12 @@ object HomeChannelBuilder {
         val dur = entry?.playtimeMinutes?.takeIf { it > 0 }?.let {
             if (it < 60) "${it}m" else "%.1fh".format(it / 60.0)
         }
-        if (!dur.isNullOrBlank()) {
-            pills.add(
-                GameItemTag(
-                    text = dur,
-                    background = androidx.compose.ui.graphics.Color(0xFFF0EFF5),
-                    foreground = androidx.compose.ui.graphics.Color(0xFF5E5E6A),
-                )
-            )
-        }
-
+        // 时长由 GameItemRow 单独显示，不再重复放进题材标签。
         // 先放警告（用户最需要提前知道），再放题材
         val warnings = tags.filter { it.isWarning }
         val flavors = tags.filter { !it.isWarning }
-        (warnings + flavors).take(3 - pills.size).forEach { t ->
-            pills.add(
-                GameItemTag(
-                    text = t.label,
-                    background = if (t.isWarning) {
-                        androidx.compose.ui.graphics.Color(0xFFFBE9E7)
-                    } else {
-                        androidx.compose.ui.graphics.Color(0xFFEDEEF8)
-                    },
-                    foreground = if (t.isWarning) {
-                        androidx.compose.ui.graphics.Color(0xFFA63A28)
-                    } else {
-                        androidx.compose.ui.graphics.Color(0xFF3B4A80)
-                    },
-                )
-            )
+        (warnings + flavors).take(if (dur.isNullOrBlank()) 3 else 2).forEach { t ->
+            pills.add(GameItemTag(text = t.label, isWarning = t.isWarning))
         }
 
         return GameItemData(

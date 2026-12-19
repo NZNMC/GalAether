@@ -147,7 +147,7 @@ fun GameDetailScreen(
     // refresh()/recomputeLocal() 都会产生新实例,用对象当 key 会在同一次浏览里反复
     // 重写历史记录(viewedAt 被不断刷新,把这条顶到最前并挤压其它真实记录)。
     LaunchedEffect(detail?.gid) {
-        detail?.let { HistoryStore.record(it.gid, it.displayName, it.coverUrl) }
+        detail?.let { HistoryStore.record(it.gid, it.displayName, it.coverUrl, it.restricted) }
     }
     // 登录鲲galgame 后回到详情页:自动升级重搜网盘资源
     val kungalUser by KungalAuth.user.collectAsStateWithLifecycle()
@@ -163,10 +163,10 @@ fun GameDetailScreen(
     }
 
     val listState = rememberLazyListState()
-    val collapse by remember {
+    val collapse by remember(listState) {
         derivedStateOf {
-            if (listState.firstVisibleItemIndex > 0) 56f
-            else (listState.firstVisibleItemScrollOffset / 3f).coerceIn(0f, 56f)
+            if (listState.firstVisibleItemIndex > 0) Float.MAX_VALUE
+            else listState.firstVisibleItemScrollOffset.toFloat()
         }
     }
     val useJp = com.galstruo.app.ui.components.LocalShowJapaneseNames.current

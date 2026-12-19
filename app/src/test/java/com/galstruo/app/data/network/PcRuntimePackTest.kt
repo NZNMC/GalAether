@@ -136,4 +136,31 @@ class PcRuntimePackTest {
         assertEquals(120_698_592L, idx.totalBytes)
         for (e in idx.files) assertEquals(e.rel.replace("/", "__"), e.asset)
     }
+
+    @Test
+    fun badMirrorCannotDiscardResumeData() {
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        val part = java.io.File.createTempFile("gal-pack", ".part")
+        try {
+            part.writeText("abcd")
+            server.createContext("/") { req ->
+                val correct = req.requestHeaders.getFirst("Range") == "bytes=4-" && req.requestURI.path == "/good"
+                req.responseHeaders.add("Content-Range", if (correct) "bytes 4-7/8" else "bytes 0-3/8")
+                req.sendResponseHeaders(206, 4)
+                req.responseBody.use { it.write("efgh".toByteArray()) }
+            }
+            server.start()
+            val url = "http://127.0.0.1:${server.address.port}"
+            kotlinx.coroutines.runBlocking {
+                val result = runCatching { PcRuntimePack.fetchToPart("$url/bad", part, 8L) {} }
+                assertTrue(result.isFailure)
+                assertEquals("abcd", part.readText())
+                PcRuntimePack.fetchToPart("$url/good", part, 8L) {}
+            }
+            assertEquals("abcdefgh", part.readText())
+        } finally {
+            server.stop(0)
+            part.delete()
+        }
+    }
 }

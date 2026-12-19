@@ -87,6 +87,7 @@ object EngineDispatcher {
         pcLocale: String? = null,
         // 电脑模式「画面居中放大」：true = 把小窗口游戏放大并居中（默认）
         pcCenterScale: Boolean = true,
+        pcExe: String? = null,
     ): LaunchOutcome {
         if (!gameDir.isDirectory) {
             return LaunchOutcome.InvalidPath("目录不存在或无法访问：${gameDir.absolutePath}")
@@ -99,10 +100,12 @@ object EngineDispatcher {
         val mode = com.galstruo.app.data.library.RunMode.normalize(runMode)
         if (mode == com.galstruo.app.data.library.RunMode.PC) {
             // 用户指定电脑模式：跳过引擎识别，直接找 exe 交给内置 Winlator
-            val exe = GameScanner.pickPcExe(gameDir)
+            val exe = if (pcExe != null) {
+                GameScanner.selectedPcExe(gameDir, pcExe)
+                    ?: return LaunchOutcome.Failed("找不到指定的启动程序，请到游戏库重新选择 .exe", null)
+            } else GameScanner.pickPcExe(gameDir)
                 ?: return LaunchOutcome.Failed(
-                    "运行方式是「电脑模式」，但这个文件夹里没找到能运行的 .exe。" +
-                        "可以在游戏库长按这个游戏，把运行方式改回「自动」",
+                    "没找到明确的游戏主程序。请到游戏库点开这个游戏，选择启动程序，或改回自动模式。",
                     null,
                 )
             val forced = GameScanner.ScanResult(EngineType.PC, 60, exe.absolutePath, gameDir.name)
@@ -645,7 +648,7 @@ object EngineDispatcher {
         val target = result.launchTarget
         if (!target.isNullOrBlank() && target != "DIR") {
             val f = File(target).let { if (it.isAbsolute) it else File(gameDir, target) }
-            if (f.isFile && f.name.endsWith(".exe", ignoreCase = true)) return f
+            return f.takeIf { it.isFile && it.extension.equals("exe", true) && isUnderDir(canonicalOf(it), canonicalOf(gameDir)) }
         }
         val again = runCatching { GameScanner.scan(gameDir) }.getOrNull() ?: return null
         if (again.engine != EngineType.PC) return null

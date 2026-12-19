@@ -3,7 +3,6 @@ package com.galstruo.app.ui.glass.kyant
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -11,6 +10,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -65,71 +65,14 @@ fun LiquidBottomTabs(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit
 ) {
-    // ============================================================
-    // 明暗判定：读 LocalAppDarkTheme，不读 isSystemInDarkTheme()
-    // ============================================================
-    //
-    // ## 用户报的问题（问题 7）
-    // > 深色模式下的液态玻璃底栏观感有问题
-    //
-    // ## 根因
-    // 官方源码这里是 `isSystemInDarkTheme()` —— 它返回的是**系统**主题。
-    // 但本 App 的 `themeMode` 允许「在浅色系统上强制深色」。
-    // 那种情况下页面已经是纯黑，玻璃却仍按浅色分支渲染：
-    // `containerColor = 0xFFFAFAFA @ 0.4f` —— 40% 的白压在全黑内容上。
-    // 结果就是一块发灰发脏的半透明白，既不像玻璃也不像实体。
-    //
-    // 上面那个 `LiquidGlassNavBar` 传下来的图标/文字色是对的
-    // （它读 colorScheme.onSurface），所以出现"黑底上的浅色字 + 灰白雾面"
-    // 这种内部矛盾的观感 —— 用户一句"观感有问题"概括得非常准。
-    //
-    // ## 修法
-    // 读 `LocalAppDarkTheme`（由 GalStoreTheme 根据实际 darkTheme 值 provide）。
-    // 这样强制深色时玻璃也走深色分支。
+    // 按应用实际明暗与色板着色，深色增加遮光以免亮封面干扰标签。
     val isLightTheme = !com.galstruo.app.ui.theme.LocalAppDarkTheme.current
-    val accentColor =
-        if (isLightTheme) Color(0xFF0088FF)
-        else Color(0xFF0091FF)
-
-    // ============================================================
-    // 容器色：透明度的取值是深色观感的关键
-    // ============================================================
-    //
-    // ## 浅色：0.4 是官方原值，不动
-    // 0xFFFAFAFA @ 40% 在白底上叠出浅灰，玻璃的 `lens` 折射才有层次。
-    //
-    // ## 深色：官方 0xFF121212 @ 0.4 —— 太淡了
-    // 本 App 的深色页面底是 `surfaceContainerLowest = #0A0B0C`（比官方那套更黑，
-    // 见 Theme.kt 的 iosSurface）。0xFF121212 @ 0.4 叠在 #0A0B0C 上，
-    // 合成结果约 #0D0E0E —— 和背景差 3 个色阶，肉眼分不出来。
-    //
-    // 底栏"融进背景"就是用户说的"观感有问题"：胶囊边界消失，
-    // 五个图标像浮在页面内容上，只有滚动时露出的封面图才能勉强看出
-    // 那里有一块玻璃。它失去了作为"独立一层"的存在感。
-    //
-    // 现在深色提到 0.72：合成约 #141618，与 #0A0B0C 拉开约 10 个色阶，
-    // 胶囊轮廓清晰但不抢内容（内容本身是覆盖图/列表，明度更高）。
-    // 为什么不是 1.0：完全不透明就退化成实体色块，玻璃的折射白做了。
-    val containerColor =
-        if (isLightTheme) Color(0xFFFAFAFA).copy(0.4f)
-        else Color(0xFF121212).copy(0.72f)
-
-    // ============================================================
-    // 深色下的描边
-    // ============================================================
-    //
-    // ## 为什么深色需要描边而浅色不需要
-    // 浅色下容器色（40% 白）比背景**亮**，边界天然可见。
-    // 深色下容器色（黑 @ 0.72）和背景都是暗的，靠明度差分的边界
-    // 在低亮度屏幕 / 强光下极易消失。
-    //
-    // 一条 1px 的极淡描边（白色 8%）能把边界"钉"回来，
-    // 而且它是**从内侧**发光的 —— 和玻璃的"边缘聚光"物理特性一致，
-    // 不会像外描边那样显成一层贴纸。
-    //
-    // 数值 0.08 是实测出来的：0.05 在高亮环境下看不见，0.15 开始像塑料亮边。
-    // 浅色下返回 null，不画。
-    val edgeColor: Color? = if (isLightTheme) null else Color.White.copy(alpha = 0.08f)
+    val colors = MaterialTheme.colorScheme
+    val accentColor = colors.primary
+    val containerColor = if (isLightTheme) colors.surface.copy(alpha = 0.52f)
+        else colors.surfaceContainer.copy(alpha = 0.74f)
+    val edgeColor = if (isLightTheme) null else colors.onSurface.copy(alpha = 0.09f)
+    val selectionEdge = colors.onSurface.copy(alpha = 0.12f)
 
     val tabsBackdrop = rememberLayerBackdrop()
 
@@ -143,7 +86,7 @@ fun LiquidBottomTabs(
         }
 
         val offsetAnimation = remember { Animatable(0f) }
-        val panelOffset by remember(density) {
+        val panelOffset by remember(density, constraints.maxWidth) {
             derivedStateOf {
                 val fraction = (offsetAnimation.value / constraints.maxWidth).fastCoerceIn(-1f, 1f)
                 with(density) {
@@ -157,7 +100,7 @@ fun LiquidBottomTabs(
         var currentIndex by remember(selectedTabIndex) {
             mutableIntStateOf(selectedTabIndex())
         }
-        val dampedDragAnimation = remember(animationScope) {
+        val dampedDragAnimation = remember(animationScope, tabWidth, tabsCount, isLtr) {
             DampedDragAnimation(
                 animationScope = animationScope,
                 initialValue = selectedTabIndex().toFloat(),
@@ -203,7 +146,7 @@ fun LiquidBottomTabs(
                 }
         }
 
-        val interactiveHighlight = remember(animationScope) {
+        val interactiveHighlight = remember(animationScope, dampedDragAnimation) {
             InteractiveHighlight(
                 animationScope = animationScope,
                 position = { size, offset ->
@@ -338,15 +281,9 @@ fun LiquidBottomTabs(
                     },
                     onDrawSurface = {
                         val progress = dampedDragAnimation.pressProgress
-                        drawRect(
-                            if (isLightTheme) Color.Black.copy(0.1f)
-                            else Color.White.copy(0.1f),
-                            alpha = 1f - progress
-                        )
-                        drawRect(Color.Black.copy(alpha = 0.03f * progress))
-                        // 高亮胶囊（当前选中那一格）在深色下同样需要边界
+                        drawRect(accentColor.copy(alpha = lerp(0.14f, 0.035f, progress)))
                         if (!isLightTheme) {
-                            drawGlassEdge(Color.White.copy(alpha = 0.12f), inset = 0.5f.dp.toPx())
+                            drawGlassEdge(selectionEdge, inset = 0.5f.dp.toPx())
                         }
                     }
                 )

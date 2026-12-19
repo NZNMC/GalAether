@@ -20,6 +20,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import com.galstruo.app.ui.components.ActionPill
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -156,7 +157,7 @@ fun GithubSyncBlock(
     settings: SettingsStore,
     uiSettings: UiSettings,
     scope: CoroutineScope,
-) {
+) = com.galstruo.app.ui.SizedPart("同步设置") {
     val context = LocalContext.current
     var showLogin by remember { mutableStateOf(false) }
     var showLogout by remember { mutableStateOf(false) }
@@ -190,11 +191,11 @@ fun GithubSyncBlock(
             }
             Spacer(Modifier.width(Sp.base))
             if (loggedIn) {
-                TextButton(onClick = { showLogout = true }) {
+                ActionPill(onClick = { showLogout = true }) {
                     Text("退出登录", style = AppText.chip, maxLines = 1, softWrap = false)
                 }
             } else {
-                TextButton(onClick = { showLogin = true }) {
+                ActionPill(onClick = { showLogin = true }) {
                     Text("登录", style = AppText.chip, maxLines = 1, softWrap = false)
                 }
             }
@@ -309,7 +310,7 @@ fun SyncStatusBlock(scope: CoroutineScope) {
                 )
             }
             Spacer(Modifier.width(Sp.base))
-            TextButton(
+            ActionPill(
                 onClick = {
                     scope.launch {
                         Toast.makeText(context, SyncManager.syncNow(), Toast.LENGTH_LONG).show()
@@ -333,7 +334,7 @@ fun SyncStatusBlock(scope: CoroutineScope) {
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
+            ActionPill(
                 onClick = { pullConfirm = true },
                 enabled = !syncStatus.syncing,
             ) {

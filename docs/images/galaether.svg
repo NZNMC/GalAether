@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-labelledby="title description">
+  <title id="title">GalAether</title>
+  <desc id="description">An Android visual novel library. A golden star marks a page in an open book beneath a violet twilight sky.</desc>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2=".6">
+      <stop stop-color="#171942"/><stop offset=".55" stop-color="#34327d"/><stop offset="1" stop-color="#795bdc"/>
+    </linearGradient>
+    <linearGradient id="page" x2=".8" y2=".85">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#c7caff"/>
+    </linearGradient>
+    <linearGradient id="light" x1="0" y1="1" x2="1" y2=".3">
+      <stop stop-color="#b8b0ff" stop-opacity="0"/><stop offset="1" stop-color="#ffe094"/>
+    </linearGradient>
+    <radialGradient id="halo"><stop stop-color="#fdabcc" stop-opacity=".67"/><stop offset="1" stop-color="#b38bf7" stop-opacity="0"/></radialGradient>
+    <path id="spark" d="M0-21Q3-3 21 0Q3 3 0 21Q-3 3-21 0Q-3-3 0-21"/>
+    <clipPath id="frame"><rect width="1200" height="320" rx="32"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="320" fill="url(#sky)"/>
+    <circle cx="963" cy="193" r="286" fill="url(#halo)"/>
+    <path fill="#a6a6ff" opacity=".12" d="M0 277Q180 232 348 287T695 257T993 200T1200 136V320H0Z"/>
+    <path fill="#110d4e" opacity=".24" d="M0 276Q200 334 404 296T740 306Q1030 305 1200 201V320H0Z"/>
+    <g fill="none" stroke="#e2dbff" opacity=".34">
+      <ellipse cx="922" cy="169" rx="382" ry="93" transform="rotate(-18 922 169)"/>
+      <ellipse cx="922" cy="169" rx="336" ry="118" transform="rotate(-28 922 169)"/>
+    </g>
+    <g fill="#fff0c4">
+      <use href="#spark" transform="translate(680 98) scale(.68)"/>
+      <use href="#spark" transform="translate(1134 185) scale(.54)"/>
+      <use href="#spark" transform="translate(545 51) scale(.34)"/>
+      <circle cx="740" cy="224" r="4"/><circle cx="844" cy="42" r="3"/>
+      <circle cx="1052" cy="61" r="5"/><circle cx="581" cy="244" r="3"/>
+    </g>
+    <g transform="translate(925 190) rotate(-8)">
+      <path d="M-144-50Q-63-56 0-8Q63-56 144-50V83Q71 78 0 113Q-71 78-144 83Z" fill="#302983"/>
+      <path d="M-132-66Q-52-67 0-17Q52-67 132-66V66Q63 63 0 98Q-63 63-132 66Z" fill="#9696f4"/>
+      <path d="M-118-87Q-43-76 0-26V86Q-43 44-118 36Z" fill="url(#page)"/>
+      <path d="M118-87Q43-76 0-26V86Q43 44 118 36Z" fill="#fff9f9"/>
+      <path d="M64-71Q76-77 91-80V31L77 26L64 41Z" fill="#ffb45e"/>
+      <path d="M-96-52Q-52-41-26-16M-96-29Q-52-18-26 7M-96-6Q-52 5-39 21" fill="none" stroke="#aba5e9" stroke-linecap="round" stroke-width="5"/>
+    </g>
+    <path fill="url(#light)" d="M824 64Q845 113 921 150Q861 110 849 52Z"/>
+    <use href="#spark" transform="translate(836 63) scale(1.7)" fill="#ffda79"/>
+    <g font-family="Segoe UI,DejaVu Sans,sans-serif">
+      <text x="78" y="91" fill="#bcbaf9" font-weight="600" font-size="17" letter-spacing="5">ANDROID  /  VISUAL NOVELS</text>
+      <text x="72" y="189" fill="#fff" font-weight="700" font-size="92" letter-spacing="-4">GalAether</text>
+      <text x="79" y="243" fill="#e0dfff" font-size="25" letter-spacing="1">Your library. Your next chapter.</text>
+    </g>
+  </g>
+</svg>

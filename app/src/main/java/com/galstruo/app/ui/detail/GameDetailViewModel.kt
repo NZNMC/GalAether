@@ -1,5 +1,7 @@
 package com.galstruo.app.ui.detail
 
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -406,7 +408,15 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
      * 不改名是因为它已经被 `ResourceSection` 之外的若干处引用，
      * 改名会扩散改动面而收益为零。
      */
-    override fun searchAll() = searchResources()
+    private var directJob: kotlinx.coroutines.Job? = null
+    private var diskJob: kotlinx.coroutines.Job? = null
+    private var sitesJob: kotlinx.coroutines.Job? = null
+    private var manualQuery by mutableStateOf("")
+
+    override fun searchAll(keyword: String) {
+        manualQuery = keyword.trim()
+        searchResources()
+    }
 
     fun searchResources() {
         searchShinnku()
@@ -443,27 +453,34 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
      */
     fun searchShinnku() {
         val game = detail ?: return
-        viewModelScope.launch {
+        directJob?.cancel()
+        directJob = viewModelScope.launch {
+            resources = emptyList()
+            resourcesSearched = false
             resourcesLoading = true
             resourcesError = null
             try {
-                val keywords = SearchKeywords.from(game)
+                val keywords = (if (manualQuery.isBlank()) SearchKeywords.from(game) else listOf(manualQuery))
                 val found = mutableListOf<ShinnkuFile>()
 
+                var failed = 0
                 for (kw in keywords) {
                     // 已经够多就不再打了 —— 省请求也省用户等待
                     if (found.size >= TARGET_HITS) break
-                    val hits = runCatching { ShinnkuApi.searchFiles(kw) }.getOrDefault(emptyList())
+                    val hits = runCatching { ShinnkuApi.searchFiles(kw) }.getOrElse {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
+                        failed++
+                        emptyList()
+                    }
+                    ensureActive()
                     if (hits.isNotEmpty()) {
                         found += hits
-                        // 首个有命中的词就把它排到最前，让最可能的资源优先显示
-                        if (found.size >= TARGET_HITS) break
+                        resources = found.distinctBy { it.filePath }
                     }
                 }
-
                 resources = found.distinctBy { it.filePath }
                 if (resources.isEmpty()) {
-                    resourcesError = buildString {
+                    resourcesError = if (failed > 0) "部分直链站请求未成功，请稍后重试或换个名称。" else buildString {
                         append("真红小站没有找到该游戏的资源。")
                         // 把试过的名字列出来 —— 用户能据此判断是别名不够还是真没有
                         if (keywords.isNotEmpty()) {
@@ -472,11 +489,15 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                         }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 resourcesError = e.message ?: "网络异常"
             } finally {
-                resourcesLoading = false
-                resourcesSearched = true
+                if (isActive) {
+                    resourcesLoading = false
+                    resourcesSearched = true
+                }
             }
         }
     }
@@ -515,7 +536,10 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
      */
     fun searchKungal() {
         val game = detail ?: return
-        viewModelScope.launch {
+        diskJob?.cancel()
+        diskJob = viewModelScope.launch {
+            kungalResources = emptyList()
+            kungalSearched = false
             kungalLoading = true
             kungalError = null
             kungalOfficial = false
@@ -523,19 +547,26 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                 // 别名优先级列表 —— 见 SearchKeywords 的类注释。
                 // 旧实现只试 chineseName/name 两个且"非空就 break"，
                 // 这是用户报"搜不到资源"的直接原因。
-                val keywords = SearchKeywords.from(game)
+                val keywords = (if (manualQuery.isBlank()) SearchKeywords.from(game) else listOf(manualQuery))
                 val found = mutableListOf<KungalResource>()
 
+                var failed = 0
                 for (kw in keywords) {
                     if (found.size >= TARGET_HITS) break
-                    val hits = runCatching { KungalApi.searchResources(kw) }
-                        .getOrDefault(emptyList())
-                    if (hits.isNotEmpty()) found += hits
+                    val hits = runCatching { KungalApi.searchResources(kw) }.getOrElse {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
+                        failed++
+                        emptyList()
+                    }
+                    ensureActive()
+                    if (hits.isNotEmpty()) {
+                        found += hits
+                        kungalResources = found.distinctBy { it.id }
+                    }
                 }
-
                 kungalResources = found.distinctBy { it.id }
                 if (kungalResources.isEmpty()) {
-                    kungalError = buildString {
+                    kungalError = if (failed > 0) "部分网盘站请求未成功，请稍后重试或换个名称。" else buildString {
                         append("鲲 galgame 没有找到该游戏的网盘资源。")
                         if (keywords.isNotEmpty()) {
                             append("\n已尝试：")
@@ -546,11 +577,15 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                 // 官方接口已下线，不再尝试升级。
                 // kungalOfficial 保持 false，界面会提示"登录可拿到更全数据"
                 // 这句文案现在也要改 —— 见 ResourceSection。
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 kungalError = e.message ?: "网络异常"
             } finally {
-                kungalLoading = false
-                kungalSearched = true
+                if (isActive) {
+                    kungalLoading = false
+                    kungalSearched = true
+                }
             }
         }
     }
@@ -568,11 +603,12 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
     /** SearchGal:一次 27+ 站,结果按平台流式返回 */
     fun searchMoreSites() {
         val game = detail ?: return
-        viewModelScope.launch {
+        sitesJob?.cancel()
+        sitesJob = viewModelScope.launch {
+            sgPlatforms = emptyList()
+            sgSearched = false
             sgLoading = true
             sgError = null
-            sgSearched = false
-            sgPlatforms = emptyList()
             sgProgress = null
             try {
                 // 与另外两处搜索同一套别名策略（见 SearchKeywords 类注释）。
@@ -585,34 +621,46 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                 // —— 不同站点的命名习惯差异极大（日文站用原名、
                 // 汉化站用中文名、英文站用罗马字）。
                 //
-                // SearchGal 一次请求就横扫 27+ 个站，不能像普通站点一样把
-                // 六个别名全部串行跑完。首个关键词有结果时立即结束；只有完全
-                // 没命中才尝试下一个别名，既保留日/中/英兜底，又避免长时间等待。
-                val keywords = SearchKeywords.from(game)
+                // SearchGal 一次请求就横扫 27+ 个站。不能因为第一轮有一条
+                // 不相关结果就停止，也不能把全部别名无限串行请求；最多尝试前三个
+                // 高优先级关键词，并在已经收集到足够的相关结果时提前结束。
+                val keywords = (if (manualQuery.isBlank()) SearchKeywords.from(game) else listOf(manualQuery)).take(3)
+                val relevanceWords = relevanceWordsOf(keywords)
                 val byName = LinkedHashMap<String, SearchGalPlatform>()
-                var totalItems = 0
+                var totalRelevant = 0
 
+                var failed = 0
                 for (kw in keywords) {
-                    if (totalItems > 0) break
+                    if (totalRelevant >= TARGET_HITS || failed >= 2) break
                     val platforms = runCatching {
                         SearchGalApi.searchGal(
                             kw,
-                            onProgress = { c, t -> sgProgress = c to t },
+                            onProgress = { c, t -> if (isActive) sgProgress = c to t },
                             onPlatform = { p ->
+                                ensureActive()
                                 mergePlatform(byName, p)
-                                totalItems = byName.values.sumOf { it.items.size }
+                                totalRelevant = byName.values.sumOf { platform ->
+                                    platform.items.count { relevanceOf(it.name, relevanceWords) > 0 }
+                                }
                                 sgPlatforms = byName.values.toList()
                             },
                         )
-                    }.getOrDefault(emptyList())
+                    }.getOrElse {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
+                        failed++
+                        emptyList()
+                    }
+                    ensureActive()
                     platforms.forEach { mergePlatform(byName, it) }
-                    totalItems = byName.values.sumOf { it.items.size }
+                    totalRelevant = byName.values.sumOf { platform ->
+                        platform.items.count { relevanceOf(it.name, relevanceWords) > 0 }
+                    }
                     sgPlatforms = byName.values.toList()
                 }
 
                 sgPlatforms = byName.values.toList()
                 if (sgPlatforms.isEmpty()) {
-                    sgError = buildString {
+                    sgError = if (failed > 0) "部分聚合站请求未成功，请稍后重试或换个名称。" else buildString {
                         append("27+ 个资源站都没有找到该游戏。")
                         if (keywords.isNotEmpty()) {
                             append("\n已尝试：")
@@ -620,11 +668,15 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                         }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 sgError = e.message ?: "网络异常"
             } finally {
-                sgLoading = false
-                sgSearched = true
+                if (isActive) {
+                    sgLoading = false
+                    sgSearched = true
+                }
             }
         }
     }
@@ -680,6 +732,18 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
             netdiskError = null
             pendingLoginPan = null
             try {
+                // SearchGal 有时直接返回 .7z/.zip 分卷文件。它不是详情页，
+                // 必须直接交给下载器，不能再让 WebView 抓一次。
+                if (com.galstruo.app.data.searchgal.ResourcePageExtractor.isDirectUrl(item.url)) {
+                    startExtractedDownload(
+                        com.galstruo.app.data.searchgal.ResourcePageExtractor.ExtractedLink(
+                            item.url, item.name,
+                            com.galstruo.app.data.searchgal.ResourcePageExtractor.ExtractedLink.Kind.DIRECT,
+                        ),
+                        item.name,
+                    )
+                    return@launch
+                }
 
                 // ============================================================
                 // ★ 第 0 步：这条链接是「网盘分享页」还是「资源站详情页」
@@ -1162,7 +1226,9 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
     override val relevanceWords: List<String>
         get() {
             val d = detail ?: return emptyList()
-            return relevanceWordsOf(listOf(d.name, d.chineseName))
+            // 相关性过滤必须和实际搜索使用同一套别名；否则用英文/日文别名
+            // 搜到的正确资源会被 UI 当成“不相关”隐藏。
+            return relevanceWordsOf(SearchKeywords.from(d) + manualQuery)
         }
 
     override fun clearPendingLogin() {

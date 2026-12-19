@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -192,7 +191,7 @@ fun NextMoeAnalysisSection(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(Radius.chip))
+                    .clip(com.galstruo.app.ui.theme.Radius.continuous(Radius.chip))
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f))
                     .padding(horizontal = Sp.item, vertical = Sp.base),
             ) {

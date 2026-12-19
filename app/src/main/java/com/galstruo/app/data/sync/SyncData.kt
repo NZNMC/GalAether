@@ -255,6 +255,7 @@ object SyncData {
             netdiskHost = local.netdiskHost,
             nextMoeKey = local.nextMoeKey,
             // ---- 本机外观形态(本次补上:原来是遗漏)----
+            componentSizes = local.componentSizes,
             tabletMode = local.tabletMode,
             tabletTwoPane = local.tabletTwoPane,
             glassEnabled = local.glassEnabled,
@@ -351,10 +352,12 @@ object SyncData {
             byGid[r.gid] = when {
                 l == null -> r
                 r.updatedAt > l.updatedAt -> r.copy(
+                    checkpoints = r.checkpoints ?: l.checkpoints,
                     playtimeMinutes = maxOf(r.playtimeMinutes, l.playtimeMinutes),
                     finishedAt = if (r.finishedAt != 0L) r.finishedAt else l.finishedAt,
                 )
                 else -> l.copy(
+                    checkpoints = l.checkpoints ?: r.checkpoints,
                     playtimeMinutes = maxOf(r.playtimeMinutes, l.playtimeMinutes),
                     finishedAt = if (l.finishedAt != 0L) l.finishedAt else r.finishedAt,
                 )

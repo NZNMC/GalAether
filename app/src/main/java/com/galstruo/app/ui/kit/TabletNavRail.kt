@@ -1,6 +1,10 @@
 package com.galstruo.app.ui.kit
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -66,8 +69,10 @@ fun TabletNavRail(
         modifier
             .width(railWidth)
             .fillMaxHeight()
-            // 不画背景 —— 让 pageBackground 透上来
-            .padding(top = Sp.chunk, bottom = Sp.chunk, start = Sp.snug, end = Sp.snug),
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = Sp.item, horizontal = Sp.snug),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Sp.tight),
     ) {
@@ -104,7 +109,7 @@ private fun NavRailItem(
         Modifier
             .fillMaxWidth()
             .height(if (expanded) 52.dp else 56.dp)
-            .clip(RoundedCornerShape(Radius.poster))
+            .clip(com.galstruo.app.ui.theme.Radius.continuous(Radius.poster))
             .background(bg)
             .springClickable(pressScale = 0.94f, onClick = onClick)
             .padding(horizontal = if (expanded) Sp.item else 0.dp),

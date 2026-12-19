@@ -125,7 +125,7 @@ interface ResourceSourceState {
     // ============================================================
 
     /** 一次搜三个来源（对应「查找资源」按钮） */
-    fun searchAll()
+    fun searchAll(keyword: String = "")
 
     fun clearPendingLogin()
 

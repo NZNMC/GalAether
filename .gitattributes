@@ -1,0 +1,3 @@
+# The packaged PC index is checked against its exact SHA-256, including line endings.
+app/src/main/assets/pc_runtime_index.json text eol=lf
+app/src/test/resources/pc_runtime_index.json text eol=lf

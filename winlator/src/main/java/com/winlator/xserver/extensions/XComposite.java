@@ -69,14 +69,18 @@ public class XComposite extends Extension {
         Window parent = window.getParent();
         window.setTag("compositeRedirectParent", parent);
         window.getContent().setOffscreenStorage(true);
-        xServer.windowManager.triggerOnChangeWindowZOrder(window);
 
         if (updateMode == UpdateMode.REDIRECT_AUTOMATIC.ordinal()) {
             Drawable parentContent = parent.getContent();
-            final Texture texture = parentContent.getTexture();
-            if (texture != null) xServer.getRenderer().xServerView.queueEvent(texture::destroy);
-            parentContent.setTexture(window.getContent().getTexture());
+            synchronized (parentContent.renderLock) {
+                Texture previous = parentContent.getTexture();
+                Texture replacement = window.getContent().getTexture();
+                parentContent.setTexture(replacement);
+                if (previous != replacement && previous != null && previous.getOwner() == parentContent)
+                    xServer.getRenderer().xServerView.queueEvent(previous::destroy);
+            }
         }
+        xServer.windowManager.triggerOnChangeWindowZOrder(window);
     }
 
     private void unredirectWindow(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
@@ -92,12 +96,14 @@ public class XComposite extends Extension {
 
         window.removeTag("compositeRedirectParent");
         window.getContent().setOffscreenStorage(false);
-        xServer.windowManager.triggerOnChangeWindowZOrder(window);
 
         if (updateMode == UpdateMode.REDIRECT_AUTOMATIC.ordinal()) {
             Drawable parentContent = oldParent.getContent();
-            parentContent.setTexture(new Texture(parentContent));
+            synchronized (parentContent.renderLock) {
+                parentContent.setTexture(new Texture(parentContent));
+            }
         }
+        xServer.windowManager.triggerOnChangeWindowZOrder(window);
     }
 
     @Override

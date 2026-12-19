@@ -20,7 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -49,14 +50,14 @@ fun FilterChip(
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
-) {
+) = com.galstruo.app.ui.SizedPart("筛选") {
     val bg by animateColorAsState(
         targetValue = if (selected) {
             MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
         } else {
             Color.Transparent
         },
-        animationSpec = tween(100),
+        animationSpec = com.galstruo.app.ui.theme.motionSpec(tween(110)),
         label = "chipBg",
     )
     val fg by animateColorAsState(
@@ -65,7 +66,7 @@ fun FilterChip(
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },
-        animationSpec = tween(100),
+        animationSpec = com.galstruo.app.ui.theme.motionSpec(tween(110)),
         label = "chipFg",
     )
     val border = if (selected) {
@@ -93,28 +94,17 @@ fun FilterChip(
     }
 }
 
-/**
- * 单行吸顶筛选条(48dp):
- * `[全部][在玩][已通关]…  │ [排序当前值]  ☰(3)`
- *
- * 一行做完状态 + 排序,标签走抽屉 —— 总占用 48dp,
- * 等于一个常规 M3 筛选区(标题 + 副标题 + 间距)的一半。
- *
- * @param chipGroups 每组 chip(组间显示 1dp 竖线),通常一组状态、一组分类
- * @param sortLabel 排序 chip 显示**当前值**("评分 ↓"),不显示"排序"字样
- * @param activeFilterCount 抽屉里激活的条件数,>0 时在按钮右上角显示计数点
- */
+/** 左侧状态可横滑，右侧固定排序和布局切换。 */
 @Composable
 fun FilterBar(
     chipGroups: List<List<FilterChipSpec>>,
     sortLabel: String,
     onSortClick: () -> Unit,
-    onFilterClick: () -> Unit,
     modifier: Modifier = Modifier,
-    activeFilterCount: Int = 0,
+    grid: Boolean = false,
+    onToggleLayout: (() -> Unit)? = null,
     stickyBackground: Boolean = false,
-    /** 收藏页这类只需要状态 chip 的页面可以关掉排序与筛选按钮 */
-    showSortAndFilter: Boolean = true,
+    horizontalPadding: androidx.compose.ui.unit.Dp = Sp.gutter,
 ) {
     Row(
         modifier
@@ -154,7 +144,7 @@ fun FilterBar(
                     Color.Transparent
                 }
             )
-            .padding(horizontal = Sp.gutter),
+            .padding(horizontal = horizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -179,46 +169,20 @@ fun FilterBar(
                 }
             }
         }
-        if (showSortAndFilter) {
+        if (onToggleLayout != null) {
             Spacer(Modifier.width(Sp.base))
             FilterChip(sortLabel, selected = false, onClick = onSortClick)
             Spacer(Modifier.width(Sp.base))
-            // 筛选按钮:40dp 视觉,右上角激活计数点
-            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .clip(Radius.chipShape)
-                        .clickable(onClick = onFilterClick),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Rounded.FilterList,
-                        contentDescription = "筛选",
-                        modifier = Modifier.size(20.dp),
-                        tint = if (activeFilterCount > 0) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
-                if (activeFilterCount > 0) {
-                    Box(
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .size(14.dp)
-                            .clip(Radius.circle)
-                            .background(MaterialTheme.colorScheme.primary),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            "$activeFilterCount",
-                            style = AppText.statLabel,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                    }
-                }
+            Box(
+                Modifier.size(40.dp).clip(Radius.chipShape).clickable(onClick = onToggleLayout),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (grid) Icons.Rounded.ViewList else Icons.Rounded.GridView,
+                    contentDescription = if (grid) "切换到单行列表" else "临时查看海报网格",
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

@@ -63,6 +63,8 @@ import com.galstruo.app.data.UiSettings
 import com.galstruo.app.data.ymgal.GameItem
 import com.galstruo.app.ui.components.BounceIcon
 import com.galstruo.app.ui.components.DownloadIcon
+import com.galstruo.app.ui.components.StatusBarProtection
+import com.galstruo.app.ui.kit.contentWidthLimit
 import com.galstruo.app.ui.components.floatingColor
 import com.galstruo.app.ui.components.pageBackground
 import com.galstruo.app.ui.components.LocalMotionEnabled
@@ -98,6 +100,7 @@ import com.galstruo.app.ui.kit.pageExit
 import com.galstruo.app.ui.kit.pagePopEnter
 import com.galstruo.app.ui.kit.pagePopExit
 import com.galstruo.app.ui.screens.NetdiskLoginScreen
+import com.galstruo.app.ui.glass.glassLightField
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.galstruo.app.ui.screens.LegalScreen
@@ -285,6 +288,18 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
+    // 快捷入口和底栏必须保存相同的单层标签栈，否则恢复「我的」时会同时恢复上面的游戏库。
+    val switchTab: (String) -> Unit = { route ->
+        if (navController.currentDestination?.route != route) {
+            navController.navigate(route) {
+                popUpTo("home") { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+    val glassActive = uiSettings.glassEnabled && !uiSettings.tabletMode && currentRoute in bottomRoutes
+    val catalog: HomeViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val motion = uiSettings.animationsEnabled
     // 字体大小:只放大文字,布局间距不变
     val fontScale = when (uiSettings.fontSize) {
@@ -296,7 +311,7 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
     CompositionLocalProvider(
         LocalMotionEnabled provides motion,
         LocalDensity provides LocalDensity.current.let { Density(it.density, fontScale = fontScale) },
-        com.galstruo.app.ui.components.LocalGlassBackgroundTransparent provides uiSettings.glassEnabled,
+        com.galstruo.app.ui.components.LocalGlassBackgroundTransparent provides glassActive,
         LocalShowJapaneseNames provides uiSettings.showJapaneseNames,
         // ★ 这里下发的是 uSettings.nsfwAllowed（合并判据），不是裸的 showNsfw。
         //
@@ -464,52 +479,12 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
             )
             return@CompositionLocalProvider
         }
-        // ============================================================
-        // 液态玻璃的 backdrop（必须在这里创建，NavHost 和导航栏都要用）
-        // ============================================================
-        //
-        // 玻璃的原理是「抓身后像素 → 模糊 → 折射 → 画回来」。
-        // 所以 backdrop 里必须是**真实的页面内容**：
-        //
-        //   rememberLayerBackdrop()            创建一个内容图层
-        //   NavHost(Modifier.layerBackdrop(..)) 把页面内容录进去
-        //   LiquidGlassNavBar(backdrop = ..)    玻璃去抓那一层
-        //
-        // ## 上一版为什么变成纯白
-        // 我第一版在 backdrop 里手画了一层**纯色/渐变**。玻璃抓它，
-        // 模糊之后还是同一块颜色 —— 玻璃退化成色块。再叠加 vibrancy
-        // 提亮 + White/Overlay 混白，用户看到的就是"一片白"。
-        //
-        // ## 为什么关掉玻璃时是 null
-        // LayerBackdrop 需要一个离屏 GraphicsLayer。关掉玻璃还挂着它是
-        // 纯浪费显存（平板大分辨率下更明显）。用 null 表示"完全没有"，
-        // 导航栏那边就不会走玻璃分支。
-        val glassBackdrop = if (uiSettings.glassEnabled) {
+        // 仅为实际显示的手机玻璃底栏分配离屏图层。底栏本身不参与录制。
+        val glassBackdrop = if (glassActive) {
             com.kyant.backdrop.backdrops.rememberLayerBackdrop()
-        } else {
-            null
-        }
+        } else null
 
         Box(Modifier.fillMaxSize()) {
-            // ============================================================
-            // 液态玻璃的「光斑底层」（开玻璃时才画）
-            // ============================================================
-            //
-            // 这是让玻璃不像塑料的**决定性一层**。
-            //
-            // 官方 demo 的 backdrop 后面是一张贴图壁纸，玻璃抓的是照片像素
-            // —— 有明暗、有色彩，模糊折射后才显出玻璃质感。
-            // 我们的页面底色是 surfaceContainerLowest 一个纯色，
-            // 玻璃抓纯色 → 模糊后还是纯色 → 就是一块磨砂塑料。
-            //
-            // 这层画在内容**背后**，并且和 NavHost 在同一个 backdrop 录制
-            // 范围内，所以玻璃能抓到这些光斑。
-            //
-            // 关掉玻璃时不画：三团大半径径向渐变在低端机上也是要算的。
-            if (uiSettings.glassEnabled) {
-                com.galstruo.app.ui.glass.GlassLightField(Modifier.fillMaxSize())
-            }
-
             // 解压完成 / 需要密码 / 失败 的弹窗（全局只挂一个）
             com.galstruo.app.ui.components.ExtractDialogHost()
             // 电脑游戏缺 PC 运行包时的下载对话框（全局只挂一个）
@@ -590,25 +565,16 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                 val railActive = currentRoute == null || currentRoute in bottomRoutes
                 val effectiveRailWidth = if (railActive) tabletRailWidth else 0.dp
 
-                // 液态玻璃：把真实页面内容录进图层
-                // （glassBackdrop 在更外层的 Box 前创建，导航栏也要用它）
-                //
-                // 注意这里用局部变量 `gb`：`glassBackdrop` 是可空类型，
-                // 在 `.let { }` 闭包里访问外部可空变量时智能转换会失效，
-                // 所以先取出来存成局部值。
-                val gb = glassBackdrop
-                val navModifier: Modifier = Modifier
+                val navModifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
                     .padding(start = effectiveRailWidth)
                     .let { base ->
-                        if (gb != null) {
-                            base.layerBackdrop(gb)
-                        } else {
-                            base
-                        }
+                        if (glassBackdrop != null) base.layerBackdrop(glassBackdrop).glassLightField()
+                        else base
                     }
 
+                PageSizing(currentRoute, uiSettings.componentSizes) {
                 NavHost(
                     navController = navController,
                     startDestination = "home",
@@ -629,10 +595,11 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                 ) {
                     composable("home") {
                         HomeScreen(
-                            onOpenSearch = { navController.navigate("search") },
+                            homeViewModel = catalog,
+                            onOpenNews = { navController.navigate("androidNews") },
                             onOpenGame = { navController.navigateToGame(it) },
                             onOpenKungalLogin = { navController.navigate("kungalLogin") },
-                            onOpenLibrary = { navController.navigate("library") },
+                            onOpenLibrary = { switchTab("library") },
                             onOpenStats = { navController.navigate("stats") },
                             // 频道「全部」→ 带 key 和标题进频道页。
                             // 用 key 而不是把整个列表塞进路由：列表几十条，
@@ -673,6 +640,10 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                     }
                     composable("discover") {
                         DiscoverScreen(
+                            onSearch = { navController.navigate("search") },
+                            onOpenGame = { navController.navigateToGame(it) },
+                            homeViewModel = catalog,
+                            onAndroid = { news -> navController.navigate(if (news) "androidNews" else "androidGames") },
                             uiSettings = uiSettings,
                             onOpenNextMoe = { w ->
                                 navController.navigate("nm/" + Uri.encode(w.id))
@@ -738,12 +709,14 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                     }
                     composable("category") {
                         CategoryScreen(
+                            onBack = { navController.popBackStack() },
                             onOpenGame = { navController.navigateToGame(it) },
                             uiSettings = uiSettings,
                         )
                     }
                     composable("favorites") {
                         FavoritesScreen(
+                            onBack = { navController.popBackStack() },
                             onOpenGame = { navController.navigateToGame(it) },
                             uiSettings = uiSettings,
                         )
@@ -757,7 +730,7 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             onOpenThemeSettings = { navController.navigate("theme") },
                             onOpenHistory = { navController.navigate("history") },
                             onOpenStats = { navController.navigate("stats") },
-                            onOpenLibrary = { navController.navigate("library") },
+                            onOpenLibrary = { switchTab("library") },
                             onOpenFavorites = { navController.navigate("favorites") },
                             onOpenKungalLogin = { navController.navigate("kungalLogin") },
                             onOpenGithubSync = { navController.navigate("githubSync") },
@@ -880,7 +853,7 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             // 复用同一个 HomeViewModel 实例：
                             // 数据已经在首页加载好了，进频道页不该再请求一次。
                             // 传 null 会让它新建一个空 VM → 进去是空的。
-                            homeViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
+                            homeViewModel = catalog,
                         )
                     }
                     composable(
@@ -1056,8 +1029,23 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             }
                         }
                     }
-                    composable("search") {
+                    for (section in listOf("androidGames", "androidNews")) {
+                        composable(section) {
+                            com.galstruo.app.ui.screens.AndroidHubScreen(
+                                startNews = section == "androidNews",
+                                onBack = { navController.popBackStack() },
+                                onSearch = { navController.navigate("search?q=" + Uri.encode(it)) },
+                            )
+                        }
+                    }
+                    composable("search?q={q}", arguments = listOf(navArgument("q") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    })) { entry ->
                         SearchScreen(
+                            catalog = catalog.latest + catalog.daily,
+                            onOpenAlternate = { navController.navigate("nm/" + Uri.encode(it.id)) },
+                            initialQuery = entry.arguments?.getString("q").orEmpty(),
                             onBack = { navController.popBackStack() },
                             onOpenGame = { navController.navigateToGame(it) },
                             uiSettings = uiSettings,
@@ -1118,6 +1106,7 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                         )
                     }
                 }
+                }
             }
 
             // ============ 导航：平板侧栏 / 手机底部胶囊 ============
@@ -1134,6 +1123,9 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
             // 平板：左侧 NavigationRail，**不占父布局宽度** —— 用 overlay 方式
             //       贴在左边，内容通过 contentPadding 让位。这样和底部栏一样
             //       不参与 Scaffold 布局，不会产生"内容被推挤"的跳变感。
+            if (currentRoute in bottomRoutes || currentRoute?.startsWith("channel/") == true) {
+                StatusBarProtection()
+            }
             if (currentRoute in bottomRoutes) {
                 if (uiSettings.tabletMode) {
                     // ---- 平板：左侧导航栏 ----
@@ -1148,67 +1140,28 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                             items = navItems,
                             currentRoute = currentRoute.orEmpty(),
                             expanded = screenWidthDp >= 840,
-                            onNavigate = onNav2@{ route ->
-                                if (currentRoute == route) return@onNav2
-                                navController.navigate(route) {
-                                    popUpTo("home") {
-                                        saveState = true
-                                        inclusive = false
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
+                            onNavigate = switchTab,
                         )
                     }
                 } else {
-                    // ============================================================
-                    // 手机：底部导航（普通胶囊 / 液态玻璃胶囊 二选一）
-                    // ============================================================
-                    //
-                    // 导航跳转逻辑两种外观完全共用 —— 见下面 onNav 那段注释
-                    // （「我的 → 游戏库 → 再点我的」点不动那个 bug 的修法）。
-                    val goTo: (String) -> Unit = onNav@{ route ->
-                        if (currentRoute == route) {
-                            // 已经在目标页，不重复跳转
-                            return@onNav
-                        }
-                        navController.navigate(route) {
-                            popUpTo("home") {
-                                // 保留各 tab 的滚动位置与页面状态 ——
-                                // 切回来时不应该回到顶部
-                                saveState = true
-                                // home 本身留在栈里当根，不一起弹掉
-                                inclusive = false
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    }
-
                     androidx.compose.foundation.layout.Box(
                         Modifier
                             .fillMaxSize()
                             .wrapContentHeight(androidx.compose.ui.Alignment.Bottom)
+                            .contentWidthLimit(600.dp)
                     ) {
-                        if (uiSettings.glassEnabled) {
-                            // ---- 液态玻璃胶囊 ----
-                            //
-                            // 用 glassBackdrop（在 NavHost 那层创建，见上面），
-                            // 它录的是**真实的页面像素**。
-                            // 上一版这里用的是纯色 backdrop —— 玻璃抓纯色
-                            // 模糊后还是纯色，表现就是"一片白"，用户报的就是这个。
+                        if (glassBackdrop != null) {
                             com.galstruo.app.ui.glass.LiquidGlassNavBar(
                                 items = navItems,
                                 currentRoute = currentRoute.orEmpty(),
-                                onNavigate = goTo,
-                                backdrop = glassBackdrop!!,
+                                onNavigate = switchTab,
+                                backdrop = glassBackdrop,
                             )
                         } else {
                             com.galstruo.app.ui.kit.FloatingNavBar(
                                 items = navItems,
                                 currentRoute = currentRoute.orEmpty(),
-                                onNavigate = goTo,
+                                onNavigate = switchTab,
                             )
                         }
                     }

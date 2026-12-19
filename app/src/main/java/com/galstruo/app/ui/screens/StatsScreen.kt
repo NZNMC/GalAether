@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,49 +74,10 @@ fun StatsScreen(onBack: () -> Unit) {
         //
         // 上限 160dp：折叠屏/平板横屏高度可能到 1300dp+，1/8 就是 165dp，
         // 再高的留白会让内容显得被挤到底部。160dp 是个合理的天花板。
-        val screenHeightDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
-        val topGap = (screenHeightDp / 8).coerceAtMost(160).dp
-
         LazyColumn(
-            contentPadding = PaddingValues(
-                // 八分之一屏高 + 让开顶部覆盖条（OverlayTopBarWithBack 浮在
-                // 状态栏下方，不垫底色，必须用 padding 让开）
-                top = topGap + scrollTitleTopPadding(),
-                bottom = Sp.chunk,
-            ),
+            contentPadding = PaddingValues(top = scrollTitleTopPadding(), bottom = com.galstruo.app.ui.components.contentBottomInset()),
         ) {
-                item(key = "title") {
-                    // ============================================================
-                    // 这里**不再画标题文字**，只占位
-                    // ============================================================
-                    //
-                    // 用户报：「我的界面的数据统计界面左上角文字重叠」。
-                    //
-                    // 根因：页面同时存在两个「数据统计」文字：
-                    // ```
-                    // L143: OverlayTopBarWithBack(title = "数据统计")  ← 浮在顶部，必显
-                    // 这里: ScrollTitle(title = "数据统计")            ← 列表第一项
-                    // ```
-                    // 而 `OverlayTopBar` 系列**刻意不垫底色**（设计如此：
-                    // 见 OverlayTopBar.kt 的注释「顶栏已经没有底色，阴影只会
-                    // 和悬浮胶囊底栏叠成浮起两片」）。
-                    //
-                    // 没有底色遮挡 + 顶栏强制 showTitle=true（OverlayTopBarWithBack
-                    // L189 写死）→ 列表里的那个大字标题就从顶栏文字下面透出来，
-                    // 两个标题叠在一起。
-                    //
-                    // 为什么别的页面不重叠：它们的 ScrollTitle 是**真标题**，
-                    // 而顶栏用 `OverlayTopBar(scrollOffset=..., showTitle=...)`
-                    // 让顶栏标题**滚动后才渐显**。StatsScreen 用的是带返回键的
-                    // 简化版（showTitle 写死 true），没有这个渐显机制。
-                    //
-                    // 修法选最直接的一种：列表里那个改成纯占位。
-                    // 顶栏已经有「返回」+「数据统计」，页面不需要第二个标题。
-                    // 保留 item 是为了维持 LazyColumn 的第一项结构（后面的
-                    // index 计算和 sticky 逻辑都不受影响）。
-                    Spacer(Modifier.height(Sp.item))
-                }
-            // ---- 四宫格数字 ----
+            item { com.galstruo.app.ui.kit.ScrollTitle("数据统计", onBack = onBack) }
             item {
                 Row(
                     Modifier
@@ -181,13 +141,12 @@ fun StatsScreen(onBack: () -> Unit) {
                 }
             }
         }
-        OverlayTopBarWithBack(title = "数据统计", onBack = onBack)
     }
 }
 
 /** 四宫格单元:数字 28/32 Medium + tnum,标签 11/16 Normal */
 @Composable
-private fun StatCell(value: String, label: String, modifier: Modifier = Modifier) {
+private fun StatCell(value: String, label: String, modifier: Modifier = Modifier) = com.galstruo.app.ui.SizedPart("统计数字") {
     Column(
         modifier
             .fillMaxHeight()
@@ -224,7 +183,7 @@ private fun VerticalHairline() {
 /** 横向堆叠条 + 两列图例(不用 donut:8dp 尺度上比例读不出来) */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StatusDistribution(stats: com.galstruo.app.data.library.LibraryStats) {
+private fun StatusDistribution(stats: com.galstruo.app.data.library.LibraryStats) = com.galstruo.app.ui.SizedPart("状态分布") {
     val order = listOf(
         PlayStatus.PLAYING,
         PlayStatus.DONE,
@@ -240,7 +199,7 @@ private fun StatusDistribution(stats: com.galstruo.app.data.library.LibraryStats
             Modifier
                 .fillMaxWidth()
                 .height(Sp.base)
-                .clip(RoundedCornerShape(4.dp)),
+                .clip(com.galstruo.app.ui.theme.Radius.continuous(4.dp)),
             horizontalArrangement = Arrangement.spacedBy(Sp.hairline),
         ) {
             order.forEach { st ->
@@ -314,7 +273,7 @@ private fun statusColor(status: Int) = when (status) {
  * 跨版本行为不稳。
  */
 @Composable
-private fun RatingDistribution(stats: com.galstruo.app.data.library.LibraryStats) {
+private fun RatingDistribution(stats: com.galstruo.app.data.library.LibraryStats) = com.galstruo.app.ui.SizedPart("评分分布") {
     val dist = (1..10).map { it to (stats.ratingDistribution[it] ?: 0) }
     val maxCount = dist.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
     val primary = MaterialTheme.colorScheme.primary
@@ -391,7 +350,7 @@ private fun RatingDistribution(stats: com.galstruo.app.data.library.LibraryStats
 
 /** Top 标签:两列计数表 + 2dp mini bar(不用云图,不用填充式进度条) */
 @Composable
-private fun TopTags(stats: com.galstruo.app.data.library.LibraryStats) {
+private fun TopTags(stats: com.galstruo.app.data.library.LibraryStats) = com.galstruo.app.ui.SizedPart("标签") {
     val top = stats.topTags.take(8)
     val maxCount = top.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
     Column(Modifier.padding(horizontal = Sp.gutter)) {
@@ -425,7 +384,7 @@ private fun TopTags(stats: com.galstruo.app.data.library.LibraryStats) {
                             Modifier
                                 .fillMaxWidth((count.toFloat() / maxCount).coerceIn(0.05f, 1f))
                                 .height(2.dp)
-                                .clip(RoundedCornerShape(1.dp))
+                                .clip(com.galstruo.app.ui.theme.Radius.continuous(1.dp))
                                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)),
                         )
                         Spacer(Modifier.height(Sp.tight))
@@ -439,7 +398,7 @@ private fun TopTags(stats: com.galstruo.app.data.library.LibraryStats) {
 
 /** 月度完成:12 根柱,只在 1/4/7/10 月标号(全标会挤死) */
 @Composable
-private fun MonthlyFinished(stats: com.galstruo.app.data.library.LibraryStats) {
+private fun MonthlyFinished(stats: com.galstruo.app.data.library.LibraryStats) = com.galstruo.app.ui.SizedPart("通关统计") {
     val currentMonth = Calendar.getInstance().get(Calendar.MONTH) + 1
     val data = (1..12).map { it to (stats.monthlyFinished[it] ?: 0) }
     val maxCount = data.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1

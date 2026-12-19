@@ -30,90 +30,14 @@ import com.galstruo.app.ui.components.LocalMotionEnabled
  * 它会从当前速度继续，而不是跳回起点重新来。这是贝塞尔做不到的。
  */
 object Motion {
+    // 按下快速收紧，松开允许小幅过冲。大面积位移使用更高阻尼，避免来回晃动。
+    fun <T> press(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.46f, stiffness = 930f)
+    fun <T> slide(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.72f, stiffness = 680f)
+    fun <T> enter(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.70f, stiffness = 580f)
+    fun <T> exit(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.92f, stiffness = 1050f)
+    fun <T> page(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.69f, stiffness = 610f)
+    fun <T> pageExit(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.94f, stiffness = 740f)
 
-    // ============================================================
-    // 阻尼比的含义（scale 用）
-    // ============================================================
-    // 1.0  = 临界阻尼，不过冲（"稳"）
-    // 0.7  = 轻微过冲，专业手感
-    // 0.55 = 明显过冲（"Q"）
-    // 0.35 = 弹得很厉害，用多了廉价
-    //
-    // 用户要"特别 Q 弹"，所以按下回弹用 0.45，比默认更弹但不失控。
-
-    /**
-     * 按压回弹 —— 所有可点元素按下时缩小，松手弹回。
-     *
-     * ## 参数调整（用户反馈"动效不够弹"）
-     * 从 `dampingRatio = 0.45, stiffness = 620` 调到 `0.32 / 520`：
-     *
-     * - 阻尼比 0.45 → 0.32：过冲幅度从约 6% 提到约 14%，
-     *   松手那一下会明显"荡"过去再回来
-     * - stiffness 620 → 520：稍微慢一点，让回弹过程**看得见**。
-     *   太快（>700）时过冲只持续 60ms，人眼捕捉不到，等于没弹
-     *
-     * 这个量在 44dp 的元素上是"Q 弹"，再低（<0.25）就变成橡皮糖了。
-     */
-    fun <T> press(): FiniteAnimationSpec<T> = spring(
-        dampingRatio = 0.32f,
-        stiffness = 520f,
-    )
-
-    /**
-     * 位置移动 —— 指示器、滑块、抽屉。
-     *
-     * 0.62 的阻尼比过冲约 2.5%，这个量在滑动类元素上刚好：
-     * 能感觉到"弹到位"，但不会越过目标位置太远让人怀疑点错了。
-     */
-    fun <T> slide(): FiniteAnimationSpec<T> = spring(
-        dampingRatio = 0.62f,
-        stiffness = 420f,
-    )
-
-    /**
-     * 入场 —— 区块、卡片、列表项出现。
-     *
-     * 比 [slide] 更稳（0.72），因为入场元素多，
-     * 每个都明显过冲会让页面"抖动"。
-     */
-    fun <T> enter(): FiniteAnimationSpec<T> = spring(
-        dampingRatio = 0.72f,
-        stiffness = 320f,
-    )
-
-    /**
-     * 退场 —— 比入场快且阻尼更高。
-     *
-     * "退场要干脆"是动画的基本原则：用户已经在看新东西了，
-     * 旧东西慢慢消失只会碍事。
-     */
-    fun <T> exit(): FiniteAnimationSpec<T> = spring(
-        dampingRatio = 0.9f,
-        stiffness = 600f,
-    )
-
-    /**
-     * 页面转场 —— **这是"进页面"感觉的核心**。
-     *
-     * 0.58 的阻尼比，配 340 的 stiffness：
-     * 新页会在约 12% 的时长处过冲到目标尺寸的 1.012 倍，然后回落。
-     * 那一下过冲就是"果冻"的来源。
-     *
-     * 参数不能太软（stiffness < 300 会显得慢悠悠），
-     * 也不能太硬（> 500 过冲就看不出来了）。
-     */
-    fun <T> page(): FiniteAnimationSpec<T> = spring(
-        dampingRatio = 0.58f,
-        stiffness = 340f,
-    )
-
-    /** 旧页后退 —— 干脆地让开，不参与果冻感 */
-    fun <T> pageExit(): FiniteAnimationSpec<T> = spring(
-        dampingRatio = 0.9f,
-        stiffness = 560f,
-    )
-
-    /** 透明度变化。透明度不需要过冲，用 tween 更省 */
     fun fade(durationMillis: Int = 220) =
         androidx.compose.animation.core.tween<Float>(
             durationMillis = durationMillis,
@@ -126,7 +50,7 @@ object Motion {
      * 55ms 是实测比较舒服的值：既看得出"依次"，
      * 又不会让最后一个元素等到 1 秒后（6 个元素 = 275ms）。
      */
-    const val STAGGER_MS = 55
+    const val STAGGER_MS = 36
 
     /**
      * 错开延迟上限。
@@ -134,7 +58,7 @@ object Motion {
      * 超过这个值就不再增加延迟 —— 否则一个 20 项的列表
      * 最后一项要等 1.1 秒才出现，用户会以为卡住了。
      */
-    const val STAGGER_CAP_MS = 330
+    const val STAGGER_CAP_MS = 216
 
     /** 第 [index] 个元素的入场延迟（已封顶） */
     fun staggerDelay(index: Int): Int =

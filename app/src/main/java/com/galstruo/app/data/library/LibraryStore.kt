@@ -196,6 +196,9 @@ data class LibraryEntry(
      * null / true = 开（默认），false = 关。老数据没有这个字段，读出来是 null，不用迁移。
      */
     val pcCenterScale: Boolean? = null,
+    /** Relative to the local game directory. Only used in PC mode. */
+    val pcExe: String? = null,
+    val checkpoints: List<StoryCheckpoint>? = null,
 ) {
     val isTracked: Boolean get() = status != PlayStatus.NONE
 
@@ -287,6 +290,7 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
             entry.copy(addedAt = now, updatedAt = now)
         } else {
             entry.copy(
+                checkpoints = entry.checkpoints ?: old.checkpoints,
                 addedAt = old.addedAt,
                 updatedAt = now,
                 timerStartedAt = entry.timerStartedAt.takeIf { it != 0L } ?: old.timerStartedAt,
@@ -464,6 +468,7 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
             listOf(
                 old.copy(
                     localPath = path,
+                    pcExe = old.pcExe.takeIf { old.localPath == path },
                     localEngine = engineName,
                     updatedAt = now,
                 )
@@ -480,7 +485,7 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
     fun clearLocalGame(gid: Long) {
         val old = find(gid) ?: return
         commit(
-            listOf(old.copy(localPath = null, localEngine = null)) +
+            listOf(old.copy(localPath = null, localEngine = null, pcExe = null)) +
                 _entries.value.filterNot { it.gid == gid }
         )
     }
@@ -492,7 +497,19 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
         val old = find(gid) ?: return
         val m = RunMode.normalize(mode)
         if (old.runMode == m) return
-        val updated = old.copy(runMode = m, updatedAt = System.currentTimeMillis())
+        val updated = old.copy(
+            runMode = m,
+            pcExe = old.pcExe.takeIf { m == RunMode.PC },
+            updatedAt = System.currentTimeMillis(),
+        )
+        commit(_entries.value.map { if (it.gid == gid) updated else it })
+    }
+
+    fun setPcExe(gid: Long, relativePath: String?) {
+        val old = find(gid) ?: return
+        val mode = if (relativePath != null) RunMode.PC else old.runMode
+        if (old.pcExe == relativePath && old.runMode == mode) return
+        val updated = old.copy(pcExe = relativePath, runMode = mode, updatedAt = System.currentTimeMillis())
         commit(_entries.value.map { if (it.gid == gid) updated else it })
     }
 
@@ -663,6 +680,8 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
             rating = if (old.rating > 0) old.rating else (e?.rating ?: 0),
             note = old.note.ifBlank { e?.note ?: "" },
             route = old.route.ifBlank { e?.route ?: "" },
+            checkpoints = (old.checkpoints.orEmpty() + e?.checkpoints.orEmpty())
+                .distinctBy { it.id }.ifEmpty { null },
             userTags = tags,
             removedTags = removed,
             addedAt = earliest(old.addedAt, e?.addedAt ?: 0L).takeIf { it != 0L } ?: now,
@@ -672,6 +691,7 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
             // 运行方式跟着本地文件走：用的是谁的文件夹，就用谁的设置
             runMode = if (oldHasPath) old.runMode else (e?.runMode ?: old.runMode),
             pcLocale = if (oldHasPath) old.pcLocale else (e?.pcLocale ?: old.pcLocale),
+            pcExe = if (oldHasPath) old.pcExe else e?.pcExe,
             pcCenterScale = if (oldHasPath) old.pcCenterScale else (e?.pcCenterScale ?: old.pcCenterScale),
         )
     }
@@ -688,5 +708,24 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
     /** 备份导出前确保数据已落盘 */
     fun flush() {
         persistNow(_entries.value)
+    }
+}
+
+/** 手账只记录玩家输入的线索，首项为当前游玩位置。 */
+data class StoryCheckpoint(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val parent: String? = null,
+    val route: String = "",
+    val slot: String = "",
+    val choice: String = "",
+    val next: String = "",
+    val ending: Boolean = false,
+    val created: Long = System.currentTimeMillis(),
+)
+
+internal fun List<StoryCheckpoint>.withoutCheckpoint(id: String): List<StoryCheckpoint> {
+    val removed = firstOrNull { it.id == id } ?: return this
+    return filterNot { it.id == id }.map {
+        if (it.parent == id) it.copy(parent = removed.parent) else it
     }
 }

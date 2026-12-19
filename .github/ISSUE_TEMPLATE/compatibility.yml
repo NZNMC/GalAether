@@ -1,0 +1,60 @@
+name: 游戏兼容性
+description: 反馈无法启动、画面黑屏、无声、文字或手柄异常。
+title: '[兼容性] '
+body:
+- type: markdown
+  attributes:
+    value: 请勿上传游戏本体、存档、账号、Cookie、令牌或未脱敏的日志。
+- type: input
+  id: game
+  attributes:
+    label: 游戏名称与版本
+    placeholder: 可附语言、引擎和补丁版本
+  validations:
+    required: true
+- type: input
+  id: version
+  attributes:
+    label: GalAether 版本
+    placeholder: 例如 1.8
+  validations:
+    required: true
+- type: input
+  id: device
+  attributes:
+    label: 设备型号和 Android 版本
+    placeholder: 例如 Pixel 8 · Android 15
+  validations:
+    required: true
+- type: dropdown
+  id: mode
+  attributes:
+    label: 运行方式
+    options:
+    - 自动
+    - 安卓引擎
+    - 电脑模式
+    - 不确定
+  validations:
+    required: true
+- type: input
+  id: exe
+  attributes:
+    label: 启动程序与图形模式
+    placeholder: 只填文件名和模式，例如 Game.exe · VirGL
+  validations:
+    required: false
+- type: textarea
+  id: symptoms
+  attributes:
+    label: 出现了什么情况？
+    placeholder: 在哪一步出现？能否看到窗口、听到声音、操作菜单？
+  validations:
+    required: true
+- type: textarea
+  id: attempts
+  attributes:
+    label: 试过哪些方法？
+    placeholder: 例如切换图形模式，重新启动后画面是否变化。
+  validations:
+    required: false

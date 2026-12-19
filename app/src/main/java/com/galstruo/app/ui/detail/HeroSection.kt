@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Schedule
@@ -80,7 +79,7 @@ fun HeroSection(
     onReveal: (() -> Unit)? = null,
     /** v1.7.5：卡片上的名字（路由参数 title），见 DetailTitle。 */
     titleOverride: String? = null,
-) {
+) = com.galstruo.app.ui.SizedPart("封面") {
     val useJp = LocalShowJapaneseNames.current
     val (mainTitle, subTitle) = remember(detail, titleOverride, useJp) {
         com.galstruo.app.core.DetailTitle.resolve(titleOverride, detail.displayName, detail.name, useJp)
@@ -373,7 +372,7 @@ internal fun platformLabel(code: String): String {
 internal fun InfoChip(text: String) {
     Box(
         Modifier
-            .clip(RoundedCornerShape(Sp.snug))
+            .clip(com.galstruo.app.ui.theme.Radius.continuous(Sp.snug))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .padding(horizontal = Sp.snug, vertical = 2.dp),
     ) {

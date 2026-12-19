@@ -140,9 +140,10 @@ object NetdiskCookieVault {
     // 加解密
     // ============================================================
 
-    private fun secretKey(): SecretKey {
+    @Synchronized
+    private fun secretKey(alias: String): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let {
+        (ks.getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.let {
             return it.secretKey
         }
         val gen = KeyGenerator.getInstance(
@@ -151,7 +152,7 @@ object NetdiskCookieVault {
         )
         gen.init(
             KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
+                alias,
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
             )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -176,9 +177,9 @@ object NetdiskCookieVault {
      *
      * 现在自己把长度写在最前面，不再依赖任何 provider 默认值。
      */
-    private fun encrypt(plain: String): String {
+    internal fun encrypt(plain: String, alias: String = KEY_ALIAS): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey(alias))
         val iv = cipher.iv
         val body = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
         val combined = ByteArray(1 + iv.size + body.size)
@@ -188,7 +189,7 @@ object NetdiskCookieVault {
         return Base64.encodeToString(combined, Base64.NO_WRAP)
     }
 
-    private fun decrypt(blob: String): String {
+    internal fun decrypt(blob: String, alias: String = KEY_ALIAS): String {
         val combined = Base64.decode(blob, Base64.NO_WRAP)
         if (combined.size < 2) throw IllegalStateException("密文过短")
 
@@ -208,7 +209,7 @@ object NetdiskCookieVault {
         }
 
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, iv))
+        cipher.init(Cipher.DECRYPT_MODE, secretKey(alias), GCMParameterSpec(TAG_BITS, iv))
         return String(cipher.doFinal(body), Charsets.UTF_8)
     }
 }

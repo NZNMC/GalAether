@@ -88,8 +88,24 @@ public class Drawable extends XResource {
         this.onDestroyListener = onDestroyListener;
     }
 
+    // A video/splash may leave this window GPU-only. A full GDI frame can safely
+    // replace it, but a partial update cannot reconstruct the untouched pixels.
+    private boolean prepareFullFrame(short x, short y, short w, short h) {
+        if (data != null) return true;
+        if (x != 0 || y != 0 || w < width || h < height) return false;
+        synchronized (renderLock) {
+            if (data != null) return true;
+            if (texture == null || texture instanceof GPUImage || useSharedData) return false;
+            if (texture.getOwner() != this) texture = new Texture(this);
+            texture.setFlipY(false);
+            data = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.LITTLE_ENDIAN);
+            return true;
+        }
+    }
+
     public void drawImage(short srcX, short srcY, short dstX, short dstY, short width, short height, byte depth, ByteBuffer data, short totalWidth, short totalHeight) {
-        if (this.data == null) return;
+        if (this.data == null && ((depth != 24 && depth != 32) ||
+                !prepareFullFrame(dstX, dstY, width, height))) return;
 
         if (depth == 1) {
             drawBitmap(width, height, data, this.data);
@@ -130,7 +146,9 @@ public class Drawable extends XResource {
     }
 
     public void copyArea(short srcX, short srcY, short dstX, short dstY, short width, short height, Drawable drawable, GraphicsContext.Function gcFunction) {
-        if (this.data == null || drawable.data == null) return;
+        if (drawable.data == null) return;
+        if (this.data == null && (gcFunction != GraphicsContext.Function.COPY ||
+                !prepareFullFrame(dstX, dstY, width, height))) return;
 
         dstX = (short)Mathf.clamp(dstX, 0, this.width-1);
         dstY = (short)Mathf.clamp(dstY, 0, this.height-1);

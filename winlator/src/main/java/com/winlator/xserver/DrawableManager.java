@@ -34,8 +34,8 @@ public class DrawableManager extends XResourceManager implements XResourceManage
         Drawable drawable = drawables.get(id);
 
         final Texture texture = drawable.getTexture();
-        if (texture != null) {
-            if (texture.getOwner() == drawable) texture.setOwner(null);
+        if (texture != null && texture.getOwner() == drawable) {
+            texture.setOwner(null);
             xServer.getRenderer().xServerView.queueEvent(texture::destroy);
         }
 

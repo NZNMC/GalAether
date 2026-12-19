@@ -1,57 +1,52 @@
 package com.galstruo.app.ui.theme
 
+import android.app.Activity
 import android.os.Build
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import com.kyant.shapes.UnevenRoundedRectangle
+import com.kyant.shapes.RoundedCornerStyle
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 
-/** iOS 风格圆角:比 Material 默认值更大、更统一 */
-/**
- * 全局 M3 圆角。
- *
- * ## 这里为什么仍是圆弧（Circular）
- *
- * M3 的 `Shapes` 数据类字段类型被钉死为 `CornerBasedShape`，而
- * `com.kyant.shapes.RoundedRectangle`（连续曲率）只实现了 `Shape` 接口，
- * **不是** `CornerBasedShape` —— 它没有"按角拆开"的 `copy(topStart=...)`，
- * 而 M3 组件靠这个做形状动画插值。
- *
- * 试过写适配器继承 `CornerBasedShape`：它的抽象方法
- * ```
- * createOutline(size: Long, topStart: Float, topEnd: Float,
- *               bottomEnd: Float, bottomStart: Float, layoutDirection)
- * ```
- * **不带 density**，而 `RoundedRectangle.createOutline` 必须要 density
- * 才能把 dp 换算成像素。硬造一个 `Density(1f,1f)` 会让大字体/高 DPI
- * 设备上的圆角比例错乱 —— 这比不换曲率更糟。
- *
- * ## 所以连续曲率落在哪
- *
- * 实际绘制层。项目里所有卡片都走
- * ```
- * Modifier.clip(RoundedRectangle(cornerRadius, Continuous))
- * ```
- * 这种**直接传 Shape** 的地方（clip / background / Card(shape=) 全都收
- * `Shape` 接口），已经全部换成连续曲率了 —— 见 `Radius.continuous()`。
- *
- * 留在这里的 M3 Shapes 只影响那些"由 M3 组件自己决定用哪个 shape 字段"
- * 的场合（如默认 Dialog、未显式传 shape 的 Chip）。这些在项目里
- * 要么已被显式覆盖，要么视觉差异不可辨。
- */
+// Material 拆分菜单和面板的四个角时传入的半径已是像素，因此绘制时按 1:1 换算。
+private class ContinuousCorners(
+    topStart: CornerSize, topEnd: CornerSize, bottomEnd: CornerSize, bottomStart: CornerSize,
+) : CornerBasedShape(topStart, topEnd, bottomEnd, bottomStart) {
+    constructor(radius: androidx.compose.ui.unit.Dp) :
+        this(CornerSize(radius), CornerSize(radius), CornerSize(radius), CornerSize(radius))
+
+    override fun copy(topStart: CornerSize, topEnd: CornerSize, bottomEnd: CornerSize, bottomStart: CornerSize) =
+        ContinuousCorners(topStart, topEnd, bottomEnd, bottomStart)
+
+    override fun createOutline(
+        size: Size, topStart: Float, topEnd: Float, bottomEnd: Float, bottomStart: Float,
+        layoutDirection: LayoutDirection,
+    ) = UnevenRoundedRectangle(topStart.dp, topEnd.dp, bottomEnd.dp, bottomStart.dp, RoundedCornerStyle.Continuous)
+        .createOutline(size, layoutDirection, Density(1f))
+}
+
 private val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(26.dp),
+    extraSmall = ContinuousCorners(6.dp),
+    small = ContinuousCorners(10.dp),
+    medium = ContinuousCorners(14.dp),
+    large = ContinuousCorners(20.dp),
+    extraLarge = ContinuousCorners(26.dp),
 )
 
 /**
@@ -81,89 +76,6 @@ private val AppShapes = Shapes(
  */
 val LocalAppDarkTheme = androidx.compose.runtime.staticCompositionLocalOf { false }
 
-/**
- * iOS 的中性灰阶。
- *
- * 为什么要单独定一套:Material 3 的 background/surface 是从种子色经 HCT 推导出来的,
- * 深色底是"带主题色相的近黑"(例如 0x1C1617 那种),不是纯灰。玻璃或半透明叠上去时,
- * 这点色相会被放大成一层浑色 —— 也就是你说的"发脏"。
- * iOS 的中性面是**真正的中性灰**(几乎无色相),所以玻璃压上去干净。
- *
- * 只换中性角色(background/surface/outline 这些),primary/secondary/tertiary
- * 仍由用户色相决定 —— 保留"换主色"的能力。
- */
-private object IosSurface {
-    // 深色:从最低到最高,层级越高越亮(iOS 的 elevated 观感)
-    val darkLowest = Color(0xFF0F1012)
-    val darkLow = Color(0xFF161719)
-    val darkContainer = Color(0xFF1C1D20)
-    val darkHigh = Color(0xFF222326)
-    val darkHighest = Color(0xFF292A2E)
-    val darkInverse = Color(0xFFE9E9EC)
-    val darkOutline = Color(0xFF54565C)
-    val darkOutlineVariant = Color(0xFF3A3E42)
-
-    // 浅色:纯白到浅灰
-    val lightLowest = Color(0xFFFFFFFF)
-    val lightLow = Color(0xFFF7F7F9)
-    val lightContainer = Color(0xFFF2F2F5)
-    val lightHigh = Color(0xFFECECEF)
-    val lightHighest = Color(0xFFE5E5EA)
-    val lightInverse = Color(0xFF1C1D20)
-    val lightOutline = Color(0xFF8E8E93)
-    val lightOutlineVariant = Color(0xFFD5D5DA)
-}
-
-/**
- * 把 Material 3 配色里的**中性角色**替换成 iOS 灰阶,
- * primary/secondary/tertiary 等强调色原样保留。
- */
-private fun iosify(base: ColorScheme, dark: Boolean): ColorScheme {
-    val onNeutral = if (dark) Color(0xFFF2F2F5) else Color(0xFF1C1D20)
-    val onNeutralVariant = if (dark) Color(0xFFB8B8BE) else Color(0xFF6E6E73)
-    return if (dark) {
-        base.copy(
-            background = IosSurface.darkLowest,
-            onBackground = onNeutral,
-            surface = IosSurface.darkLowest,
-            onSurface = onNeutral,
-            surfaceVariant = IosSurface.darkHigh,
-            onSurfaceVariant = onNeutralVariant,
-            inverseSurface = IosSurface.darkInverse,
-            inverseOnSurface = Color(0xFF1C1D20),
-            outline = IosSurface.darkOutline,
-            outlineVariant = IosSurface.darkOutlineVariant,
-            surfaceBright = Color(0xFF2E2F33),
-            surfaceDim = Color(0xFF0A0B0C),
-            surfaceContainerLowest = Color(0xFF0A0B0C),
-            surfaceContainerLow = IosSurface.darkLow,
-            surfaceContainer = IosSurface.darkContainer,
-            surfaceContainerHigh = IosSurface.darkHigh,
-            surfaceContainerHighest = IosSurface.darkHighest,
-        )
-    } else {
-        base.copy(
-            background = IosSurface.lightLow,
-            onBackground = onNeutral,
-            surface = IosSurface.lightLow,
-            onSurface = onNeutral,
-            surfaceVariant = IosSurface.lightHigh,
-            onSurfaceVariant = onNeutralVariant,
-            inverseSurface = IosSurface.lightInverse,
-            inverseOnSurface = Color(0xFFF2F2F5),
-            outline = IosSurface.lightOutline,
-            outlineVariant = IosSurface.lightOutlineVariant,
-            surfaceBright = IosSurface.lightLowest,
-            surfaceDim = Color(0xFFDEDEE3),
-            surfaceContainerLowest = IosSurface.lightLowest,
-            surfaceContainerLow = IosSurface.lightLow,
-            surfaceContainer = IosSurface.lightContainer,
-            surfaceContainerHigh = IosSurface.lightHigh,
-            surfaceContainerHighest = IosSurface.lightHighest,
-        )
-    }
-}
-
 @Composable
 fun GalStoreTheme(
     darkTheme: Boolean,
@@ -172,22 +84,7 @@ fun GalStoreTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    // ============================================================
-    // 跟随壁纸取色的判定
-    // ============================================================
-    //
-    // ## 之前的 bug
-    // 条件是 `dynamicColor && seedHue < 0` —— 两个必须同时成立。
-    // 但 `seedHue` 默认是 212（一个正常色相），只有在用户拖色轮
-    // 调到最特别的位置才可能变成负数。结果就是：**用户打开"跟随壁纸"
-    // 开关，什么都不会发生**。
-    //
-    // 这正是用户说的「莫奈取色基本没派上用场」的一半原因
-    // （另一半是取色只用在两处且被压暗，见 CoverGlow）。
-    //
-    // 现在：只要开关打开就用系统取色。`seedHue < 0` 保留为
-    // "用户显式清空了自定义色相"的额外信号（设置页里点预设色会把
-    // dynamicColor 关掉，所以两者不会打架）。
+    val view = LocalView.current
     val followsWallpaper = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && dynamicColor
     val base = if (followsWallpaper) {
         // 跟随壁纸动态取色(安卓 12+ 官方 Material You,系统已按 HCT 色调体系生成)
@@ -199,14 +96,41 @@ fun GalStoreTheme(
         val hue = if (seedHue in 0..359) seedHue.toFloat() else DEFAULT_SEED_HUE
         buildScheme(hue, darkTheme)
     }
+    // Scaffold、页面、顶栏和底栏渐变共用 lowest。部分系统色板的 lowest 是纯白，
+    // 用同一色板的主题容器色轻染底纸，避免切换壁纸/色轮时只有按钮在变色。
+    val canvas = lerp(base.surfaceContainerLowest, base.primaryContainer, if (darkTheme) 0.16f else 0.23f)
+    // 让读取 surface 角色的页面也能体现系统动态色和用户色轮，同时保留卡片层级。
+    val tintAmount = if (darkTheme) 0.16f else 0.15f
+    val scheme = base.copy(
+        background = canvas,
+        secondaryContainer = lerp(base.secondaryContainer, base.primaryContainer, 0.50f),
+        surfaceVariant = lerp(base.surfaceVariant, base.primaryContainer, 0.36f),
+        surface = lerp(base.surface, base.primaryContainer, tintAmount),
+        surfaceContainerLowest = canvas,
+        surfaceContainerLow = lerp(base.surfaceContainerLow, base.primaryContainer, tintAmount),
+        surfaceContainer = lerp(base.surfaceContainer, base.primaryContainer, tintAmount),
+        surfaceContainerHigh = lerp(base.surfaceContainerHigh, base.primaryContainer, 0.32f),
+        surfaceContainerHighest = lerp(base.surfaceContainerHighest, base.primaryContainer, 0.36f),
+    )
     MaterialTheme(
-        // 中性面统一换成 iOS 灰阶,强调色仍来自上面算出的 base
-        colorScheme = iosify(base, darkTheme),
+        colorScheme = scheme,
         typography = Typography,
         shapes = AppShapes,
         content = {
-            // 把「实际渲染的明暗」广播下去 —— 玻璃组件读它，
-            // 而不是读 isSystemInDarkTheme()（后者在强制主题下是错的）
+            SideEffect {
+                (context as? Activity)?.window?.let { window ->
+                    // 三键导航在强制深色时不能继续用系统浅色遮罩。
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        window.isNavigationBarContrastEnforced = false
+                    }
+                    @Suppress("DEPRECATION")
+                    window.navigationBarColor = canvas.toArgb()
+                    WindowCompat.getInsetsController(window, view).apply {
+                        isAppearanceLightStatusBars = !darkTheme
+                        isAppearanceLightNavigationBars = !darkTheme
+                    }
+                }
+            }
             androidx.compose.runtime.CompositionLocalProvider(
                 LocalAppDarkTheme provides darkTheme,
                 content = content,

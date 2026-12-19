@@ -69,6 +69,7 @@ class BackupWhitelistGuardTest {
         "netdiskHost",
         "nextMoeKey",
         "tabletMode",
+        "componentSizes",
         "tabletTwoPane",
         "glassEnabled",
         // ---- 法律协议接受状态(本机事实,绝不跨设备)----
@@ -147,6 +148,7 @@ class BackupWhitelistGuardTest {
         if (default.isJsonArray) {
             return com.google.gson.JsonArray().apply { add("__SENTINEL__") }
         }
+        if (name == "componentSizes") return gson.toJsonTree(mapOf("首页" to 105))
         val p = default.asJsonPrimitive
         return when {
             p.isBoolean -> com.google.gson.JsonPrimitive(!p.asBoolean)
@@ -233,7 +235,8 @@ class BackupWhitelistGuardTest {
         //                  游戏库扫描文件夹是本机 SAF 授权路径，
         //                  换设备后授权失效，和 downloadUri 同理。
         //                  进备份数不变（22），排除数 25 → 26）
-        assertEquals("UiSettings 字段数变了 —— 请确认新字段的归属", 48, all)
+        // - 49 = 22 + 27  (页面与组件尺寸仅适用于本机屏幕)
+        assertEquals("UiSettings 字段数变了 —— 请确认新字段的归属", 49, all)
     }
 
     // ============================================================
@@ -342,7 +345,7 @@ class BackupWhitelistGuardTest {
         // 外部服务配置
         "netdiskHost", "nextMoeKey",
         // 本机外观形态
-        "tabletMode", "tabletTwoPane", "glassEnabled",
+        "tabletMode", "tabletTwoPane", "glassEnabled", "componentSizes",
         // 本机状态
         "onboardingDone", "lastSyncAt",
         // 法律协议接受状态(本机事实)

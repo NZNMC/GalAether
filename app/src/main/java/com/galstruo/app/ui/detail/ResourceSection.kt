@@ -1,5 +1,6 @@
 package com.galstruo.app.ui.detail
 
+import androidx.compose.foundation.horizontalScroll
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -22,8 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -128,7 +129,7 @@ private fun SourceNoticeBar(source: String) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = Sp.gutter)
-            .clip(RoundedCornerShape(Radius.chip))
+            .clip(com.galstruo.app.ui.theme.Radius.continuous(Radius.chip))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f))
             .padding(horizontal = Sp.item, vertical = Sp.base),
     ) {
@@ -183,47 +184,80 @@ fun ResourceSection(
      * 用槽位就能各自渲染自己的实现，不用在这个函数里堆 if-else。
      */
     attachmentsSlot: (@Composable () -> Unit)? = null,
-) {
+) = com.galstruo.app.ui.SizedPart("资源") {
     var tab by rememberSaveable { mutableStateOf(0) }
     var typeFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var linksFor by remember { mutableStateOf<KungalResource?>(null) }
+    var customName by rememberSaveable { mutableStateOf("") }
+    var editing by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.fillMaxWidth()) {
+        val busy = vm.resourcesLoading || vm.kungalLoading || vm.sgLoading
+        val searched = vm.resourcesSearched || vm.kungalSearched || vm.sgSearched
+        val counts = listOf(vm.resources.size, vm.kungalResources.size, vm.sgPlatforms.sumOf { it.items.size })
+        var followHits by rememberSaveable { mutableStateOf(false) }
+        androidx.compose.runtime.LaunchedEffect(counts, followHits) {
+            val hit = counts.indexOfFirst { it > 0 }
+            if (followHits && hit >= 0) {
+                tab = hit
+                followHits = false
+            }
+        }
+        val submit = {
+            typeFilter = null
+            followHits = true
+            editing = false
+            vm.searchAll(customName)
+        }
         SectionHeader("资源") {
-            // 不用 M3 Button:它的默认最小高度 40dp + 内部 padding 会把
-            // 标题行撑得比相邻区块高,视觉节奏乱。这里用 chip 尺寸的紧凑按钮,
-            // 与页面里其他「操作」保持同一套形状语言。
-            val searched = vm.resourcesSearched || vm.kungalSearched || vm.sgSearched
-            if (vm.resourcesLoading || vm.kungalLoading || vm.sgLoading) {
-                // 搜索中:显示进度而不是可点按钮,避免重复触发
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Sp.base),
-                ) {
-                    PlayLoadingIndicator(dotSize = 5.dp, gap = 4.dp)
-                    Text(
-                        "搜索中",
-                        style = AppText.chip,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            IconButton(onClick = { editing = !editing }) {
+                Icon(if (editing) Icons.Rounded.Close else Icons.Rounded.Edit,
+                    if (editing) "收起关键词" else "用别名或简称搜索",
+                    tint = MaterialTheme.colorScheme.primary)
+            }
+            if (busy) {
+                Text("搜索中…", style = MaterialTheme.typography.labelMedium)
+            } else if (!editing) {
+                FilledActionChip(text = if (searched) "重新搜索" else "查找资源", onClick = submit)
+            }
+        }
+        if (editing) {
+            androidx.compose.material3.OutlinedTextField(
+                value = customName, onValueChange = { customName = it.take(100) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Sp.gutter), singleLine = true,
+                shape = com.galstruo.app.ui.theme.Radius.continuous(18.dp),
+                label = { Text("别名或简称") }, placeholder = { Text("留空自动匹配") },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { submit() }),
+                trailingIcon = { androidx.compose.material3.TextButton(onClick = submit) { Text("搜索") } },
+            )
+        } else if (customName.isNotBlank()) {
+            Row(Modifier.padding(horizontal = Sp.gutter), verticalAlignment = Alignment.CenterVertically) {
+                Text(customName, modifier = Modifier.weight(1f, fill = false), maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall)
+                IconButton(onClick = { customName = ""; if (!busy) submit() }) {
+                    Icon(Icons.Rounded.Close, "恢复默认搜索", Modifier.size(16.dp))
                 }
-            } else {
-                FilledActionChip(
-                    text = if (searched) "重新搜索" else "查找资源",
-                    onClick = { vm.searchAll() },
-                )
-            }        }
+            }
+        }
         Spacer(Modifier.height(Sp.base))
 
         // ---- 来源 tab ----
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Sp.gutter),
+                .horizontalScroll(androidx.compose.foundation.rememberScrollState())
+                    .padding(horizontal = Sp.gutter),
             horizontalArrangement = Arrangement.spacedBy(Sp.base),
         ) {
             listOf("直链下载", "网盘", "更多站").forEachIndexed { i, label ->
-                FilterChip(label, tab == i) { tab = i }
+                val count = counts[i]
+                FilterChip(if (count == 0) label else "$label $count", tab == i) {
+                    followHits = false
+                    tab = i
+                }
             }
         }
         Spacer(Modifier.height(Sp.base))
@@ -350,7 +384,7 @@ private fun ShinnkuTab(
 ) {
     val resources = vm.resources
     when {
-        vm.resourcesLoading -> RowInProgress("正在搜索真红小站…")
+        vm.resourcesLoading && resources.isEmpty() -> RowInProgress("正在搜索真红小站…")
 
         resources.isEmpty() && vm.resourcesSearched -> HintText(
             vm.resourcesError ?: "没有找到该游戏的直链资源",
@@ -366,6 +400,7 @@ private fun ShinnkuTab(
             Row(
                 Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(androidx.compose.foundation.rememberScrollState())
                     .padding(horizontal = Sp.gutter),
                 horizontalArrangement = Arrangement.spacedBy(Sp.base),
             ) {
@@ -429,7 +464,7 @@ private fun ShinnkuRow(file: ShinnkuFile, vm: ResourceSourceState, task: Downloa
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp)),
+                        .clip(com.galstruo.app.ui.theme.Radius.continuous(2.dp)),
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
@@ -498,7 +533,7 @@ private fun KungalTab(
 ) {
     val resources = vm.kungalResources
     when {
-        vm.kungalLoading -> RowInProgress("正在搜索鲲galgame…")
+        vm.kungalLoading && resources.isEmpty() -> RowInProgress("正在搜索鲲galgame…")
 
         resources.isEmpty() && vm.kungalSearched -> HintText(
             vm.kungalError ?: "鲲galgame 没有找到网盘资源",

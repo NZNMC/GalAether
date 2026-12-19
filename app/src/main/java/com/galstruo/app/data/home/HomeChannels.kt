@@ -46,25 +46,10 @@ object HomeChannels {
         return true
     }
 
-    /**
-     * 宽松版可展示性 —— 只要求「有 id + 有标题 + 有封面」。
-     *
-     * ## 为什么需要两个版本
-     * 首页的列表接口（ymgal 的 `search-game` / `archive`）**不返回简介**，
-     * `introduction` 只有详情接口才有。如果用 [isPresentable]（要求简介非空）
-     * 去筛首页数据，整个首页会一条都剩不下。
-     *
-     * 所以分工是：
-     * - **首页各频道**用这个宽松版（数据只有标题和封面是常态）
-     * - **需要简介的场合**（如详情页已拿到数据后重排）用严格版
-     */
-    fun isPresentableLoose(item: ChannelCandidate): Boolean {
-        if (item.gid <= 0) return false
-        if (item.title.isBlank()) return false
-        if (item.coverUrl.isNullOrBlank()) return false
-        if (item.hidden) return false
-        return true
-    }
+    private fun listable(item: ChannelCandidate) = item.gid > 0 && item.title.isNotBlank() && !item.hidden
+
+    /** 海报位额外要求有封面，完整列表允许无图条目。 */
+    fun isPresentableLoose(item: ChannelCandidate) = listable(item) && !item.coverUrl.isNullOrBlank()
 
     /**
      * 简介长度门槛。
@@ -171,7 +156,7 @@ object HomeChannels {
 
         // ---- 3. 候选筛选 ----
         val candidates = pool.filter { c ->
-            isPresentableLoose(c) &&
+            listable(c) &&
                 c.gid !in alreadyOwned &&
                 c.tags.any { it.key in profile }
         }
@@ -327,7 +312,7 @@ object HomeChannels {
         count: Int = 9,
     ): List<ChannelCandidate> {
         val matched = pool.filter { c ->
-            isPresentableLoose(c) &&
+            listable(c) &&
                 c.tags.any { it.key == requireTag } &&
                 (!excludeWarnings || c.tags.none { it.isWarning })
         }
@@ -362,7 +347,7 @@ object HomeChannels {
     ): List<ChannelCandidate> {
         if (anyKeys.isEmpty()) return emptyList()
         val matched = pool.filter { c ->
-            isPresentableLoose(c) &&
+            listable(c) &&
                 c.tags.any { it.key in anyKeys } &&
                 (!excludeWarnings || c.tags.none { it.isWarning })
         }
@@ -379,7 +364,7 @@ object HomeChannels {
         count: Int = 9,
     ): List<ChannelCandidate> {
         val matched = pool.filter { c ->
-            isPresentableLoose(c) && DurationBucket.of(c.playHours) == bucket
+            listable(c) && DurationBucket.of(c.playHours) == bucket
         }
         if (matched.isEmpty()) return emptyList()
         return matched
@@ -400,7 +385,7 @@ object HomeChannels {
 
     /** 已汉化 · 开箱即玩 */
     fun localized(pool: List<ChannelCandidate>, count: Int = 9): List<ChannelCandidate> {
-        val matched = pool.filter { isPresentableLoose(it) && it.hasChinese }
+        val matched = pool.filter { listable(it) && it.hasChinese }
         if (matched.isEmpty()) return emptyList()
         return matched.sortedByDescending { it.intro.length }.take(count)
     }
@@ -438,7 +423,7 @@ object HomeChannels {
     ): List<ChannelCandidate> {
         val window = days * 24L * 60L * 60L * 1000L
         val matched = pool.filter { c ->
-            isPresentableLoose(c) &&
+            listable(c) &&
                 c.addedAt > 0L &&
                 (nowMillis - c.addedAt) in 0..window
         }

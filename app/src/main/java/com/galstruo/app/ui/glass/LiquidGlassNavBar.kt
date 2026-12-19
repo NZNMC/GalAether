@@ -22,54 +22,8 @@ import com.galstruo.app.ui.theme.AppText
 import com.kyant.backdrop.backdrops.LayerBackdrop
 
 /**
- * 液态玻璃底部导航栏（官方组件的薄适配层）。
- *
- * ## 这个文件只做「翻译」，不做实现
- *
- * `ui/glass/kyant/` 下是官方源码逐字移植（只改了 package 名）。
- * 这里只把 `List<NavItem>` 翻译成官方要的 `content` lambda。
- *
- * ## 用户报的两个问题，都在这层解决
- *
- * ### 问题：`manifest` 第一次能点，之后「空有动画不跳转」
- *
- * 根因是**状态双份 + lambda 作为 remember key**。
- *
- * 官方 `LiquidBottomTabs` 内部有三处把 **lambda 当 key**：
- * ```kotlin
- * var currentIndex by remember(selectedTabIndex) { ... }   // ← lambda 是 key
- * LaunchedEffect(selectedTabIndex) { snapshotFlow { selectedTabIndex() } ... }
- * LaunchedEffect(dampedDragAnimation) { snapshotFlow { currentIndex }.drop(1) ... onTabSelected }
- * ```
- *
- * 官方 demo 里 `selectedTabIndex = { selectedTabIndex }` —— 外部状态和
- * 内部状态是**同一个**，所以 lambda 每次重组是新实例也无害。
- *
- * 但我上一版在外部又维护了一份 `selectedIndex`，还配了个
- * `DisposableEffect(routeIndex) { selectedIndex = routeIndex }` 去同步。
- * 于是变成：
- * ```
- * 组合阶段:  remember(新lambda) { mutableIntStateOf(selectedTabIndex()) }  → 重置成旧值
- * 副作用阶段: selectedIndex = routeIndex                                  → 改成新值
- * ```
- * 两阶段时序打架，`currentIndex` 和 `selectedIndex` 会发散。
- * 表现就是：点下去**动画走了（dampedDragAnimation 动了）但 index 没提交**，
- * `snapshotFlow { currentIndex }.drop(1)` 没发出新值，`onTabSelected` 不触发，
- * 于是不导航。这就是"空有动画不跳转"。
- *
- * ### 修法：单一数据源 + 稳定的 lambda
- *
- * 1. **不再自己维护 selectedIndex** —— 选中态完全由 `currentRoute` 派生
- * 2. **lambda 用 remember 包住**，实例稳定，官方那两个 remember/LaunchedEffect
- *    不会因为重组而重启
- * 3. `onTabSelected` 只做一件事：**导航**。不改任何状态。
- *    状态变化走 route → routeIndex → lambda 返回新值 这条单向链
- *
- * 这样只有一条数据流，不可能发散。
- *
- * @param backdrop 必须是**真实内容**的 LayerBackdrop。
- *        官方 demo 用壁纸照片；我们用 GlassLightField 的光斑。
- * @param glassEnabled false 时完全不走玻璃（零 GPU 开销）
+ * 将导航路由映射到 LiquidBottomTabs。选中项由路由派生，避免点击和拖动维护两份状态。
+ * [backdrop] 由 NavHost 提供，包含主题底色、环境光和当前页的真实滚动内容。
  */
 @Composable
 fun LiquidGlassNavBar(
@@ -78,7 +32,6 @@ fun LiquidGlassNavBar(
     onNavigate: (String) -> Unit,
     backdrop: LayerBackdrop,
     modifier: Modifier = Modifier,
-    glassEnabled: Boolean = true,
 ) {
     if (items.isEmpty()) return
 
@@ -164,9 +117,9 @@ fun LiquidGlassNavBar(
                         item.icon,
                         contentDescription = item.label,
                         tint = if (selected) {
-                            MaterialTheme.colorScheme.onSurface
+                            MaterialTheme.colorScheme.primary
                         } else {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         },
                         modifier = Modifier.size(22.dp),
                     )
@@ -174,9 +127,9 @@ fun LiquidGlassNavBar(
                         item.label,
                         style = AppText.metaTiny,
                         color = if (selected) {
-                            MaterialTheme.colorScheme.onSurface
+                            MaterialTheme.colorScheme.primary
                         } else {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         },
                         maxLines = 1,
                     )

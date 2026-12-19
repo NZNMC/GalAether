@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material3.Icon
@@ -316,7 +315,7 @@ fun YmgalResourceBridge(
                                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                                 modifier = Modifier
                                     .size(width = 34.dp, height = 46.dp)
-                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(5.dp)),
+                                    .clip(com.galstruo.app.ui.theme.Radius.continuous(5.dp)),
                             )
                             Spacer(Modifier.width(Sp.item))
                             Column(Modifier.weight(1f)) {

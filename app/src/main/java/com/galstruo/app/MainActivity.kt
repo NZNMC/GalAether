@@ -41,6 +41,11 @@ import java.io.File
 
 class MainActivity : ComponentActivity() {
 
+    override fun onStart() {
+        super.onStart()
+        com.galstruo.app.data.download.DownloadManager.restartIfPending()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
