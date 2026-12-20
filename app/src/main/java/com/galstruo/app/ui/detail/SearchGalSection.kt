@@ -135,7 +135,10 @@ fun SearchGalTab(
         vm.sgPlatforms.isEmpty() ->
             HintText("点「资源」标题右侧的「查找资源」，会同时搜索直链、网盘与 27+ 个资源站")
 
-        else -> SearchGalResults(vm)
+        else -> {
+            vm.sgError?.let { HintText(it) }
+            SearchGalResults(vm)
+        }
     }
 }
 
@@ -575,7 +578,17 @@ private fun compactTitle(text: String) = java.text.Normalizer.normalize(text, ja
 
 internal fun relevanceOf(title: String, words: List<String>): Int {
     if (words.isEmpty()) return 1   // 没有参照词时全部算弱相关，不误杀
-    val t = title.lowercase()
+    val t = java.text.Normalizer.normalize(title, java.text.Normalizer.Form.NFKC).lowercase()
+    // A numbered sequel must not be ranked as an exact match for another volume.
+    val numbered = words.mapNotNull { word ->
+        val clean = compactTitle(word)
+        val number = clean.takeLastWhile { it.isDigit() }
+        if (number.isNotEmpty() && clean.length - number.length >= 2) clean.dropLast(number.length) to number else null
+    }
+    val normalized = compactTitle(t)
+    if (numbered.isNotEmpty() && numbered.none { (name, number) ->
+            normalized.substringAfter(name, "").takeWhile { it.isDigit() } == number
+        } && numbered.any { (name, _) -> name in normalized }) return 1
 
     for (w in words) {
         if (t.contains(w)) return 3

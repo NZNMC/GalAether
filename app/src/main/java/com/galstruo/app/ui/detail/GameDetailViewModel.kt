@@ -111,6 +111,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
     override var kungalOfficial by mutableStateOf(false)
         private set
 
+    override var linkChoice by mutableStateOf<ResourceLinkChoice?>(null)
     override var sgPlatforms by mutableStateOf<List<SearchGalPlatform>>(emptyList())
         private set
     override var sgLoading by mutableStateOf(false)
@@ -411,9 +412,16 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
     private var directJob: kotlinx.coroutines.Job? = null
     private var diskJob: kotlinx.coroutines.Job? = null
     private var sitesJob: kotlinx.coroutines.Job? = null
+    private var resolutionJob: kotlinx.coroutines.Job? = null
     private var manualQuery by mutableStateOf("")
 
     override fun searchAll(keyword: String) {
+        resolutionJob?.cancel()
+        linkChoice?.answer?.complete(null)
+        netdiskResolving = null
+        netdiskMessage = null
+        netdiskError = null
+        pendingLoginPan = null
         manualQuery = keyword.trim()
         searchResources()
     }
@@ -460,13 +468,14 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
             resourcesLoading = true
             resourcesError = null
             try {
-                val keywords = (if (manualQuery.isBlank()) SearchKeywords.from(game) else listOf(manualQuery))
+                val keywords = (if (manualQuery.isBlank()) SearchKeywords.from(game) else SearchKeywords.manual(manualQuery))
                 val found = mutableListOf<ShinnkuFile>()
 
+                val words = relevanceWordsOf(keywords)
                 var failed = 0
                 for (kw in keywords) {
                     // 已经够多就不再打了 —— 省请求也省用户等待
-                    if (found.size >= TARGET_HITS) break
+                    if (resources.count { relevanceOf(it.fileName, words) == 3 } >= TARGET_HITS) break
                     val hits = runCatching { ShinnkuApi.searchFiles(kw) }.getOrElse {
                         if (it is kotlinx.coroutines.CancellationException) throw it
                         failed++
@@ -475,10 +484,10 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                     ensureActive()
                     if (hits.isNotEmpty()) {
                         found += hits
-                        resources = found.distinctBy { it.filePath }
+                        resources = found.distinctBy { it.filePath }.sortedByDescending { relevanceOf(it.fileName, words) }
                     }
                 }
-                resources = found.distinctBy { it.filePath }
+                resources = found.distinctBy { it.filePath }.sortedByDescending { relevanceOf(it.fileName, words) }
                 if (resources.isEmpty()) {
                     resourcesError = if (failed > 0) "部分直链站请求未成功，请稍后重试或换个名称。" else buildString {
                         append("真红小站没有找到该游戏的资源。")
@@ -492,6 +501,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                ensureActive()
                 resourcesError = e.message ?: "网络异常"
             } finally {
                 if (isActive) {
@@ -547,12 +557,13 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                 // 别名优先级列表 —— 见 SearchKeywords 的类注释。
                 // 旧实现只试 chineseName/name 两个且"非空就 break"，
                 // 这是用户报"搜不到资源"的直接原因。
-                val keywords = (if (manualQuery.isBlank()) SearchKeywords.from(game) else listOf(manualQuery))
+                val keywords = (if (manualQuery.isBlank()) SearchKeywords.from(game) else SearchKeywords.manual(manualQuery))
                 val found = mutableListOf<KungalResource>()
 
+                val words = relevanceWordsOf(keywords)
                 var failed = 0
                 for (kw in keywords) {
-                    if (found.size >= TARGET_HITS) break
+                    if (kungalResources.count { relevanceOf(it.title, words) == 3 } >= TARGET_HITS) break
                     val hits = runCatching { KungalApi.searchResources(kw) }.getOrElse {
                         if (it is kotlinx.coroutines.CancellationException) throw it
                         failed++
@@ -561,10 +572,10 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                     ensureActive()
                     if (hits.isNotEmpty()) {
                         found += hits
-                        kungalResources = found.distinctBy { it.id }
+                        kungalResources = found.distinctBy { it.id }.sortedByDescending { relevanceOf(it.title, words) }
                     }
                 }
-                kungalResources = found.distinctBy { it.id }
+                kungalResources = found.distinctBy { it.id }.sortedByDescending { relevanceOf(it.title, words) }
                 if (kungalResources.isEmpty()) {
                     kungalError = if (failed > 0) "部分网盘站请求未成功，请稍后重试或换个名称。" else buildString {
                         append("鲲 galgame 没有找到该游戏的网盘资源。")
@@ -580,6 +591,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                ensureActive()
                 kungalError = e.message ?: "网络异常"
             } finally {
                 if (isActive) {
@@ -624,7 +636,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                 // SearchGal 一次请求就横扫 27+ 个站。不能因为第一轮有一条
                 // 不相关结果就停止，也不能把全部别名无限串行请求；最多尝试前三个
                 // 高优先级关键词，并在已经收集到足够的相关结果时提前结束。
-                val keywords = (if (manualQuery.isBlank()) SearchKeywords.from(game) else listOf(manualQuery)).take(3)
+                val keywords = (if (manualQuery.isBlank()) SearchKeywords.from(game) else SearchKeywords.manual(manualQuery))
                 val relevanceWords = relevanceWordsOf(keywords)
                 val byName = LinkedHashMap<String, SearchGalPlatform>()
                 var totalRelevant = 0
@@ -640,7 +652,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                                 ensureActive()
                                 mergePlatform(byName, p)
                                 totalRelevant = byName.values.sumOf { platform ->
-                                    platform.items.count { relevanceOf(it.name, relevanceWords) > 0 }
+                                    platform.items.count { relevanceOf(it.name, relevanceWords) == 3 }
                                 }
                                 sgPlatforms = byName.values.toList()
                             },
@@ -653,13 +665,15 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                     ensureActive()
                     platforms.forEach { mergePlatform(byName, it) }
                     totalRelevant = byName.values.sumOf { platform ->
-                        platform.items.count { relevanceOf(it.name, relevanceWords) > 0 }
+                        platform.items.count { relevanceOf(it.name, relevanceWords) == 3 }
                     }
                     sgPlatforms = byName.values.toList()
                 }
 
                 sgPlatforms = byName.values.toList()
-                if (sgPlatforms.isEmpty()) {
+                if (sgPlatforms.isNotEmpty() && failed > 0) {
+                    sgError = "部分搜索未完成，已保留找到的资源。可以重新搜索。"
+                } else if (sgPlatforms.isEmpty()) {
                     sgError = if (failed > 0) "部分聚合站请求未成功，请稍后重试或换个名称。" else buildString {
                         append("27+ 个资源站都没有找到该游戏。")
                         if (keywords.isNotEmpty()) {
@@ -671,6 +685,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                ensureActive()
                 sgError = e.message ?: "网络异常"
             } finally {
                 if (isActive) {
@@ -727,7 +742,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
     override fun resolveAndDownload(item: com.galstruo.app.data.searchgal.SearchGalItem) {
         if (netdiskResolving != null) return   // 已经在解析别的了
 
-        viewModelScope.launch {
+        resolutionJob = viewModelScope.launch {
             netdiskResolving = item.name
             netdiskError = null
             pendingLoginPan = null
@@ -788,6 +803,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                         context = appContext,
                         pageUrl = item.url,
                     )
+                    ensureActive()
                     netdiskMessage = null
 
                     if (extracted.isEmpty()) {
@@ -796,26 +812,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                             "或者这部作品在这个站只有介绍没有资源。可以点右边的「打开」用浏览器看看。"
                         return@launch
                     }
-
-                    // ---- 优先级：网盘 > 直链 > P2P > 其它 ----
-                    //
-                    // 网盘优先：项目已有完整解析器（登录态、提取码、直链转换）。
-                    // 直链第二：不用解析就能用，但常常指向站内小文件（README/封面），
-                    // 所以排在网盘后面。P2P 第三：能下但要客户端支持。
-                    // ---- 优先级：网盘 > 直链 > P2P > 其它 ----
-                    //
-                    // 网盘优先：项目已有完整解析器（登录态、提取码、直链转换）。
-                    // 直链第二：不用解析就能用，但常常指向站内小文件（README/封面），
-                    // 所以排在网盘后面。P2P 第三：能下但要客户端支持。
-                    val chosen = extracted.firstOrNull {
-                        it.kind == com.galstruo.app.data.searchgal.ResourcePageExtractor.ExtractedLink.Kind.NETDISK
-                    } ?: extracted.firstOrNull {
-                        it.kind == com.galstruo.app.data.searchgal.ResourcePageExtractor.ExtractedLink.Kind.DIRECT
-                    } ?: extracted.firstOrNull {
-                        it.kind == com.galstruo.app.data.searchgal.ResourcePageExtractor.ExtractedLink.Kind.P2P
-                    } ?: extracted.first()
-
-                    // 直链 / P2P 不经过网盘解析，直接交给下载器
+                    val chosen = chooseLink(extracted) ?: return@launch
                     if (chosen.kind !=
                         com.galstruo.app.data.searchgal.ResourcePageExtractor.ExtractedLink.Kind.NETDISK
                     ) {
@@ -830,6 +827,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                 val pwd = extractPassword(shareUrl)
                 val result = NetdiskResolver.resolve(shareUrl, pwd)
 
+                ensureActive()
                 result.fold(
                     onSuccess = { link ->
                         val name = link.fileName
@@ -888,6 +886,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                     },
                 )
             } catch (e: Exception) {
+                ensureActive()
                 val need = findNeedLogin(e)
                 if (need != null) {
                     pendingLoginPan = need.pan
@@ -896,7 +895,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                     netdiskError = e.message ?: "解析异常"
                 }
             } finally {
-                netdiskResolving = null
+                if (isActive) netdiskResolving = null
             }
         }
     }
@@ -1034,7 +1033,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
     override fun downloadKungalResource(item: com.galstruo.app.data.kungal.KungalResource) {
         if (netdiskResolving != null) return   // 已经在解析别的了
 
-        viewModelScope.launch {
+        resolutionJob = viewModelScope.launch {
             netdiskResolving = item.title
             netdiskError = null
             pendingLoginPan = null
@@ -1049,11 +1048,13 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                         // 直接用 KungalApi 抛出的可读原因（它已经把
                         // "需要登录"/"资源打不开"/"服务端异常" 分开了）。
                         // 不再套一层"拿不到链接：" —— 那会把具体原因埋掉。
+                        ensureActive()
                         netdiskError = e.message ?: "拿不到这条资源的下载链接"
                         return@launch
                     }
                 }
 
+                ensureActive()
                 if (links.isEmpty()) {
                     netdiskError = "这条资源没有可用的下载链接（可能已被删除或需要鲲galgame 登录）"
                     return@launch
@@ -1063,7 +1064,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                 val usable = links.filter {
                     com.galstruo.app.data.netdisk.NetdiskResolver.canResolve(it)
                 }
-                val target = usable.firstOrNull() ?: links.first()
+                val target = chooseShare(usable.ifEmpty { links }) ?: return@launch
 
                 // ---- 第 1.5 步：这个网盘能不能自动解析出直链 ----
                 //
@@ -1115,6 +1116,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
 
                 val result = com.galstruo.app.data.netdisk.NetdiskResolver.resolve(target, pwd)
 
+                ensureActive()
                 result.fold(
                     onSuccess = { link ->
                         val name = link.fileName
@@ -1155,6 +1157,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                 // 协程取消不是错误 —— 原样抛出去，别写成 netdiskError
                 throw e
             } catch (e: Exception) {
+                ensureActive()
                 // 这里也要过一遍 findNeedLogin：`resolve()` 之外的地方
                 // 也可能抛 NeedLoginException（例如 GuangyaResolver 直接抛），
                 // 漏掉这一步用户只会看到一句"下载失败"而不知道该去登录。
@@ -1165,7 +1168,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
                     netdiskError = e.message ?: "下载失败"
                 }
             } finally {
-                netdiskResolving = null
+                if (isActive) netdiskResolving = null
             }
         }
     }
@@ -1228,7 +1231,7 @@ class GameDetailViewModel(private val gid: Long, private val orgName: String?) :
             val d = detail ?: return emptyList()
             // 相关性过滤必须和实际搜索使用同一套别名；否则用英文/日文别名
             // 搜到的正确资源会被 UI 当成“不相关”隐藏。
-            return relevanceWordsOf(SearchKeywords.from(d) + manualQuery)
+            return relevanceWordsOf(if (manualQuery.isBlank()) SearchKeywords.from(d) else SearchKeywords.manual(manualQuery))
         }
 
     override fun clearPendingLogin() {

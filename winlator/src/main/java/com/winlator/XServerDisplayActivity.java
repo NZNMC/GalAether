@@ -132,6 +132,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private GalGamepad galPad;
     private boolean galPadEnabled;
     private String graphicsKey;
+    private volatile boolean awaitingGameWindow;
     private int graphicsMode;
     private final WinHandler winHandler = new WinHandler(this);
     private float globalCursorSpeed = 1.0f;
@@ -181,11 +182,19 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         rootFS = RootFS.find(this);
         String game = getIntent().getStringExtra("exec_path");
+        if (getIntent().hasExtra(GalAetherPcLocale.EXTRA_LOCALE) &&
+                (game == null || !game.toLowerCase(java.util.Locale.ROOT).endsWith(".exe"))) {
+            showStartupError(preloaderDialog, "没有收到启动程序", "请返回游戏库，重新选择启动程序。");
+            return;
+        }
         menu.findItem(R.id.menu_item_gal_graphics).setVisible(game != null);
         menu.findItem(R.id.menu_item_gal_pad).setVisible(game != null);
         if (game != null) {
             graphicsKey = "gal_graphics:" + game;
-            graphicsMode = preferences.getInt(graphicsKey, 0);
+            // Library trials are temporary. Never write their choice into the container.
+            int preferred = getIntent().getBooleanExtra("galaether_window", false) ? 1 : 0;
+            graphicsMode = getIntent().hasExtra("galaether_window")
+                    ? preferred : preferences.getInt(graphicsKey, 0);
             galPadEnabled = preferences.getBoolean("gal_pad:" + game, true);
         }
 
@@ -284,6 +293,19 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
             @Override
             public void onMapWindow(Window window) {
+                if (awaitingGameWindow && window.isRenderable() && window.attributes.isViewable()) {
+                    String app = window.getClassName();
+                    if ("wfm.exe".equalsIgnoreCase(app)) {
+                        // A failed WinHandler launch can open its own file manager. Only retry
+                        // at startup, never when the user opens a folder during a game.
+                        awaitingGameWindow = false;
+                        if (!winHandler.startGameFile(game)) {
+                            showStartupError(preloaderDialog, "无法打开游戏", "游戏路径过长，请移到更短的目录后重试。");
+                        }
+                    } else if (game != null && new File(game).getName().equalsIgnoreCase(app)) {
+                        awaitingGameWindow = false;
+                    }
+                }
                 if (!flags[0] && window.isRenderable() && !window.getClassName().isEmpty()) {
                     updateCursorVisibility();
                     preloaderDialog.closeOnUiThread();
@@ -312,24 +334,36 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         }
 
         Executors.newSingleThreadExecutor().execute(() -> {
+            String[] gameArguments = null;
             if (!isGenerateWineprefix()) {
                 setupWineSystemFiles();
+                if (game != null && !game.toLowerCase(java.util.Locale.ROOT).endsWith(".lnk")) {
+                    try {
+                        gameArguments = WineUtils.gameArguments(new File(game),
+                                new File(container.getRootDir(), ".wine/dosdevices"), container.drivesIterator(),
+                                (graphicsMode == 1 ? "shell," : "nogui,") + screenInfo);
+                    } catch (java.io.IOException | SecurityException e) {
+                        showStartupError(preloaderDialog, "无法启动游戏", e instanceof java.io.IOException && e.getMessage() != null
+                                ? e.getMessage() : "请检查游戏目录的读取权限。");
+                        return;
+                    }
+                }
                 if (!extractGraphicsDriverFiles()) {
-                    showGraphicsError(preloaderDialog, "图形驱动未能加载", "请检查可用空间并重新启动。若仍失败，请在设置中重新下载 PC 运行包。");
+                    showStartupError(preloaderDialog, "图形驱动未能加载", "请检查可用空间并重新启动。若仍失败，请在设置中重新下载 PC 运行包。");
                     return;
                 }
                 changeWineAudioDriver();
             }
             // Both VirGL and Gladio share textures with the surface's EGL context.
             if (!xServerView.getRenderer().awaitSurface()) {
-                showGraphicsError(preloaderDialog, "游戏画面初始化超时", "请回到前台后重新启动游戏。");
+                showStartupError(preloaderDialog, "游戏画面初始化超时", "请回到前台后重新启动游戏。");
                 return;
             }
-            if (!isFinishing() && !isDestroyed()) setupXEnvironment();
+            if (!isFinishing() && !isDestroyed()) setupXEnvironment(gameArguments);
         });
     }
 
-    private void showGraphicsError(PreloaderDialog preloaderDialog, String title, String message) {
+    private void showStartupError(PreloaderDialog preloaderDialog, String title, String message) {
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             preloaderDialog.closeOnUiThread();
@@ -456,11 +490,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             drawerLayout.closeDrawers();
             String[] choices = {"自动 · 优先 VirGL", "兼容窗口 · VirGL", "备用 · Zink", "原渲染 · Gladio"};
             new android.app.AlertDialog.Builder(this)
-                .setTitle("黑屏修复 · 仅此游戏")
-                .setSingleChoiceItems(choices, preferences.getInt(graphicsKey, 0), (dialog, which) -> {
+                .setTitle(getIntent().hasExtra("galaether_window")
+                    ? "游戏库已指定画面，改回默认后应用以下设置" : "黑屏修复 · 仅此游戏")
+                .setSingleChoiceItems(choices, graphicsMode, (dialog, which) -> {
                     preferences.edit().putInt(graphicsKey, which).apply();
                     dialog.dismiss();
-                    android.widget.Toast.makeText(this, "已保存，退出游戏再启动即可生效。", android.widget.Toast.LENGTH_LONG).show();
+                    android.widget.Toast.makeText(this, getIntent().hasExtra("galaether_window")
+                        ? "已保存，请在游戏库把启动画面改为默认。" : "已保存，退出游戏再启动即可生效。", android.widget.Toast.LENGTH_LONG).show();
                 }).setNegativeButton("取消", null).show();
         }
         else if (menuItemId == R.id.menu_item_gal_pad) {
@@ -530,15 +566,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         winHandler.stop();
         if (environment != null) environment.stopEnvironmentComponents();
 
-        Intent intent = getIntent();
-        if (intent.hasExtra("exec_path")) {
-            AppUtils.RestartApplicationOptions options = new AppUtils.RestartApplicationOptions();
-            options.containerId = container.id;
-            options.startPath = FileUtils.getDirname(intent.getStringExtra("exec_path"));
-            AppUtils.restartApplication(this, options);
-        }
-        else AppUtils.restartApplication(this);
+        // Return to GalAether, never to Winlator's container file manager.
         ForegroundService.stopSession(this);
+        AppUtils.restartApplication(this);
     }
 
     // GalAether: per-game PC language (default Japanese), see GalAetherPcLocale.
@@ -601,7 +631,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (containerDataChanged) container.saveData();
     }
 
-    private void setupXEnvironment() {
+    private void setupXEnvironment(String[] gameArguments) {
         String rootPath = rootFS.getRootDir().getPath();
         envVars.put("MESA_DEBUG", "silent");
         envVars.put("MESA_NO_ERROR", "1");
@@ -619,9 +649,15 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (container != null) {
             if (container.getHUDMode() == FrameRating.Mode.FULL.ordinal()) envVars.put("X11_WND_GPU_INFO", "1");
 
-            String desktopName = graphicsMode != 1 && (shortcut != null || getIntent().hasExtra("exec_path")) ? "nogui" : "shell";
-            String guestExecutable = "wine explorer /desktop="+desktopName+","+xServer.screenInfo+" "+getWineStartCommand();
-            guestProgramLauncherComponent.setGuestExecutable(guestExecutable);
+            if (gameArguments != null) {
+                guestProgramLauncherComponent.setGameArguments(gameArguments);
+                awaitingGameWindow = true;
+                xServerView.postDelayed(() -> awaitingGameWindow = false, 30000);
+            } else {
+                String desktopName = shortcut != null || getIntent().hasExtra("exec_path") ? "nogui" : "shell";
+                String guestExecutable = "wine explorer /desktop="+desktopName+","+xServer.screenInfo+" "+getWineStartCommand();
+                guestProgramLauncherComponent.setGuestExecutable(guestExecutable);
+            }
 
             envVars.putAll(container.getEnvVars());
             if (graphicsMode == 1) envVars.put("mesa_glthread", "false");
@@ -678,9 +714,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             envVars.putAll(overrideEnvVars);
             overrideEnvVars = null;
         }
-        environment.startEnvironmentComponents();
-
         winHandler.start();
+        environment.startEnvironmentComponents();
         envVars.clear();
         graphicsDriver = null;
         dxwrapperConfig = null;

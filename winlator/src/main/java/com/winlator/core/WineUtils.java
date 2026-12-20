@@ -248,6 +248,37 @@ public abstract class WineUtils {
         }
     }
 
+    /** Resolve against the mounted directory, not just the saved drive string. */
+    public static String[] gameArguments(File exe, File devices, Iterable<Drive> drives, String desktop) throws IOException {
+        File game = exe.getCanonicalFile();
+        String name = game.getName();
+        if (!game.isFile() || !game.canRead() || !name.toLowerCase(Locale.ROOT).endsWith(".exe") ||
+                name.equalsIgnoreCase("wfm.exe") || name.equalsIgnoreCase("winhandler.exe")) {
+            throw new IOException("请在游戏库重新选择可读取的游戏主程序。");
+        }
+        String best = null;
+        for (Drive drive : drives) {
+            File mount = new File(devices, drive.letter.toLowerCase(Locale.ROOT) + ":");
+            if (!mount.isDirectory()) continue;
+            File root = mount.getCanonicalFile();
+            if (!root.equals(new File(drive.path).getCanonicalFile()) ||
+                    !game.toPath().startsWith(root.toPath())) continue;
+            String relative = root.toPath().relativize(game.getParentFile().toPath()).toString();
+            if (relative.indexOf('\\') >= 0 || relative.indexOf(':') >= 0 ||
+                    relative.indexOf('"') >= 0 || name.indexOf('\\') >= 0 ||
+                    name.indexOf(':') >= 0 || name.indexOf('"') >= 0) {
+                throw new IOException("游戏路径含有 Windows 无法识别的字符，请更改文件名或目录名。");
+            }
+            String directory = drive.letter.toUpperCase(Locale.ROOT) + ":\\" + relative.replace('/', '\\');
+            if (best == null || directory.length() < best.length()) best = directory;
+        }
+        if (best == null) throw new IOException("电脑模式无法访问游戏目录，请检查存储权限和游戏位置。");
+        // ProcessBuilder passes these literally. Quoting or escaping them here would
+        // leave extra quotes and doubled separators in the Windows command line.
+        return new String[]{"wine", "explorer", "/desktop=" + desktop,
+                "C:\\windows\\winhandler.exe", "/dir", best, name};
+    }
+
     public static String unixToDOSPath(String unixPath, Container container) {
         String dosPath = "";
         String driveLetter = "";

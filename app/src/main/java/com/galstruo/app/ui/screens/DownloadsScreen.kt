@@ -27,6 +27,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -118,15 +120,9 @@ fun DownloadsScreen(
     // 已完成区的版本类型筛选
     var doneFilter by remember { mutableStateOf<String?>(null) }
 
-    val active = tasks.values.filter {
-        it.state == DownloadState.QUEUED || it.state == DownloadState.DOWNLOADING
-    }
-    val errorRecords = records.filter { it.state == "ERROR" && tasks[it.id]?.state !in listOf(
-        DownloadState.QUEUED, DownloadState.DOWNLOADING
-    ) }
-    val doneRecords = records.filter { it.state == "DONE" && tasks[it.id]?.state !in listOf(
-        DownloadState.QUEUED, DownloadState.DOWNLOADING
-    ) }
+    val active = tasks.values.filter { it.inProgress }
+    val errorRecords = records.filter { it.state == "ERROR" && tasks[it.id]?.inProgress != true }
+    val doneRecords = records.filter { it.state == "DONE" && tasks[it.id]?.inProgress != true }
     val shownDone = doneRecords.filter { doneFilter == null || it.typeLabel == doneFilter }
 
     Box(Modifier.fillMaxSize().background(pageBackground).contentWidthLimit(840.dp)) {
@@ -172,7 +168,7 @@ fun DownloadsScreen(
                     ScrollTitle(
                         title = "下载",
                         subtitle = buildString {
-                            if (active.isNotEmpty()) append("${active.size} 个进行中")
+                            if (active.isNotEmpty()) append("${active.size} 个任务")
                             if (doneRecords.isNotEmpty()) {
                                 if (isNotEmpty()) append(" · ")
                                 append("已完成 ${doneRecords.size} 个")
@@ -181,7 +177,7 @@ fun DownloadsScreen(
                     )
                 }
                 if (active.isNotEmpty()) {
-                    item { SectionTitle("下载中 · ${active.size}") }
+                    item { SectionTitle("下载任务 · ${active.size}") }
                     items(active, key = { it.id }) { task ->
                         ActiveRow(task, Modifier.animateItem())
                     }
@@ -239,7 +235,7 @@ fun DownloadsScreen(
     deleteTarget?.let { rec ->
         // 每次弹窗都重新查一次磁盘,不用 remember(rec) 缓存 ——
         // 用户可能刚用文件管理器删掉了文件,而 rec 对象没变。
-        val fileExists = remember(rec, deleteTarget) { DownloadManager.privateFile(rec).exists() }
+        val fileExists = remember(rec, deleteTarget) { DownloadManager.ownsPrivateFile(rec) }
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text("删除这条记录?") },
@@ -347,65 +343,43 @@ private fun ActiveRow(task: DownloadTask, modifier: Modifier = Modifier) = com.g
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(3.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // 类型标签 —— 让用户一眼分出"网盘"和"直链"
-                    Box(
-                        Modifier
-                            .clip(com.galstruo.app.ui.theme.Radius.continuous(4.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .padding(horizontal = 5.dp, vertical = 1.dp)
-                    ) {
-                        Text(
-                            task.typeLabel,
-                            style = AppText.metaTiny,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        buildString {
-                            if (task.state == DownloadState.QUEUED) {
-                                append(if (task.retryNumber > 0) "网络中断 · 等待重连" else "排队中")
-                            } else if (task.totalBytes > 0) append((task.progress * 100).toInt()).append("%")
-                            else append(formatSize(task.downloadedBytes))
-                            if (task.bytesPerSecond > 0) append(" · ").append(formatSize(task.bytesPerSecond)).append("/s")
-                            if (task.totalBytes > 0) {
-                                append(" · ")
-                                append(formatSize(task.downloadedBytes))
-                                append("/")
-                                append(formatSize(task.totalBytes))
-                            }
-                        },
-                        style = AppText.metaTiny,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                val stateLabel = when {
+                    task.archiving -> "正在归档"
+                    task.state == DownloadState.PAUSED -> "已暂停"
+                    task.retryNumber > 0 -> "等待重连"
+                    task.state == DownloadState.QUEUED -> "排队中"
+                    task.bytesPerSecond > 0 -> formatSize(task.bytesPerSecond) + "/s"
+                    else -> "正在连接"
                 }
+                Text(
+                    stateLabel + " · " + formatSize(task.downloadedBytes) +
+                        if (task.totalBytes > 0) " / " + formatSize(task.totalBytes) else "",
+                    style = AppText.metaTiny, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
-            // ---- 取消 ----
-            //
-            // ★ 修：32dp 的命中区 → 视觉仍 32dp，命中区 48dp
-            //
-            // 旧写法 `.size(32.dp).springClickable{...}` —— 可点区域只有 32dp，
-            // 而这是「取消下载」这种**必须点得准**的操作（点歪了下载继续跑）。
-            // 现在外层 48dp 命中盒包住 32dp 的视觉块。
-            //
-            // 注意 `springClickable` 放在视觉块上、还是命中盒上：
-            // 必须放命中盒上 —— 放视觉块上的话，命中区就还是 32dp。
-            Box(
-                Modifier
-                    .size(48.dp)
-                    .clip(com.kyant.shapes.RoundedRectangle(cornerRadius = 8.dp, style = com.kyant.shapes.RoundedCornerStyle.Continuous))
-                    .springClickable(pressScale = 0.86f) {
-                        DownloadManager.cancel(task.id)
+            if (!task.archiving) {
+                var confirm by remember(task.id) { mutableStateOf(false) }
+                val paused = task.state == DownloadState.PAUSED
+                IconButton(onClick = {
+                    if (paused) DownloadManager.retry(task.id) else DownloadManager.pause(task.id)
+                }) {
+                    Icon(if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                        if (paused) "继续下载" else "暂停下载", tint = MaterialTheme.colorScheme.primary)
+                }
+                IconButton(onClick = { confirm = true }) {
+                    Icon(Icons.Rounded.Close, "取消下载", Modifier.size(18.dp))
+                }
+                if (confirm) AlertDialog(
+                    onDismissRequest = { confirm = false },
+                    title = { Text("取消下载？") },
+                    text = { Text("将删除「${task.fileName}」的下载进度。想保留进度，可以先暂停。") },
+                    confirmButton = {
+                        TextButton(onClick = { confirm = false; DownloadManager.cancel(task.id) }) {
+                            Text("删除进度", color = MaterialTheme.colorScheme.error)
+                        }
                     },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Rounded.Close,
-                    contentDescription = "取消下载",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
+                    dismissButton = { TextButton(onClick = { confirm = false }) { Text("保留") } },
                 )
             }
         }

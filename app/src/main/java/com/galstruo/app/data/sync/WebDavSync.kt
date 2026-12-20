@@ -4,6 +4,9 @@ import com.galstruo.app.data.network.NetConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
+import okhttp3.RequestBody.Companion.asRequestBody
+import com.galstruo.app.data.UiSettings
+import com.galstruo.app.data.library.SaveVault
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -41,6 +44,21 @@ object WebDavSync {
     }
 
     /** 地址统一补全:填的是文件夹就拼上文件名,填完整文件路径就直接用 */
+    /** 由玩家逐次确认。二进制存档与设置备份分开，拉取只新增快照。 */
+    internal fun relay(settings: UiSettings, game: String, vault: SaveVault, upload: String?) {
+        val url = fileUrl(settings.webdavUrl).removeSuffix(FILE_NAME)
+        require(url.startsWith("https://", true) && settings.webdavUser.isNotBlank()) { "请先在我的页面配置 HTTPS WebDAV" }
+        val code = java.util.UUID.nameUUIDFromBytes(game.toByteArray())
+        val builder = Request.Builder().url(url + "GalAether-save-$code.zip")
+            .header("Authorization", Credentials.basic(settings.webdavUser, settings.webdavPassword))
+        val req = if (upload == null) builder.get() else builder.put(vault.outgoing(upload).asRequestBody())
+        currentClient().newBuilder().followRedirects(false).followSslRedirects(false).build()
+            .newCall(req.build()).execute().use { response ->
+                check(response.isSuccessful) { if (response.code == 404) "未找到同名游戏的接力存档" else "接力失败 · HTTP ${response.code}" }
+                if (upload == null) vault.receive(checkNotNull(response.body).byteStream())
+            }
+    }
+
     private fun fileUrl(url: String): String {
         val base = url.trim().trimEnd('/')
         return if (base.endsWith(FILE_NAME)) base else "$base/$FILE_NAME"

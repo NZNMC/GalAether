@@ -299,6 +299,7 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
         }
     }
     val glassActive = uiSettings.glassEnabled && !uiSettings.tabletMode && currentRoute in bottomRoutes
+    val homeScope = rememberCoroutineScope()
     val catalog: HomeViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val motion = uiSettings.animationsEnabled
     // 字体大小:只放大文字,布局间距不变
@@ -479,6 +480,10 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
             )
             return@CompositionLocalProvider
         }
+        val updates: com.galstruo.app.ui.components.AppUpdateViewModel =
+            androidx.lifecycle.viewmodel.compose.viewModel()
+        com.galstruo.app.ui.components.AppUpdateDialogHost(updates, settings, uiSettings.skippedVersion)
+
         // 仅为实际显示的手机玻璃底栏分配离屏图层。底栏本身不参与录制。
         val glassBackdrop = if (glassActive) {
             com.kyant.backdrop.backdrops.rememberLayerBackdrop()
@@ -596,6 +601,7 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                     composable("home") {
                         HomeScreen(
                             homeViewModel = catalog,
+                            onPinGenres = { keys -> homeScope.launch { settings.setPinnedGenres(keys) } },
                             onOpenNews = { navController.navigate("androidNews") },
                             onOpenGame = { navController.navigateToGame(it) },
                             onOpenKungalLogin = { navController.navigate("kungalLogin") },
@@ -696,7 +702,9 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                                     ).show()
                                 } else {
                                     // 成功不打扰；缺 PC 运行包弹下载对话框；其他失败 Toast 说原因
-                                    com.galstruo.app.ui.components.launchGameFromUi(context, path)
+                                    com.galstruo.app.ui.components.launchGameFromUi(
+                                        context, path, entry = entry,
+                                    )
                                 }
                             },
                         )
@@ -772,6 +780,8 @@ fun GalStoreApp(settings: SettingsStore, uiSettings: UiSettings) {
                     }
                     composable("theme") {
                         ThemeSettingsScreen(
+                            checkingUpdate = updates.manual,
+                            checkUpdate = updates::checkManually,
                             settings = settings,
                             uiSettings = uiSettings,
                             onBack = { navController.popBackStack() },

@@ -88,6 +88,7 @@ data class UiSettings(
     val componentSizes: Map<String, Int> = emptyMap(),
     val listStyle: ListStyle = ListStyle.ROW,  // 列表形态
     val animationsEnabled: Boolean = true,     // 界面动画开关
+    val pinnedGenres: List<String> = emptyList(),
     val showHomeDaily: Boolean = true,   // 首页区块:今日推荐
     val showHomeHot: Boolean = true,     // 首页区块:热门经典
     val showHomeForYou: Boolean = true,  // 首页区块:猜你喜欢
@@ -380,6 +381,7 @@ class SettingsStore(private val context: Context) {
             }.toMap(),
             listStyle = enumOr<ListStyle>(p[KEY_LIST_STYLE], ListStyle.ROW),
             animationsEnabled = p[KEY_ANIMATIONS_ENABLED] ?: true,
+            pinnedGenres = p[KEY_PINNED_GENRES].orEmpty().split(',').filter { it.isNotBlank() }.distinct().take(4),
             showHomeDaily = p[KEY_SHOW_HOME_DAILY] ?: p[KEY_SHOW_HOME_LATEST] ?: true,
             showHomeHot = p[KEY_SHOW_HOME_HOT] ?: true,
             showHomeForYou = p[KEY_SHOW_HOME_FORYOU] ?: true,
@@ -539,6 +541,10 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setAnimationsEnabled(on: Boolean) {
         context.dataStore.edit { it[KEY_ANIMATIONS_ENABLED] = on }
+    }
+
+    suspend fun setPinnedGenres(keys: List<String>) {
+        context.dataStore.edit { it[KEY_PINNED_GENRES] = keys.distinct().take(4).joinToString(",") }
     }
 
     suspend fun setShowHomeDaily(on: Boolean) {
@@ -721,6 +727,7 @@ class SettingsStore(private val context: Context) {
             it[KEY_FONT_SIZE] = s.fontSize.name
             it[KEY_LIST_STYLE] = s.listStyle.name
             it[KEY_ANIMATIONS_ENABLED] = s.animationsEnabled
+            it[KEY_PINNED_GENRES] = s.pinnedGenres.distinct().take(4).joinToString(",")
             it[KEY_SHOW_HOME_DAILY] = s.showHomeDaily
             it[KEY_SHOW_HOME_HOT] = s.showHomeHot
             it[KEY_SHOW_HOME_FORYOU] = s.showHomeForYou
@@ -807,6 +814,7 @@ class SettingsStore(private val context: Context) {
         // 旧 list_style 可能是以前留下的 GRID。升级后默认单行，只有重新指定布局才覆盖它。
         val KEY_LIST_STYLE = stringPreferencesKey("library_default_layout")
         val KEY_ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
+        val KEY_PINNED_GENRES = stringPreferencesKey("home_pinned_genres")
         val KEY_SHOW_HOME_DAILY = booleanPreferencesKey("show_home_daily")
         val KEY_SHOW_HOME_HOT = booleanPreferencesKey("show_home_hot")
         val KEY_SHOW_HOME_FORYOU = booleanPreferencesKey("show_home_for_you")

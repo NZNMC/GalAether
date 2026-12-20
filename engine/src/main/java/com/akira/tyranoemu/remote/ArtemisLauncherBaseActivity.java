@@ -130,7 +130,7 @@ public abstract class ArtemisLauncherBaseActivity extends com.ies_net.artemis.Ar
         DoubleBackExit.handleBack(this, this::exitFromBack);
     }
 
-    private void exitFromBack() {
+    public final void exitFromBack() {
         userRequestedFinish = true;
         super.onBackPressed();
     }

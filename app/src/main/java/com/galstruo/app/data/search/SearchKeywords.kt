@@ -126,6 +126,13 @@ object SearchKeywords {
         return variants(out, names)
     }
 
+    /** Keep the exact query first. Only retry distinct spelling variants. */
+    fun manual(query: String): List<String> {
+        val exact = query.trim()
+        if (exact.isEmpty()) return emptyList()
+        return (listOf(exact) + from(listOf(exact))).distinctBy { it.lowercase() }.take(4)
+    }
+
     private fun variants(original: Set<String>, raw: List<String?>): List<String> {
         val names = original.filter { it.isNotBlank() }
         val variants = raw.filterNotNull().flatMap { title ->
@@ -136,7 +143,15 @@ object SearchKeywords {
         // 两种正式名称优先。把简短主标题放进聚合站的前三次请求。
         val short = raw.filterNotNull().map { stripSubtitle(it).clean() }
             .firstOrNull { it.isNotEmpty() && it !in names.take(2) }
-        return (names.take(2) + listOfNotNull(short) + names.drop(2) + variants)
+        val alternate = raw.filterNotNull().flatMap { title ->
+            val normalized = java.text.Normalizer.normalize(title, java.text.Normalizer.Form.NFKC)
+            val plain = normalized.replace(Regex("""【[^】]*】|\[(?:汉化|中文|PC|安卓|官中|简中)[^]]*]"""), " ")
+                .replace(Regex("""\s+"""), " ").trim()
+            val parts = plain.split(Regex("""\s*(?:[／/|｜]|又名[:：]?)\s*"""))
+            val compact = plain.replace(Regex("""[^\p{L}\p{N}]"""), "")
+            parts.map { it.clean() } + compact
+        }.filter { it.length >= 2 }
+        return (names.take(2) + listOfNotNull(short) + names.drop(2) + alternate + variants)
             .distinctBy { it.lowercase() }.take(MAX_KEYWORDS)
     }
 

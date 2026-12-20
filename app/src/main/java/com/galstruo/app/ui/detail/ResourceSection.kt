@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
@@ -189,6 +190,7 @@ fun ResourceSection(
     var typeFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var linksFor by remember { mutableStateOf<KungalResource?>(null) }
     var customName by rememberSaveable { mutableStateOf("") }
+    var draftName by rememberSaveable { mutableStateOf("") }
     var editing by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.fillMaxWidth()) {
@@ -207,10 +209,11 @@ fun ResourceSection(
             typeFilter = null
             followHits = true
             editing = false
-            vm.searchAll(customName)
+            customName = draftName.trim()
+        vm.searchAll(customName)
         }
         SectionHeader("资源") {
-            IconButton(onClick = { editing = !editing }) {
+            IconButton(onClick = { draftName = customName; editing = !editing }) {
                 Icon(if (editing) Icons.Rounded.Close else Icons.Rounded.Edit,
                     if (editing) "收起关键词" else "用别名或简称搜索",
                     tint = MaterialTheme.colorScheme.primary)
@@ -223,7 +226,7 @@ fun ResourceSection(
         }
         if (editing) {
             androidx.compose.material3.OutlinedTextField(
-                value = customName, onValueChange = { customName = it.take(100) },
+                value = draftName, onValueChange = { draftName = it.take(100) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Sp.gutter), singleLine = true,
                 shape = com.galstruo.app.ui.theme.Radius.continuous(18.dp),
                 label = { Text("别名或简称") }, placeholder = { Text("留空自动匹配") },
@@ -237,7 +240,7 @@ fun ResourceSection(
                 Text(customName, modifier = Modifier.weight(1f, fill = false), maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall)
-                IconButton(onClick = { customName = ""; if (!busy) submit() }) {
+                IconButton(onClick = { draftName = ""; submit() }) {
                     Icon(Icons.Rounded.Close, "恢复默认搜索", Modifier.size(16.dp))
                 }
             }
@@ -298,6 +301,31 @@ fun ResourceSection(
     }
 
     // ---- 网盘链接弹窗 ----
+    vm.linkChoice?.let { prompt ->
+        val cancel = { prompt.answer.complete(null); Unit }
+        AlertDialog(
+            onDismissRequest = cancel,
+            shape = com.galstruo.app.ui.theme.Radius.continuous(28.dp),
+            title = { Text("选择下载链接", style = AppText.section) },
+            text = {
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                    items(prompt.options.size) { index ->
+                        val option = prompt.options[index]
+                        val path = option.url.substringBefore('?').substringBefore('#').removePrefix("https://").removePrefix("http://")
+                        Column(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                            .springClickable { prompt.answer.complete(option) }.padding(vertical = 10.dp)) {
+                            Text("${index + 1} · ${option.kind.display}  ${option.label.takeUnless { it == option.url }.orEmpty()}",
+                                style = AppText.body, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(path.takeLast(90), style = AppText.metaTiny,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = cancel) { Text("取消") } },
+        )
+    }
     linksFor?.let { res ->
         NetdiskLinksDialog(res = res, onDismiss = { linksFor = null })
     }
@@ -493,6 +521,10 @@ private fun ShinnkuRow(file: ShinnkuFile, vm: ResourceSourceState, task: Downloa
                 Text("下载", style = AppText.button)
             }
 
+            task.archiving -> Text("正在归档", style = AppText.button)
+            task.state == DownloadState.PAUSED -> androidx.compose.material3.TextButton(onClick = { DownloadManager.retry(task.id) }) {
+                Text("继续", style = AppText.button)
+            }
             task.state == DownloadState.DONE -> Button(
                 onClick = { vm.onDownloadDone(file, task) },
                 shape = Radius.chipShape,
@@ -503,8 +535,8 @@ private fun ShinnkuRow(file: ShinnkuFile, vm: ResourceSourceState, task: Downloa
                 shape = Radius.chipShape,
             ) { Text("重试", style = AppText.button) }
 
-            else -> IconButton(onClick = { DownloadManager.cancel(task.id) }) {
-                Icon(Icons.Rounded.Close, contentDescription = "取消下载")
+            else -> IconButton(onClick = { DownloadManager.pause(task.id) }) {
+                Icon(Icons.Rounded.Pause, contentDescription = "暂停下载")
             }
         }
     }

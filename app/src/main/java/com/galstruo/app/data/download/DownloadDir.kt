@@ -107,42 +107,7 @@ object DownloadDir {
                 return null
             }
 
-            // ============================================================
-            // 同名文件处理：先删旧的，不要生成「file (1).zip」
-            // ============================================================
-            //
-            // ## 为什么必须先删
-            // SAF 的 `createFile` 在目标目录已有同名文件时**不会覆盖**，
-            // 而是自动改名成 `file (1).zip` / `file (2).zip`。
-            //
-            // 用户反复下载同一个游戏就会累积一堆副本，
-            // 而且他不知道哪个是最新的 —— 更糟的是旧副本可能是
-            // 上一次下载失败留下的截断文件。
-            //
-            // ## 为什么敢直接删
-            // 这个目录是用户专门给本应用选的下载落点，
-            // 里面同名文件必然是上次下载的结果，覆盖是预期行为。
-            // 如果用户在里面放了别的同名文件……那本来也会被 createFile
-            // 改名，行为不会更好。
-            //
-            // ## 删不掉的怎么办
-            // 有些 provider 不允许删除（只读挂载等）。这时**继续复制**，
-            // 只是会生成带序号的文件 —— 比直接失败好，用户至少拿到了文件。
-            try {
-                val existing = tree.findFile(src.name)
-                if (existing != null && existing.isFile) {
-                    val deleted = existing.delete()
-                    if (!deleted) {
-                        AppLog.w(
-                            "目标目录已有同名文件但删不掉（${src.name}），" +
-                                "接下来会生成带序号的新文件"
-                        )
-                    }
-                }
-            } catch (e: Exception) {
-                AppLog.w("检查同名文件失败：${src.name}", e)
-            }
-
+            // Let the document provider allocate a distinct name. Keep existing files intact.
             created = tree.createFile("application/octet-stream", src.name)
             if (created == null) {
                 AppLog.w("在所选目录里创建文件失败：${src.name}")

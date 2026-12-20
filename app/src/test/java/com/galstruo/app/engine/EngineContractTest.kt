@@ -43,6 +43,21 @@ class EngineContractTest {
      * `「${engine.displayName}」引擎暂未接入` —— 如果是空的，
      * 用户看到的就是「「」引擎暂未接入」，完全不知道是什么。
      */
+    @Test fun preparingOneGameRejectsAnotherAndPropagatesFailure() = kotlinx.coroutines.runBlocking {
+        val busy = java.util.concurrent.atomic.AtomicBoolean()
+        val launched = mutableListOf<String>()
+        val failed = EngineDispatcher.preparePcLaunch<String>(busy, {
+            val duplicate = EngineDispatcher.preparePcLaunch(busy, { "wrong.exe" }) { launched += it }
+            assertTrue(duplicate is EngineDispatcher.LaunchOutcome.Failed)
+            error("missing container")
+        }) { launched += it }
+        assertTrue(failed is EngineDispatcher.LaunchOutcome.Failed)
+        assertTrue(launched.isEmpty())
+        val next = EngineDispatcher.preparePcLaunch(busy, { "correct.exe" }) { launched += it }
+        assertEquals(EngineDispatcher.LaunchOutcome.Started, next)
+        assertEquals(listOf("correct.exe"), launched)
+    }
+
     @Test
     fun `每个引擎类型都有显示名和缩写`() {
         EngineType.entries.forEach { engine ->

@@ -26,6 +26,7 @@
 
     <application
         android:name=".GalAetherApp"
+        android:networkSecurityConfig="@xml/local_game_network"
         android:requestLegacyExternalStorage="true"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"

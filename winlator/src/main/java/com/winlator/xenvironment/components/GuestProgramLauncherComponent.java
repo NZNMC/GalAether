@@ -25,6 +25,7 @@ import java.util.List;
 
 public class GuestProgramLauncherComponent extends EnvironmentComponent {
     private String guestExecutable;
+    private String[] gameArguments;
     private static int pid = -1;
     private EnvVars envVars;
     private String box64Preset = Box64Preset.CONSERVATIVE;
@@ -65,6 +66,11 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
 
     public void setGuestExecutable(String guestExecutable) {
         this.guestExecutable = guestExecutable;
+        this.gameArguments = null;
+    }
+
+    public void setGameArguments(String[] arguments) {
+        gameArguments = arguments;
     }
 
     public EnvVars getEnvVars() {
@@ -81,6 +87,14 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
 
     public void setBox64Preset(String box64Preset) {
         this.box64Preset = box64Preset;
+    }
+
+    String[] commandArguments(File rootDir) {
+        String[] args = gameArguments != null ? gameArguments : ProcessHelper.splitCommand(guestExecutable);
+        String[] command = new String[args.length + 1];
+        command[0] = rootDir + "/usr/local/bin/box64";
+        System.arraycopy(args, 0, command, 1, args.length);
+        return command;
     }
 
     private int execGuestProgram() {
@@ -105,8 +119,8 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         File shmDir = new File(rootDir, "/tmp/shm");
         if (!shmDir.isDirectory()) shmDir.mkdirs();
 
-        String command = rootDir+"/usr/local/bin/box64 "+guestExecutable;
-
+        // Paths in a direct game launch are already individual argv entries.
+        String[] command = commandArguments(rootDir);
         return ProcessHelper.exec(command, envVars, rootDir, (status) -> {
             synchronized (lock) {
                 pid = -1;

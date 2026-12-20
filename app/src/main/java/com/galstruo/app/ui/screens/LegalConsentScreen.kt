@@ -161,7 +161,7 @@ fun LegalConsentScreen(
                 )
                 Spacer(Modifier.height(Sp.tight))
                 Text(
-                    "以下条款说明本应用是什么、不做什么，以及你使用时的权利与责任。" +
+                    "同意后，应用会在启动时联网检查新版本，确认下载后才获取安装包。" +
                         "请滑动到全部内容末尾后勾选同意。",
                     style = AppText.meta,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

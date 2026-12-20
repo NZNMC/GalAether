@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import com.galstruo.app.ui.theme.AppText
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -38,29 +41,37 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun PcExePicker(game: LibraryEntry, onDismiss: () -> Unit) {
+internal fun LaunchFilePicker(game: LibraryEntry, xp3: Boolean, onDismiss: () -> Unit) {
     val root = game.localPath ?: return
-    var folder by rememberSaveable(root) { mutableStateOf("") }
-    var selected by rememberSaveable(root) { mutableStateOf(game.pcExe) }
-    val automatic by produceState<String?>(null, root) {
+    val extension = if (xp3) "xp3" else "exe"
+    val currentChoice = if (xp3) game.krXp3 else game.pcExe
+    var folder by rememberSaveable(root, xp3) { mutableStateOf(currentChoice?.substringBeforeLast('/', "").orEmpty()) }
+    var selected by rememberSaveable(root, xp3) { mutableStateOf(currentChoice) }
+    val automatic by produceState<String?>(null, root, xp3) {
         value = withContext(Dispatchers.IO) {
             val base = File(root)
-            GameScanner.pickPcExe(base)?.relativeTo(base)?.path
+            val pick = if (xp3) GameScanner.pickKrEntry(base) else GameScanner.pickPcExe(base)
+            pick?.takeUnless { it == base }?.relativeTo(base)?.path
         }
     }
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = Radius.continuous(28.dp),
-        title = { Text("选择启动程序") },
+        title = { Text(if (xp3) "选择启动 XP3" else "选择启动 EXE", style = AppText.section) },
         text = {
             Column {
-                Text(
-                    selected?.let { "电脑模式 · $it" } ?: automatic?.let { "自动选择 · $it" } ?: "请指定游戏主程序",
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 3, overflow = TextOverflow.Ellipsis,
-                )
-                TextButton(onClick = { selected = null }, enabled = selected != null) {
-                    Text("恢复自动选择")
+                Row(
+                    Modifier.fillMaxWidth().selectable(selected == null, role = Role.RadioButton) {
+                        selected = null
+                    }.heightIn(min = 56.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected == null, onClick = null, modifier = Modifier.size(24.dp))
+                    Text("自动选择", Modifier.padding(start = 12.dp), style = AppText.body)
+                    automatic?.let {
+                        Text(it, Modifier.padding(start = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
                 HorizontalDivider()
                 key(folder) {
@@ -72,7 +83,7 @@ internal fun PcExePicker(game: LibraryEntry, onDismiss: () -> Unit) {
                                 if (!current.toPath().startsWith(base.toPath())) return@runCatching emptyList()
                                 current.listFiles().orEmpty().mapNotNull { file ->
                                     val directory = file.isDirectory
-                                    if (!directory && !(file.isFile && file.extension.equals("exe", true))) return@mapNotNull null
+                                    if (!directory && !(file.isFile && file.extension.equals(extension, true))) return@mapNotNull null
                                     if (!file.canRead() || file.canonicalFile != file) return@mapNotNull null
                                     file.name to directory
                                 }.sortedWith(compareBy({ it.second }, { it.first.lowercase() }))
@@ -86,23 +97,24 @@ internal fun PcExePicker(game: LibraryEntry, onDismiss: () -> Unit) {
                     }
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
                         if (entries.isNullOrEmpty()) item {
-                            Text(if (entries == null) "正在查找…" else "这里没有可选的程序或文件夹",
+                            Text(if (entries == null) "正在查找…" else "没有可选的 .$extension 文件或文件夹",
                                 modifier = Modifier.padding(vertical = 18.dp))
                         }
                         items(entries.orEmpty(), key = { it.first }) { (name, directory) ->
                             val relative = if (folder.isEmpty()) name else "$folder/$name"
                             Row(
-                                Modifier.fillMaxWidth().clickable {
-                                    if (directory) folder = relative else selected = relative
-                                }.heightIn(min = 52.dp),
+                                Modifier.fillMaxWidth().heightIn(min = 52.dp).then(
+                                    if (directory) Modifier.clickable { folder = relative }
+                                    else Modifier.selectable(relative == selected, role = Role.RadioButton) { selected = relative }
+                                ),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 if (directory) Icon(Icons.Rounded.FolderOpen, "文件夹",
                                     Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
                                 else RadioButton(selected = relative == selected, onClick = null, modifier = Modifier.size(24.dp))
-                                Text(if (automatic == relative) "$name  ·  推荐" else name,
+                                Text(name,
                                     Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
-                                    style = MaterialTheme.typography.bodyLarge)
+                                    style = AppText.body)
                             }
                         }
                     }
@@ -110,8 +122,9 @@ internal fun PcExePicker(game: LibraryEntry, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                LibraryStore.setPcExe(game.gid, selected)
+            TextButton(enabled = selected != currentChoice || selected != null, onClick = {
+                if (xp3) LibraryStore.setKrXp3(game.gid, selected)
+                else LibraryStore.setPcExe(game.gid, selected)
                 onDismiss()
             }) { Text("保存") }
         },

@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.lifecycleScope
+import com.galstruo.app.data.library.resumeSaveSessions
 import com.core.engine.LaunchContract
 import com.galstruo.app.data.SettingsStore
 import com.galstruo.app.data.ThemeMode
@@ -44,6 +45,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         com.galstruo.app.data.download.DownloadManager.restartIfPending()
+        resumeSaveSessions()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -128,10 +130,12 @@ class MainActivity : ComponentActivity() {
                     raw = raw,
                     inLibrary = { libraryGidForPath(it) != null },
                     isDirectory = { File(it).isDirectory },
-                    hasPcExe = { GameScanner.hasPcExe(File(it)) },
+                    hasPcExe = { path ->
+                        val selected = libraryGidForPath(path)?.let { LibraryStore.find(it)?.pcExe }
+                        if (selected != null) GameScanner.selectedPcExe(File(path), selected) != null
+                        else GameScanner.hasPcExe(File(path))
+                    },
                 )
-                // 记住这次的选择：以后在游戏库点「开始游戏」直接用电脑模式
-                ok?.let { p -> libraryGidForPath(p)?.let { LibraryStore.setRunMode(it, RunMode.PC) } }
                 ok
             }
             if (path == null) {

@@ -2,6 +2,26 @@
 
 [下载最新正式版](https://github.com/NZNMC/GalAether/releases/latest) · [全部版本](https://github.com/NZNMC/GalAether/releases)
 
+## [1.8.1](https://github.com/NZNMC/GalAether/releases/tag/v1.8.1)
+
+### 游戏内操作
+
+- 安卓引擎里点右侧小钟，选择「退出游戏」。退出前请先在游戏中存档，收起工具后仍可点小钟重新打开。
+- 新增嵌字翻译，适用于 RPG Maker MV/MZ、Tyrano 的标准对白和部分文字选项。支持本机词典、系统日中翻译及自选在线服务。PC 模式和吉里吉里可使用看图翻译。
+- 新增游戏空间、存档快照、分支记录、文件检查和存档接力。快照仅备份已识别的存档文件，无法恢复未存档的剧情。
+
+### 启动与更新
+
+- 改进电脑模式启动和 EXE 选择，吉里吉里支持手动指定 XP3。遇到启动问题可到游戏库试用「兼容性助手」。
+- 完成引导后，每次启动自动检查新版本。可选「稍后」或「跳过此版本」，确认后才下载。隐私说明已更新，首次打开需要重新确认。
+- 调整首页配色和游戏库运行设置，改进资源搜索及下载恢复。
+
+### 使用提示
+
+请下载 **GalAether-1.8.1.apk**，支持 Android 8.0 及以上的 ARM64 设备。从 1.8 升级可直接覆盖安装，建议先另存重要存档。系统翻译取决于设备是否提供模型。在线翻译需自己配置服务，可能收费。游戏兼容性和存档位置因作品而异。
+
+[游戏空间与翻译说明](https://github.com/NZNMC/GalAether/blob/v1.8.1/docs/GAME_SPACE.md) · [Windows 存档接力工具](https://github.com/NZNMC/GalAether/blob/v1.8.1/tools/GalAetherRelay.pyw) · [词典示例](https://github.com/NZNMC/GalAether/blob/v1.8.1/docs/GalAether-嵌字词典示例.json)
+
 ## [1.8](https://github.com/NZNMC/GalAether/releases/tag/v1.8)
 
 ### 游戏库与游玩

@@ -3,6 +3,14 @@ package com.galstruo.app.ui.screens
 import com.galstruo.app.ui.kit.contentWidthLimit
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,6 +82,7 @@ import androidx.compose.runtime.setValue
 
 @Composable
 fun HomeScreen(
+    onPinGenres: (List<String>) -> Unit,
     onOpenNews: () -> Unit,
     onOpenGame: (GameItem) -> Unit,
     onOpenKungalLogin: () -> Unit,
@@ -272,7 +281,7 @@ fun HomeScreen(
                 }
             }
 
-            item(key = "genres") { HomeGenres(onOpenChannel) }
+            item(key = "genres") { HomeGenres(uiSettings.pinnedGenres, onPinGenres, onOpenChannel) }
             if (uiSettings.showHomeDaily && releases.isNotEmpty()) {
                 item(key = "releases") {
                     androidx.compose.runtime.key(releaseOffset) {
@@ -719,27 +728,88 @@ private fun HomeHouseChip(
 }
 
 @Composable
-private fun HomeGenres(open: (String, String) -> Unit) = com.galstruo.app.ui.SizedPart("类型卡片") {
+private fun HomeGenres(
+    pinned: List<String>,
+    save: (List<String>) -> Unit,
+    open: (String, String) -> Unit,
+) = com.galstruo.app.ui.SizedPart("类型卡片") {
     val genres = remember {
-        listOf(
+        linkedMapOf(
             "school" to "学园", "purelove" to "纯爱", "fantasy" to "奇幻", "daily" to "日常",
             "mystery" to "悬疑", "scifi" to "科幻", "tearjerker" to "催泪", "yuri" to "百合",
             "historical" to "历史", "harem" to "后宫", "utsute" to "郁系",
         )
     }
+    val favorites = remember(pinned) { pinned.filter { it in genres } }
+    val order = remember(favorites) { (favorites + genres.keys).distinct() }
+    var draft by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    val edit = { draft = favorites }
+    // 顺序改变后回到开头，避免 LazyRow 把之前的首个可见分类继续锚定在左边。
+    val state = androidx.compose.runtime.key(favorites) { rememberLazyListState() }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // 留出下一张的边缘，提示还可横滑。大字号时允许卡片随文字加宽。
         val cardWidth = ((maxWidth - 60.dp) / 4).coerceIn(66.dp, 104.dp)
+        val chip = Modifier.padding(vertical = 7.dp).widthIn(min = cardWidth).clip(Radius.continuous(10.dp))
         LazyRow(
+            state = state,
             contentPadding = PaddingValues(horizontal = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(genres, key = { it.first }) { (key, label) ->
-                GenreLabel(label, Modifier.padding(vertical = 7.dp)
-                    .widthIn(min = cardWidth).clip(Radius.continuous(10.dp))
-                    .springClickable(pressScale = 0.95f) { open(key, label) })
+            items(order, key = { it }) { key ->
+                val label = genres.getValue(key)
+                GenreLabel(label, chip.springClickable(
+                    pressScale = 0.95f,
+                    onLongClickLabel = "编辑常用分类",
+                    onLongClick = edit,
+                    onClick = { open(key, label) },
+                ))
+            }
+            item(key = "manage") {
+                GenreLabel("管理", chip.springClickable(pressScale = 0.95f, onClick = edit))
             }
         }
+    }
+    draft?.let { selected ->
+        AlertDialog(
+            onDismissRequest = { draft = null },
+            shape = Radius.continuous(28.dp),
+            containerColor = com.galstruo.app.ui.components.panelColor,
+            title = { Text("常用分类", style = AppText.section) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("按选择顺序排在最前，最多 4 个", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // 为序号预留固定宽度，避免连续勾选时整行按钮换位。
+                    val labelWidth = with(androidx.compose.ui.platform.LocalDensity.current) { 48.sp.toDp() }
+                    FlowRow(Modifier.fillMaxWidth().padding(top = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        genres.forEach { (key, label) ->
+                            val index = selected.indexOf(key)
+                            FilterChip(
+                                selected = index >= 0,
+                                enabled = index >= 0 || selected.size < 4,
+                                onClick = { draft = if (index >= 0) selected - key else selected + key },
+                                label = {
+                                    Text(if (index < 0) label else "${index + 1}  $label",
+                                        Modifier.width(labelWidth), textAlign = TextAlign.Center)
+                                },
+                                shape = Radius.continuous(12.dp),
+                            )
+                        }
+                    }
+                    TextButton(onClick = { draft = emptyList() }, enabled = selected.isNotEmpty()) {
+                        Text("恢复默认")
+                    }
+                }
+            },
+            dismissButton = { TextButton(onClick = { draft = null }) { Text("取消") } },
+            confirmButton = {
+                Button(onClick = {
+                    save(selected)
+                    state.requestScrollToItem(0)
+                    draft = null
+                }) { Text("完成") }
+            },
+        )
     }
 }
 
@@ -747,7 +817,10 @@ private fun HomeGenres(open: (String, String) -> Unit) = com.galstruo.app.ui.Siz
 internal fun GenreLabel(label: String, modifier: Modifier = Modifier) {
     Box(
         modifier.heightIn(min = 34.dp)
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), Radius.continuous(10.dp))
+            .background(
+                MaterialTheme.colorScheme.surfaceContainerLow,
+                Radius.continuous(10.dp),
+            )
             .padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {

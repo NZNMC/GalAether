@@ -2,6 +2,8 @@ package com.galstruo.app.engine
 
 import android.content.Context
 import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.core.nativeplugin.NativePluginInstallState
 import com.core.nativeplugin.NativePluginManager
 import com.galstruo.app.engine.plugin.EnginePluginBootstrap
@@ -77,7 +79,7 @@ object EngineDispatcher {
      * @param rootUri 用户选择的 SAF 根 URI 字符串。用于存档隔离和
      *        「重新授权」提示。没有就传 `Uri.fromFile(gameDir).toString()`
      */
-    fun scanAndLaunch(
+    suspend fun scanAndLaunch(
         context: Context,
         gameDir: File,
         rootUri: String = Uri.fromFile(gameDir).toString(),
@@ -88,6 +90,8 @@ object EngineDispatcher {
         // 电脑模式「画面居中放大」：true = 把小窗口游戏放大并居中（默认）
         pcCenterScale: Boolean = true,
         pcExe: String? = null,
+        krXp3: String? = null,
+        pcWindowed: Boolean? = null,
     ): LaunchOutcome {
         if (!gameDir.isDirectory) {
             return LaunchOutcome.InvalidPath("目录不存在或无法访问：${gameDir.absolutePath}")
@@ -109,18 +113,34 @@ object EngineDispatcher {
                     null,
                 )
             val forced = GameScanner.ScanResult(EngineType.PC, 60, exe.absolutePath, gameDir.name)
-            return launch(context, forced, gameDir, rootUri, pcLocale, pcCenterScale)
+            return launch(context, forced, gameDir, rootUri, pcLocale, pcCenterScale, pcWindowed)
         }
-        val result = GameScanner.scan(gameDir)
+        if (mode == com.galstruo.app.data.library.RunMode.ANDROID && krXp3 != null) {
+            val file = GameScanner.selectedLaunchFile(gameDir, krXp3, "xp3")
+                ?: return LaunchOutcome.InvalidPath("指定的 XP3 已失效，请在「运行设置」中重新选择。")
+            val parent = file.parentFile ?: return LaunchOutcome.InvalidPath("无法访问 XP3 所在的目录")
+            val forced = GameScanner.ScanResult(EngineType.KIRIKIRI, 100, file.name, gameDir.name)
+            return launch(context, forced, parent,
+                if (parent == gameDir) rootUri else Uri.fromFile(parent).toString(), pcLocale, pcCenterScale)
+        }
+        val result = withContext(Dispatchers.IO) { GameScanner.scan(gameDir) }
+        if (result.engine == EngineType.KIRIKIRI) {
+            val entry = withContext(Dispatchers.IO) { GameScanner.pickKrEntry(gameDir) }
+            if (entry == null) {
+                return LaunchOutcome.InvalidPath("未找到 startup.tjs，请在「运行设置」手动选择启动 XP3。")
+            }
+            val target = if (entry == gameDir) "DIR" else entry.name
+            return launch(context, result.copy(launchTarget = target), gameDir, rootUri, pcLocale, pcCenterScale)
+        }
         if (mode == com.galstruo.app.data.library.RunMode.ANDROID && result.engine == EngineType.PC) {
             // 用户指定只用安卓引擎：认不出就说清楚，不偷偷走电脑模式
             return LaunchOutcome.Failed(
                 "运行方式是「安卓引擎」，但自带的安卓引擎认不出这个游戏。" +
-                    "可以在游戏库长按这个游戏，把运行方式改成「自动」或「电脑模式」",
+                    "可以在游戏库点开「运行设置」，把运行方式改成「自动」或「电脑模式」",
                 null,
             )
         }
-        return launch(context, result, gameDir, rootUri, pcLocale, pcCenterScale)
+        return launch(context, result, gameDir, rootUri, pcLocale, pcCenterScale, pcWindowed)
     }
 
     /**
@@ -129,13 +149,14 @@ object EngineDispatcher {
      * [EngineType.UNKNOWN] 时返回 [LaunchOutcome.UnknownEngine] ——
      * 交给 UI 弹引擎选择列表。
      */
-    fun launch(
+    suspend fun launch(
         context: Context,
         result: GameScanner.ScanResult,
         gameDir: File,
         rootUri: String,
         pcLocale: String? = null,
         pcCenterScale: Boolean = true,
+        pcWindowed: Boolean? = null,
     ): LaunchOutcome {
         val dir = gameDir.absolutePath
         val title = result.titleHint ?: gameDir.name
@@ -143,7 +164,7 @@ object EngineDispatcher {
         return try {
             when (result.engine) {
                 // PC（Windows .exe）游戏：内置 Winlator，详见下方「PC 游戏」一节
-                EngineType.PC -> launchPc(context, result, gameDir, pcLocale, pcCenterScale)
+                EngineType.PC -> launchPc(context, result, gameDir, pcLocale, pcCenterScale, pcWindowed)
 
                 // ============================================================
                 // KiriKiri —— 最主流的 galgame 引擎
@@ -470,6 +491,8 @@ object EngineDispatcher {
 
                 EngineType.UNKNOWN -> LaunchOutcome.UnknownEngine
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             // ActivityNotFoundException（引擎 Activity 没注册到 Manifest）
             // 是最常见的失败原因之一，单独说明
@@ -559,12 +582,13 @@ object EngineDispatcher {
      * 慢的步骤（首次解压运行环境、建容器、挂载盘符、拉起 Winlator 界面）
      * 全部放进后台线程 [runPcLaunch]，主线程不会卡住。
      */
-    private fun launchPc(
+    private suspend fun launchPc(
         context: Context,
         result: GameScanner.ScanResult,
         gameDir: File,
         pcLocale: String?,
         pcCenterScale: Boolean = true,
+        pcWindowed: Boolean? = null,
     ): LaunchOutcome {
         val app = context.applicationContext
         val exe = resolvePcExe(result, gameDir)
@@ -580,67 +604,74 @@ object EngineDispatcher {
         if (exePath.contains(':') || mountPath.contains(':')) {
             return LaunchOutcome.Failed("游戏路径里有冒号「:」，PC 运行环境识别不了，请把文件夹名里的冒号去掉后再试", null)
         }
-        if (!pcLaunching.compareAndSet(false, true)) {
-            toastOnMain(app, "PC 游戏正在启动，请稍等…")
-            return LaunchOutcome.Started
-        }
-        warnNonSnapdragonOnce(app)
-        toastOnMain(app, "正在准备 PC 运行环境…")
-        return try {
-            Thread({ runPcLaunch(app, exePath, mountPath, pcLocale, pcCenterScale) }, "galaether-pc-launch").start()
-            LaunchOutcome.Started
-        } catch (t: Throwable) {
-            pcLaunching.set(false)
-            LaunchOutcome.Failed("PC 游戏启动失败：${t.message ?: t::class.java.simpleName}", null)
+        return preparePcLaunch(pcLaunching, prepare = {
+            warnNonSnapdragonOnce(app)
+            toastOnMain(app, "正在准备 PC 运行环境…")
+            withContext(Dispatchers.IO) {
+                preparePcIntent(app, exePath, mountPath, pcLocale, pcCenterScale).apply {
+                    putExtra(com.core.engine.LaunchContract.PC_FALLBACK_PATH, mountPath)
+                    pcWindowed?.let { putExtra("galaether_window", it) }
+                }
+            }
+        }) { intent ->
+            if (context is androidx.lifecycle.LifecycleOwner) {
+                check(context.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                    "应用已切到后台，请回到游戏库重新启动。"
+                }
+            }
+            app.startActivity(intent)
         }
     }
 
-    /** 后台线程：准备运行环境 → 取默认容器 → 挂载游戏目录 → 拉起 Winlator。 */
-    private fun runPcLaunch(app: Context, exePath: String, mountPath: String, pcLocale: String?, pcCenterScale: Boolean) {
-        try {
-            if (com.winlator.xenvironment.RootFSInstaller.isInstallNeeded(app)) {
-                toastOnMain(app, "第一次启动要解压 PC 运行环境，大约需要 1～3 分钟，请不要退出应用…")
-            }
-            var halfShown = false
-            val ok = com.winlator.xenvironment.RootFSInstaller.installIfNeededHeadless(app) { p ->
-                if (p >= 50 && !halfShown) {
-                    halfShown = true
-                    toastOnMain(app, "PC 运行环境准备中…已完成一半")
-                }
-            }
-            if (!ok) {
-                toastOnMain(app, "PC 运行环境准备失败，请重新下载 PC 运行包后再试")
-                return
-            }
-            val container = com.winlator.container.ContainerManager(app).getOrCreateDefaultContainer()
-            if (container == null) {
-                toastOnMain(app, "找不到 PC 运行容器，请重试")
-                return
-            }
-            val current: String = container.drives ?: ""
-            val newDrives = pcDrivesFor(current, mountPath)
-            if (newDrives == null) {
-                toastOnMain(app, "PC 运行环境识别不了这个游戏的位置，请把游戏文件夹移动到手机的 Download 文件夹后再试")
-                return
-            }
-            if (newDrives != current) {
-                container.drives = newDrives
-                container.saveData()
-            }
-            val intent = android.content.Intent(app, com.winlator.XServerDisplayActivity::class.java)
-                .putExtra("container_id", container.id)
-                .putExtra("exec_path", exePath)
-                // 电脑模式语言：日语 / 简体中文 / 繁体中文，决定代码页和字体，防乱码
-                .putExtra("galaether_locale", com.galstruo.app.data.library.PcLocale.normalize(pcLocale))
-                // 画面居中放大：比屏幕小的游戏窗口放大并放到正中间（游戏里侧边菜单也能随时开关）
-                .putExtra("galaether_force_fullscreen", pcCenterScale)
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            app.startActivity(intent)
-        } catch (t: Throwable) {
-            toastOnMain(app, "PC 游戏启动失败：${t.message ?: t::class.java.simpleName}")
+    internal suspend fun <T> preparePcLaunch(
+        busy: AtomicBoolean,
+        prepare: suspend () -> T,
+        start: (T) -> Unit,
+    ): LaunchOutcome {
+        if (!busy.compareAndSet(false, true)) return LaunchOutcome.Failed("另一个游戏正在准备中，请稍后再试。")
+        return try {
+            val target = prepare()
+            start(target)
+            LaunchOutcome.Started
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LaunchOutcome.Failed("PC 游戏启动失败：${e.message ?: e::class.java.simpleName}", e)
         } finally {
-            pcLaunching.set(false)
+            busy.set(false)
         }
+    }
+
+    private fun preparePcIntent(app: Context, exePath: String, mountPath: String, pcLocale: String?,
+                                pcCenterScale: Boolean): android.content.Intent {
+        if (com.winlator.xenvironment.RootFSInstaller.isInstallNeeded(app)) {
+            toastOnMain(app, "第一次启动要解压 PC 运行环境，大约需要 1～3 分钟，请不要退出应用…")
+        }
+        var halfShown = false
+        val ok = com.winlator.xenvironment.RootFSInstaller.installIfNeededHeadless(app) { p ->
+            if (p >= 50 && !halfShown) {
+                halfShown = true
+                toastOnMain(app, "PC 运行环境准备中…已完成一半")
+            }
+        }
+        check(ok) { "PC 运行环境准备失败，请重新下载 PC 运行包后再试" }
+        val container = com.winlator.container.ContainerManager(app).getOrCreateDefaultContainer()
+        check(container != null) { "找不到 PC 运行容器，请重试" }
+        val current: String = container.drives ?: ""
+        val newDrives = pcDrivesFor(current, mountPath)
+        check(newDrives != null) { "PC 运行环境识别不了这个游戏的位置，请把游戏文件夹移动到手机的 Download 文件夹后再试" }
+        if (newDrives != current) {
+            container.drives = newDrives
+            container.saveData()
+        }
+        return android.content.Intent(app, com.winlator.XServerDisplayActivity::class.java)
+            .putExtra("container_id", container.id)
+            .putExtra("exec_path", exePath)
+            // 电脑模式语言：日语 / 简体中文 / 繁体中文，决定代码页和字体，防乱码
+            .putExtra("galaether_locale", com.galstruo.app.data.library.PcLocale.normalize(pcLocale))
+            // 画面居中放大：比屏幕小的游戏窗口放大并放到正中间（游戏里侧边菜单也能随时开关）
+            .putExtra("galaether_force_fullscreen", pcCenterScale)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
     /** 找到要运行的 exe：优先用扫描结果里的 launchTarget，不行就重新扫一次这个文件夹。 */

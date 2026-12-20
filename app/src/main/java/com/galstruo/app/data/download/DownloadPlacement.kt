@@ -147,7 +147,7 @@ object DownloadPlacement {
      * 同名文件会被覆盖（和 [DownloadDir.copyInto] 的行为一致），
      * 但只在新文件完整写好之后才覆盖。
      */
-    private fun copyVerified(src: File, dir: File): File {
+    internal fun copyVerified(src: File, dir: File): File {
         if (!dir.isDirectory) throw PlacementException("找不到这个文件夹")
         val need = src.length()
         // usableSpace 拿不到时返回 0，当作「未知」继续尝试
@@ -155,8 +155,11 @@ object DownloadPlacement {
         if (free in 1 until need + SPACE_MARGIN) {
             throw PlacementException("存储空间不够，还差 " + formatBytes(need + SPACE_MARGIN - free))
         }
-        val dest = File(dir, src.name)
-        val part = File(dir, src.name + ".part")
+        val part = try {
+            File.createTempFile(".gal-", ".part", dir)
+        } catch (e: Exception) {
+            throw PlacementException(describeError(e), e)
+        }
         try {
             FileInputStream(src).use { input ->
                 FileOutputStream(part).use { out ->
@@ -169,9 +172,18 @@ object DownloadPlacement {
                 }
             }
             if (part.length() != need) throw PlacementException("复制后的文件大小不对，可能是空间不够")
-            if (dest.exists() && !dest.delete()) throw PlacementException("文件夹里已有同名文件，而且删不掉")
-            if (!part.renameTo(dest)) throw PlacementException("复制好了但改名失败")
-            return dest
+            var index = 0
+            while (true) {
+                val suffix = src.extension.takeIf { it.isNotBlank() }?.let { ".$it" }.orEmpty()
+                val name = if (index == 0) src.name else "${src.nameWithoutExtension} ($index)$suffix"
+                val dest = File(dir, name)
+                try {
+                    java.nio.file.Files.move(part.toPath(), dest.toPath())
+                    return dest
+                } catch (_: java.nio.file.FileAlreadyExistsException) {
+                    index++
+                }
+            }
         } catch (e: PlacementException) {
             runCatching { part.delete() }
             throw e

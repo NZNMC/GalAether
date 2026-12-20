@@ -196,8 +196,11 @@ data class LibraryEntry(
      * null / true = 开（默认），false = 关。老数据没有这个字段，读出来是 null，不用迁移。
      */
     val pcCenterScale: Boolean? = null,
+    val pcWindowed: Boolean? = null,
     /** Relative to the local game directory. Only used in PC mode. */
     val pcExe: String? = null,
+    /** 游戏目录内的相对路径。只在手选安卓引擎时使用。 */
+    val krXp3: String? = null,
     val checkpoints: List<StoryCheckpoint>? = null,
 ) {
     val isTracked: Boolean get() = status != PlayStatus.NONE
@@ -468,7 +471,9 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
             listOf(
                 old.copy(
                     localPath = path,
+                    pcWindowed = old.pcWindowed.takeIf { old.localPath == path },
                     pcExe = old.pcExe.takeIf { old.localPath == path },
+                    krXp3 = old.krXp3.takeIf { old.localPath == path },
                     localEngine = engineName,
                     updatedAt = now,
                 )
@@ -485,7 +490,7 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
     fun clearLocalGame(gid: Long) {
         val old = find(gid) ?: return
         commit(
-            listOf(old.copy(localPath = null, localEngine = null, pcExe = null)) +
+            listOf(old.copy(localPath = null, localEngine = null, pcWindowed = null, pcExe = null, krXp3 = null)) +
                 _entries.value.filterNot { it.gid == gid }
         )
     }
@@ -499,9 +504,22 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
         if (old.runMode == m) return
         val updated = old.copy(
             runMode = m,
-            pcExe = old.pcExe.takeIf { m == RunMode.PC },
             updatedAt = System.currentTimeMillis(),
         )
+        commit(_entries.value.map { if (it.gid == gid) updated else it })
+    }
+
+    internal fun rememberLaunch(gid: Long, plan: com.galstruo.app.engine.LaunchPlan) {
+        val old = find(gid) ?: return
+        val updated = plan.applyTo(old).copy(updatedAt = System.currentTimeMillis())
+        commit(_entries.value.map { if (it.gid == gid) updated else it })
+    }
+
+    fun setKrXp3(gid: Long, relativePath: String?) {
+        val old = find(gid) ?: return
+        val mode = if (relativePath != null) RunMode.ANDROID else old.runMode
+        if (old.krXp3 == relativePath && old.runMode == mode) return
+        val updated = old.copy(krXp3 = relativePath, runMode = mode, updatedAt = System.currentTimeMillis())
         commit(_entries.value.map { if (it.gid == gid) updated else it })
     }
 
@@ -509,7 +527,7 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
         val old = find(gid) ?: return
         val mode = if (relativePath != null) RunMode.PC else old.runMode
         if (old.pcExe == relativePath && old.runMode == mode) return
-        val updated = old.copy(pcExe = relativePath, runMode = mode, updatedAt = System.currentTimeMillis())
+        val updated = old.copy(pcExe = relativePath, pcWindowed = null, runMode = mode, updatedAt = System.currentTimeMillis())
         commit(_entries.value.map { if (it.gid == gid) updated else it })
     }
 
@@ -691,7 +709,9 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
             // 运行方式跟着本地文件走：用的是谁的文件夹，就用谁的设置
             runMode = if (oldHasPath) old.runMode else (e?.runMode ?: old.runMode),
             pcLocale = if (oldHasPath) old.pcLocale else (e?.pcLocale ?: old.pcLocale),
+            pcWindowed = if (oldHasPath) old.pcWindowed else e?.pcWindowed,
             pcExe = if (oldHasPath) old.pcExe else e?.pcExe,
+            krXp3 = if (oldHasPath) old.krXp3 else e?.krXp3,
             pcCenterScale = if (oldHasPath) old.pcCenterScale else (e?.pcCenterScale ?: old.pcCenterScale),
         )
     }

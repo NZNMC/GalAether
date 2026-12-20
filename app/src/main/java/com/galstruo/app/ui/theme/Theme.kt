@@ -96,21 +96,23 @@ fun GalStoreTheme(
         val hue = if (seedHue in 0..359) seedHue.toFloat() else DEFAULT_SEED_HUE
         buildScheme(hue, darkTheme)
     }
-    // Scaffold、页面、顶栏和底栏渐变共用 lowest。部分系统色板的 lowest 是纯白，
-    // 用同一色板的主题容器色轻染底纸，避免切换壁纸/色轮时只有按钮在变色。
-    val canvas = lerp(base.surfaceContainerLowest, base.primaryContainer, if (darkTheme) 0.16f else 0.23f)
-    // 让读取 surface 角色的页面也能体现系统动态色和用户色轮，同时保留卡片层级。
-    val tintAmount = if (darkTheme) 0.16f else 0.15f
+    // 页面统一铺底，浅色面板提亮一层。动态色板的 lowest 有时为纯白，
+    // 因此用原始中性色和主题色一起调底纸，避免面板与底纸的明暗顺序反转。
+    val canvas = if (darkTheme) lerp(base.surfaceContainerLowest, base.primaryContainer, 0.16f)
+        else lerp(base.surfaceContainerLow, base.primaryContainer, 0.18f)
+    val panel = if (darkTheme) lerp(base.surface, base.primaryContainer, 0.16f)
+        else lerp(base.surface, base.primaryContainer, 0.10f)
     val scheme = base.copy(
         background = canvas,
-        secondaryContainer = lerp(base.secondaryContainer, base.primaryContainer, 0.50f),
-        surfaceVariant = lerp(base.surfaceVariant, base.primaryContainer, 0.36f),
-        surface = lerp(base.surface, base.primaryContainer, tintAmount),
+        secondaryContainer = lerp(base.secondaryContainer, base.primaryContainer, if (darkTheme) 0.50f else 0.20f),
+        surfaceVariant = lerp(base.surfaceVariant, base.primaryContainer, if (darkTheme) 0.36f else 0.12f),
+        surface = panel,
         surfaceContainerLowest = canvas,
-        surfaceContainerLow = lerp(base.surfaceContainerLow, base.primaryContainer, tintAmount),
-        surfaceContainer = lerp(base.surfaceContainer, base.primaryContainer, tintAmount),
-        surfaceContainerHigh = lerp(base.surfaceContainerHigh, base.primaryContainer, 0.32f),
-        surfaceContainerHighest = lerp(base.surfaceContainerHighest, base.primaryContainer, 0.36f),
+        surfaceContainerLow = if (darkTheme) lerp(base.surfaceContainerLow, base.primaryContainer, 0.16f)
+            else lerp(canvas, panel, 0.72f),
+        surfaceContainer = lerp(base.surfaceContainer, base.primaryContainer, if (darkTheme) 0.16f else 0.12f),
+        surfaceContainerHigh = lerp(base.surfaceContainerHigh, base.primaryContainer, if (darkTheme) 0.32f else 0.16f),
+        surfaceContainerHighest = lerp(base.surfaceContainerHighest, base.primaryContainer, if (darkTheme) 0.36f else 0.20f),
     )
     MaterialTheme(
         colorScheme = scheme,

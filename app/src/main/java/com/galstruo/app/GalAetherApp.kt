@@ -39,6 +39,7 @@ class GalAetherApp : Application() {
     override fun onCreate() {
         super.onCreate()
         appContext = applicationContext
+        registerActivityLifecycleCallbacks(com.galstruo.app.engine.PlayTools())
 
         // 解压的两个通知频道（进度 / 结果）。必须在第一次发通知之前建好，
         // 否则 Android 8+ 上「解压结果」通知会被系统直接丢掉（1.7.2）

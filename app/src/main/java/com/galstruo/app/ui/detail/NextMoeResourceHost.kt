@@ -149,6 +149,7 @@ class NextMoeResourceHost(
     // 来源 3：SearchGal
     // ============================================================
 
+    override var linkChoice by mutableStateOf<ResourceLinkChoice?>(null)
     override var sgPlatforms by mutableStateOf<List<SearchGalPlatform>>(emptyList())
         private set
     override var sgLoading by mutableStateOf(false)
@@ -195,14 +196,21 @@ class NextMoeResourceHost(
      * 也就是说这条路径早就预留了，只是一直没人接上。
      */
     private fun keywords(): List<String> =
-        if (manualQuery.isBlank()) SearchKeywords.from(listOf(primaryName, fallbackName, gameName)) else listOf(manualQuery)
+        if (manualQuery.isBlank()) SearchKeywords.from(listOf(primaryName, fallbackName, gameName)) else SearchKeywords.manual(manualQuery)
 
     private var directJob: kotlinx.coroutines.Job? = null
     private var diskJob: kotlinx.coroutines.Job? = null
     private var sitesJob: kotlinx.coroutines.Job? = null
+    private var resolutionJob: kotlinx.coroutines.Job? = null
     private var manualQuery by mutableStateOf("")
 
     override fun searchAll(keyword: String) {
+        resolutionJob?.cancel()
+        linkChoice?.answer?.complete(null)
+        netdiskResolving = null
+        netdiskMessage = null
+        netdiskError = null
+        pendingLoginPan = null
         manualQuery = keyword.trim()
         searchShinnku()
         searchKungal()
@@ -226,9 +234,10 @@ class NextMoeResourceHost(
             try {
                 val kws = keywords()
                 val found = mutableListOf<ShinnkuFile>()
+                val words = relevanceWordsOf(kws)
                 var failed = 0
                 for (kw in kws) {
-                    if (found.size >= TARGET_HITS) break
+                    if (resources.count { relevanceOf(it.fileName, words) == 3 } >= TARGET_HITS) break
                     val hits = runCatching { ShinnkuApi.searchFiles(kw) }.getOrElse {
                         if (it is kotlinx.coroutines.CancellationException) throw it
                         failed++
@@ -237,10 +246,10 @@ class NextMoeResourceHost(
                     ensureActive()
                     if (hits.isNotEmpty()) {
                         found += hits
-                        resources = found.distinctBy { it.filePath }
+                        resources = found.distinctBy { it.filePath }.sortedByDescending { relevanceOf(it.fileName, words) }
                     }
                 }
-                resources = found.distinctBy { it.filePath }
+                resources = found.distinctBy { it.filePath }.sortedByDescending { relevanceOf(it.fileName, words) }
                 if (resources.isEmpty()) {
                     resourcesError = if (failed > 0) "部分直链站请求未成功，请稍后重试或换个名称。" else buildString {
                         append("真红小站没有找到这部作品的直链资源。")
@@ -253,6 +262,7 @@ class NextMoeResourceHost(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                ensureActive()
                 resourcesError = e.message ?: "网络异常"
             } finally {
                 if (isActive) {
@@ -275,9 +285,10 @@ class NextMoeResourceHost(
             try {
                 val kws = keywords()
                 val found = mutableListOf<KungalResource>()
+                val words = relevanceWordsOf(kws)
                 var failed = 0
                 for (kw in kws) {
-                    if (found.size >= TARGET_HITS) break
+                    if (kungalResources.count { relevanceOf(it.title, words) == 3 } >= TARGET_HITS) break
                     val hits = runCatching { KungalApi.searchResources(kw) }.getOrElse {
                         if (it is kotlinx.coroutines.CancellationException) throw it
                         failed++
@@ -286,10 +297,10 @@ class NextMoeResourceHost(
                     ensureActive()
                     if (hits.isNotEmpty()) {
                         found += hits
-                        kungalResources = found.distinctBy { it.id }
+                        kungalResources = found.distinctBy { it.id }.sortedByDescending { relevanceOf(it.title, words) }
                     }
                 }
-                kungalResources = found.distinctBy { it.id }
+                kungalResources = found.distinctBy { it.id }.sortedByDescending { relevanceOf(it.title, words) }
                 if (kungalResources.isEmpty()) {
                     kungalError = if (failed > 0) "部分网盘站请求未成功，请稍后重试或换个名称。" else buildString {
                         append("鲲 galgame 没有找到这部作品的网盘资源。")
@@ -302,6 +313,7 @@ class NextMoeResourceHost(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                ensureActive()
                 kungalError = e.message ?: "网络异常"
             } finally {
                 if (isActive) {
@@ -329,7 +341,7 @@ class NextMoeResourceHost(
             try {
                 // 更多站一次会请求 27+ 个站。最多尝试前三个关键词，且只有
                 // 收集到足够的相关结果才提前停止，避免“有结果但全不相关”。
-                val kws = keywords().take(3)
+                val kws = keywords()
                 val relevanceWords = relevanceWordsOf(kws)
                 val byName = LinkedHashMap<String, SearchGalPlatform>()
                 var totalRelevant = 0
@@ -345,7 +357,7 @@ class NextMoeResourceHost(
                                 ensureActive()
                                 mergePlatform(byName, p)
                                 totalRelevant = byName.values.sumOf { platform ->
-                                    platform.items.count { relevanceOf(it.name, relevanceWords) > 0 }
+                                    platform.items.count { relevanceOf(it.name, relevanceWords) == 3 }
                                 }
                                 sgPlatforms = byName.values.toList()
                             },
@@ -359,13 +371,15 @@ class NextMoeResourceHost(
                     ensureActive()
                     platforms.forEach { mergePlatform(byName, it) }
                     totalRelevant = byName.values.sumOf { platform ->
-                        platform.items.count { relevanceOf(it.name, relevanceWords) > 0 }
+                        platform.items.count { relevanceOf(it.name, relevanceWords) == 3 }
                     }
                     sgPlatforms = byName.values.toList()
                 }
 
                 sgPlatforms = byName.values.toList()
-                if (sgPlatforms.isEmpty()) {
+                if (sgPlatforms.isNotEmpty() && failed > 0) {
+                    sgError = "部分搜索未完成，已保留找到的资源。可以重新搜索。"
+                } else if (sgPlatforms.isEmpty()) {
                     sgError = if (failed > 0) "部分聚合站请求未成功，请稍后重试或换个名称。" else buildString {
                         append("27+ 个资源站都没有找到这部作品。")
                         if (kws.isNotEmpty()) {
@@ -377,6 +391,7 @@ class NextMoeResourceHost(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                ensureActive()
                 sgError = e.message ?: "网络异常"
             } finally {
                 if (isActive) {
@@ -405,7 +420,7 @@ class NextMoeResourceHost(
 
     override fun downloadKungalResource(item: KungalResource) {
         if (netdiskResolving != null) return
-        viewModelScope.launch {
+        resolutionJob = viewModelScope.launch {
             netdiskResolving = item.title
             netdiskError = null
             pendingLoginPan = null
@@ -414,17 +429,19 @@ class NextMoeResourceHost(
                     item.links
                 } else {
                     runCatching { KungalApi.resourceLinks(item.id) }.getOrElse { e ->
+                        ensureActive()
                         netdiskError = e.message ?: "拿不到这条资源的下载链接"
                         return@launch
                     }
                 }
+                ensureActive()
                 if (links.isEmpty()) {
                     netdiskError = "这条资源没有可用的下载链接（可能已被删除）"
                     return@launch
                 }
 
                 val usable = links.filter { NetdiskResolver.canResolve(it) }
-                val target = usable.firstOrNull() ?: links.first()
+                val target = chooseShare(usable.ifEmpty { links }) ?: return@launch
 
                 if (!NetdiskResolver.canResolve(target)) {
                     netdiskError = "这个网盘的链接 App 内取不到直链。" +
@@ -434,6 +451,7 @@ class NextMoeResourceHost(
 
                 val pwd = item.code.takeIf { it.isNotBlank() }
                 val result = NetdiskResolver.resolve(target, pwd)
+                ensureActive()
                 result.fold(
                     onSuccess = { link ->
                         val name = link.fileName
@@ -463,9 +481,10 @@ class NextMoeResourceHost(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                ensureActive()
                 netdiskError = e.message ?: "解析异常"
             } finally {
-                netdiskResolving = null
+                if (isActive) netdiskResolving = null
             }
         }
     }
@@ -483,7 +502,7 @@ class NextMoeResourceHost(
      */
     override fun resolveAndDownload(item: SearchGalItem) {
         if (netdiskResolving != null) return
-        viewModelScope.launch {
+        resolutionJob = viewModelScope.launch {
             netdiskResolving = item.name
             netdiskError = null
             pendingLoginPan = null
@@ -510,6 +529,7 @@ class NextMoeResourceHost(
                         context = appContext,
                         pageUrl = item.url,
                     )
+                    ensureActive()
                     netdiskMessage = null
 
                     if (extracted.isEmpty()) {
@@ -519,15 +539,7 @@ class NextMoeResourceHost(
                         return@launch
                     }
 
-                    // 优先级：网盘 > 直链 > P2P > 其它（与月幕页同一顺序）
-                    val chosen = extracted.firstOrNull {
-                        it.kind == ResourcePageExtractor.ExtractedLink.Kind.NETDISK
-                    } ?: extracted.firstOrNull {
-                        it.kind == ResourcePageExtractor.ExtractedLink.Kind.DIRECT
-                    } ?: extracted.firstOrNull {
-                        it.kind == ResourcePageExtractor.ExtractedLink.Kind.P2P
-                    } ?: extracted.first()
-
+                    val chosen = chooseLink(extracted) ?: return@launch
                     if (chosen.kind != ResourcePageExtractor.ExtractedLink.Kind.NETDISK) {
                         startExtractedDownload(chosen, item.name)
                         return@launch
@@ -537,6 +549,7 @@ class NextMoeResourceHost(
                 }
 
                 val result = NetdiskResolver.resolve(shareUrl, null)
+                ensureActive()
                 result.fold(
                     onSuccess = { link ->
                         val name = link.fileName
@@ -566,9 +579,10 @@ class NextMoeResourceHost(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                ensureActive()
                 netdiskError = e.message ?: "解析异常"
             } finally {
-                netdiskResolving = null
+                if (isActive) netdiskResolving = null
             }
         }
     }

@@ -86,6 +86,7 @@ fun UiSettings.forBackup(): UiSettings = UiSettings(
     showJapaneseNames = showJapaneseNames,
     // 首页区块
     showHomeResume = showHomeResume,
+    pinnedGenres = pinnedGenres,
     showHomeDaily = showHomeDaily,
     showHomeHot = showHomeHot,
     showHomeForYou = showHomeForYou,

@@ -39,6 +39,13 @@ class SearchKeywordsTest {
     // ============================================================
 
     @Test
+    fun alternateTitlesFromManualQueryPreserveTheVolumeNumber() {
+        val words = SearchKeywords.manual("夏日 ２ / Summer 2")
+        assertEquals("夏日 ２ / Summer 2", words.first())
+        org.junit.Assert.assertTrue("夏日 2" in words && "Summer 2" in words)
+    }
+
+    @Test
     fun `中文名排第一`() {
         val k = SearchKeywords.from(detail(name = "君と彼女と彼女の恋。", chineseName = "你和她和她的恋爱。"))
         assertEquals("你和她和她的恋爱。", k.first())

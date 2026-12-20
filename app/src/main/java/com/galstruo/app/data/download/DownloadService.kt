@@ -30,6 +30,7 @@ class DownloadService : Service() {
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) { DownloadManager.networkAvailable() }
+        override fun onLost(network: Network) { DownloadManager.networkLost() }
     }
     private var wakeLock: PowerManager.WakeLock? = null
     private var heldSince = 0L

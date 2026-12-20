@@ -111,25 +111,32 @@ object SearchGalApi {
         var lastError: Exception? = null
         val combined = linkedMapOf<String, SearchGalPlatform>()
         var completed = 0
+        var partial = false
         for ((index, server) in servers.withIndex()) {
             if (index >= 2 && completed > 0) break
             currentCoroutineContext().ensureActive()
+            var received = false
             try {
                 searchOn(server, game, onProgress) { platform ->
+                    received = true
                     val old = combined[platform.name]
                     val merged = platform.copy(items = (old?.items.orEmpty() + platform.items).distinctBy { it.url })
                     combined[platform.name] = merged
                     onPlatform(merged)
                 }
                 completed++
-                if (combined.isNotEmpty() || completed >= 2) break
+                if (received) partial = false
+                if (received || completed >= 2) break
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
+                if (received) partial = true
                 lastError = e
             }
         }
-        if (completed > 0 || combined.isNotEmpty()) return@withContext combined.values.toList()
+        // Partial results have already been delivered through onPlatform. Signal
+        // an interrupted search so the UI can retain them and offer a retry.
+        if (completed > 0 && !partial) return@withContext combined.values.toList()
         throw lastError ?: IOException("所有搜索服务器都不可用")
     }
 

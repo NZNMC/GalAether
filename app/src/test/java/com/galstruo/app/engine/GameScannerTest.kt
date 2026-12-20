@@ -57,6 +57,62 @@ class GameScannerTest {
     // ============================================================
 
     @Test
+    fun `混合目录按游戏给出两套建议且试运行不会修改旧设置`() {
+        val root = dir("启动游戏.XP3", "patch.xp3", "Game.exe", "unins000.exe", "简体中文.txt")
+        val game = com.galstruo.app.data.library.LibraryEntry(localPath = root.path, pcLocale = "ja_JP")
+        val report = GameCompatibility.inspect(game)
+        assertEquals(EngineType.KIRIKIRI, report.plans.first().engine)
+        assertEquals("启动游戏.XP3", report.plans.first().file)
+        val chinese = report.plans.first { it.engine == EngineType.PC }
+        assertEquals("Game.exe", chinese.file)
+        assertEquals("zh_CN", chinese.applyTo(game).pcLocale)
+        assertEquals(null, game.pcExe)
+        assertEquals("ja_JP", game.pcLocale)
+        assertTrue(report.plans.none { it.file == "unins000.exe" })
+    }
+
+    @Test
+    fun `无效手选提示修复且不自动运行辅助程序`() {
+        val root = dir("setup.exe", "voice.xp3", "patch.xp3")
+        val game = com.galstruo.app.data.library.LibraryEntry(
+            localPath = root.path, runMode = "ANDROID", krXp3 = "deleted.xp3")
+        val report = GameCompatibility.inspect(game)
+        assertTrue(report.issue != null)
+        assertTrue(report.plans.isEmpty())
+    }
+
+    @Test
+    fun `XP3索引里的启动脚本优先于误导性的包名`() {
+        val root = dir("启动游戏.xp3", "data.xp3", "剧情.XP3", "bgm.xp3")
+        val entry = GameScanner.pickKrEntry(root) {
+            if (it.name == "剧情.XP3") """[{"n":"Startup.tjs","s":123,"d":false}]"""
+            else """[{"n":"sample/startup.tjs"},{"n":"bg.jpg"}]"""
+        }
+        assertEquals("剧情.XP3", entry?.name)
+    }
+
+    @Test
+    fun `无法读取特殊索引时识别中英文入口且避开素材包`() {
+        for (name in listOf("启动游戏.XP3", "【开始游戏】中文版.xp3", "開始遊戲.xp3", "Start Game.xp3")) {
+            val root = dir(name, "data.xp3", "patch.xp3", "voice01.xp3")
+            assertEquals(name, GameScanner.pickKrEntry(root) { null }?.name)
+        }
+        assertEquals(null, GameScanner.pickKrEntry(dir("patch.xp3", "voice01.xp3", "bgm.xp3")) { null })
+        assertEquals("startup.tjs", GameScanner.pickKrEntry(dir("startup.tjs", "data.xp3")) { "[]" }?.name)
+    }
+
+    @Test
+    fun `手选XP3可进入子目录而不能越界或换成EXE`() {
+        val root = dir("data.xp3", "补丁/汉化.XP3", "Game.exe")
+        val picked = GameScanner.selectedLaunchFile(root, "补丁/汉化.XP3", "xp3")
+        assertEquals(File(root, "补丁/汉化.XP3").canonicalFile, picked)
+        assertTrue(picked!!.delete())
+        assertEquals(null, GameScanner.selectedLaunchFile(root, "补丁/汉化.XP3", "xp3"))
+        assertEquals(null, GameScanner.selectedLaunchFile(root, "Game.exe", "xp3"))
+        assertEquals(null, GameScanner.selectedLaunchFile(root, "补丁/../data.xp3", "xp3"))
+    }
+
+    @Test
     fun `同名和体积排序不能让卸载器或引擎抢占启动入口`() {
         val d = tmp.newFolder("SiglusEngine")
         for (name in listOf("SiglusEngine", "游戏卸载", "Story_Uninstall", "アンインストール", "krkrZ", "engine64", "config", "BGI")) {

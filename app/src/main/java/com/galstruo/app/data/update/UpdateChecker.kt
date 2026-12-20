@@ -17,7 +17,7 @@ import com.galstruo.app.core.readJson
 /**
  * 检查更新:查询 GitHub Releases 的最新版本,下载安装包后唤起安装器。
  * GitHub 在国内下载经常失败,查询与下载都会依次回退国内加速镜像。
- * 仅在用户手动点击时使用,不自动联网。
+ * 进入主界面时检查一次，也可从设置手动检查。仅在用户确认后下载安装包。
  */
 object UpdateChecker {
 
@@ -85,7 +85,8 @@ object UpdateChecker {
             if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
             val obj = JsonParser.parseString(resp.readJson()) as? JsonObject
                 ?: return null
-            val tag = obj.get("tag_name")?.asString ?: return null
+            if (obj.get("draft")?.asBoolean == true || obj.get("prerelease")?.asBoolean == true) return null
+            val tag = obj.get("tag_name")?.asString?.trim() ?: return null
             val assets = obj.getAsJsonArray("assets") ?: return null
             val apk = assets.firstOrNull {
                 it.asJsonObject.get("name")?.asString?.endsWith(".apk", true) == true

@@ -29,6 +29,13 @@ internal fun StoryJournal(
 ) = com.galstruo.app.ui.SizedPart("回坑手账") {
     val points = game.checkpoints.orEmpty()
     val current = points.firstOrNull()
+    var tree by rememberSaveable(game.gid) { mutableStateOf(points.isNotEmpty()) }
+    var hint by remember(game.gid,current?.id) { mutableStateOf(false) }
+    val branches = remember(points) { branchRows(points.map {
+        StoryNode(it.id,it.parent,it.route, listOfNotNull(
+            it.slot.takeIf(String::isNotBlank)?.let { number -> "存档 $number" },
+            if (it.ending) "结局" else "剧情节点").joinToString(" · "), it.created)
+    }) }
     var picker by remember { mutableStateOf(false) }
     var edit by rememberSaveable(game.gid) { mutableStateOf<String?>(null) }
     var parent by rememberSaveable(game.gid) { mutableStateOf<String?>(null) }
@@ -60,10 +67,33 @@ internal fun StoryJournal(
                         FilledTonalButton(onClick = { parent = null; edit = "" }) { Text("新路线") }
                     }
                 }
-                Text("手账只记录线索，请在游戏里另行存档。", style = MaterialTheme.typography.bodySmall,
+                if (points.isNotEmpty()) {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        FilterChip(selected = tree, onClick = { tree = !tree },
+                            label = { Text(if (tree) "剧情树 · ${points.count { it.ending }} 个结局" else "查看剧情树") })
+                        Spacer(Modifier.width(8.dp))
+                        if (!current?.next.isNullOrBlank()) TextButton(onClick = { hint = !hint }) {
+                            Text(if (hint) "收起" else "只看下一步")
+                        }
+                    }
+                    if (hint) Text(current?.next.orEmpty().lineSequence().firstOrNull { it.isNotBlank() }.orEmpty())
+                    if (tree) Text("点节点切换手账进度，恢复游戏存档请用时光机。", style = MaterialTheme.typography.bodySmall)
+                }
+                if (!tree) Text("手账只记录线索，请在游戏里另行存档。", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            items(points, key = { it.id }) { point ->
+            if (tree) item {
+                Column {
+                    branches.forEach { row ->
+                        BranchRow(row,current?.id == row.node.id) {
+                            val chosen = points.first { it.id == row.node.id }
+                            save(listOf(chosen) + (points - chosen))
+                            tree = false
+                        }
+                    }
+                }
+            }
+            items(if (tree) emptyList() else points, key = { it.id }) { point ->
                 val active = current == point
                 val origin = points.find { it.id == point.parent }
                 var reveal by remember { mutableStateOf(false) }

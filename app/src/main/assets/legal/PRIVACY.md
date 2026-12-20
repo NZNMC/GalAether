@@ -1,9 +1,9 @@
 # GalAether 隐私政策
 
-> **文档版本**：v1.0
-> **生效日期**：2026-12-05
+> **文档版本**：v1.1
+> **生效日期**：2026-12-20
 > **适用应用**：GalAether（包名 `com.galstruo.app`）
-> **适用版本**：自 `versionName 1.3.1` / `versionCode 35` 起
+> **适用版本**：自包含启动更新检查的 1.8.1 版本起
 > **文档编号**：GAL-LEGAL-03
 
 ---
@@ -332,10 +332,10 @@ galgame 的命名在不同语境下完全不同：
 
 | 项目 | 内容 |
 |---|---|
-| 目标 | `https://api.github.com/repos/NZNMC/GalAether/releases/latest`，失败时回退 `https://gh-proxy.com/`、`https://ghfast.top/` 两个加速镜像 |
-| 触发 | **仅在你手动点击「检查更新」时**（不自动联网） |
-| 发出内容 | 无个人数据，只有 GET 请求 |
-| 说明 | 国内加速镜像会看到你的 IP。APK 下载同样走这些镜像。 |
+| 目标 | 读取 `https://api.github.com/repos/NZNMC/GalAether/releases/latest`。先通过 `v4.gh-proxy.org` 查询，失败时依次尝试 GitHub 直连、`gh-proxy.com` 和 `ghfast.top`。 |
+| 触发 | 同意本政策并完成引导后，每次启动进入主界面时自动检查一次，也可在设置中手动检查。 |
+| 发出内容 | 请求公开的发布信息，版本比较在本机完成。请求不附加账号、存档或游戏列表。接收请求的服务可以看到你的 IP 地址。 |
+| 说明 | 跳过此版本只关闭该版本的自动提醒。选择下载后才获取安装包，应用内下载也会使用上述镜像。 |
 
 ### 3.11 图片加载（Coil）
 
@@ -486,7 +486,7 @@ Android 11+ 限制应用枚举已安装的其他应用。本应用精确声明�
 2. **WebView Cookie**：网盘与鲲galgame 的登录会话由系统 WebView 的 CookieManager 管理，其安全性取决于系统 WebView 实现。
 3. **第三方站点**：你发出的请求对第三方可见（IP、UA、查询内容）。这是使用互联网服务的固有属性。
 4. **代理**：若你启用了代理，所有流量经过你的代理服务器，其隐私由该代理的运营方决定。
-5. **加速镜像**：更新检查与 APK 下载会经过 `gh-proxy.com` / `ghfast.top`，这些第三方能看到你的 IP。
+5. **加速镜像**：更新检查与 APK 下载可能经过 `v4.gh-proxy.org` / `gh-proxy.com` / `ghfast.top`，这些第三方能看到你的 IP。
 
 ---
 

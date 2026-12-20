@@ -245,7 +245,8 @@ private fun SizePreview(page: String, part: String) {
                     null, Modifier.size(44.dp).background(colors.primaryContainer, Radius.circle).padding(10.dp),
                     tint = colors.onPrimaryContainer)
                 "海报", "封面" -> cover(Modifier.size(68.dp, 84.dp))
-                "发售卡片", "发行卡片", "安卓入口" -> cover(Modifier.size(164.dp, 86.dp))
+                "发售卡片" -> cover(Modifier.size(164.dp, 99.dp))
+                "发行卡片", "安卓入口" -> cover(Modifier.size(164.dp, 86.dp))
                 "类型卡片" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GenreLabel("学园", Modifier.width(78.dp))
                     GenreLabel("纯爱", Modifier.width(78.dp))

@@ -1,7 +1,6 @@
 package com.galstruo.app.ui.screens
 
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.verticalScroll
 import com.galstruo.app.ui.kit.contentWidthLimit
 
 import androidx.compose.foundation.background
@@ -29,6 +28,8 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -72,8 +73,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.ui.text.style.TextOverflow
 import com.galstruo.app.ui.components.overscrollBounce
 
@@ -195,7 +194,6 @@ fun LibraryScreen(
     // 长按/点击后要操作哪个条目 —— null 表示没弹菜单
     var actionTarget by remember { mutableStateOf<LibraryEntry?>(null) }
     // 「改成正确的游戏」弹层的对象（和操作表分开：操作表先关，再开搜索弹层）
-    var exeTarget by remember { mutableStateOf<LibraryEntry?>(null) }
     var rekeyTarget by remember { mutableStateOf<LibraryEntry?>(null) }
 
     var sortMenuOpen by remember { mutableStateOf(false) }
@@ -206,6 +204,7 @@ fun LibraryScreen(
 
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
+    var spaceId by rememberSaveable { mutableStateOf<Long?>(null) }
     var journalId by rememberSaveable { mutableStateOf<Long?>(null) }
     val twoPane = uiSettings.tabletMode && uiSettings.tabletTwoPane &&
         androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 840
@@ -429,162 +428,38 @@ fun LibraryScreen(
             ?: if (twoPane) shown.firstOrNull() else null
         selected?.let { target ->
             val options: @Composable () -> Unit = {
-                Column(Modifier.padding(bottom = Sp.chunk)) {
-                    // 标题
-                    Column(Modifier.padding(horizontal = Sp.wide, vertical = Sp.item)) {
-                        Text(
-                            target.name,
-                            style = AppText.section,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            PlayStatus.label(target.status),
-                            style = AppText.metaTiny,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                    )
-
-                    // 打开详情 —— 「未识别」条目（gid 为负数，月幕上没查到）没有详情页，不显示
-                    SheetAction("回坑手账 · 存档与分支", tint = MaterialTheme.colorScheme.primary) {
+                LibraryGameOptions(
+                    game = target,
+                    onLaunch = onLaunchGame?.let { launch -> {
+                        if (!twoPane) actionTarget = null
+                        launch(target)
+                    } },
+                    onSpace = {
+                        spaceId = target.gid
+                        if (!twoPane) actionTarget = null
+                    },
+                    onAssistant = {
+                        if (!twoPane) actionTarget = null
+                        com.galstruo.app.ui.components.LaunchAssistant.request =
+                            com.galstruo.app.ui.components.LaunchAssistant.Request(target)
+                    },
+                    onJournal = {
                         journalId = target.gid
                         if (!twoPane) actionTarget = null
-                    }
-                    if (target.gid > 0) {
-                        SheetAction("打开详情", tint = null) {
-                            actionTarget = null
-                            onOpenGame(target.gid, target.orgName, target.name)
-                        }
-                    } else {
-                        Text(
-                            "这个游戏在月幕上没认出来，所以没有详情页。",
-                            style = AppText.metaTiny,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = Sp.wide, vertical = Sp.item),
-                        )
-                    }
-
-                    // 认错游戏 / 没认出来：让用户自己在月幕上搜正确的那一个
-                    SheetAction(
-                        if (target.gid > 0) "认错了？改成正确的游戏" else "改成正确的游戏",
-                        tint = MaterialTheme.colorScheme.primary,
-                    ) {
+                    },
+                    onDetail = {
+                        actionTarget = null
+                        onOpenGame(target.gid, target.orgName, target.name)
+                    },
+                    onMatch = {
                         rekeyTarget = target
                         actionTarget = null
-                    }
-
-                    // 运行方式（1.7.5，Q5=①）：只对已经关联了本地文件夹的游戏有意义
-                    val sheetCtx = androidx.compose.ui.platform.LocalContext.current
-                    if (!target.localPath.isNullOrBlank()) {
-                        val curMode = com.galstruo.app.data.library.RunMode.normalize(target.runMode)
-                        Text(
-                            "运行方式（现在：" + com.galstruo.app.data.library.RunMode.label(curMode) + "）",
-                            style = AppText.metaTiny,
-                            color = MaterialTheme.colorScheme.outline,
-                            modifier = Modifier.padding(start = Sp.wide, top = Sp.item, bottom = Sp.tight),
-                        )
-                        com.galstruo.app.data.library.RunMode.choices.forEach { m ->
-                            if (m != curMode) {
-                                SheetAction(
-                                    "改成「" + com.galstruo.app.data.library.RunMode.label(m) + "」 · " +
-                                        com.galstruo.app.data.library.RunMode.hint(m),
-                                    tint = null,
-                                ) {
-                                    LibraryStore.setRunMode(target.gid, m)
-                                    android.widget.Toast.makeText(
-                                        sheetCtx,
-                                        "运行方式已改成「" + com.galstruo.app.data.library.RunMode.label(m) + "」",
-                                        android.widget.Toast.LENGTH_SHORT,
-                                    ).show()
-                                    actionTarget = null
-                                }
-                            }
-                        }
-                        SheetAction(
-                            "选择启动程序 · " + (target.pcExe?.substringAfterLast('/') ?: "自动选择 .exe"),
-                            tint = MaterialTheme.colorScheme.primary,
-                        ) {
-                            exeTarget = target
-                            if (!twoPane) actionTarget = null
-                        }
-                        // 电脑模式语言（1.7.7）：日语 / 简体中文 / 繁体中文。只在「自动」和「电脑模式」下显示
-                        if (curMode == null || curMode == com.galstruo.app.data.library.RunMode.PC) {
-                            val curLoc = com.galstruo.app.data.library.PcLocale.normalize(target.pcLocale)
-                            Text(
-                                "电脑模式语言（现在：" + com.galstruo.app.data.library.PcLocale.label(curLoc) + "）",
-                                style = AppText.metaTiny,
-                                color = MaterialTheme.colorScheme.outline,
-                                modifier = Modifier.padding(start = Sp.wide, top = Sp.item, bottom = Sp.tight),
-                            )
-                            com.galstruo.app.data.library.PcLocale.choices.forEach { loc ->
-                                if (loc != curLoc) {
-                                    SheetAction(
-                                        "改成「" + com.galstruo.app.data.library.PcLocale.label(loc) + "」 · " +
-                                            com.galstruo.app.data.library.PcLocale.hint(loc),
-                                        tint = null,
-                                    ) {
-                                        LibraryStore.setPcLocale(target.gid, loc)
-                                        android.widget.Toast.makeText(
-                                            sheetCtx,
-                                            "电脑模式语言已改成「" + com.galstruo.app.data.library.PcLocale.label(loc) + "」，下次启动生效",
-                                            android.widget.Toast.LENGTH_SHORT,
-                                        ).show()
-                                        actionTarget = null
-                                    }
-                                }
-                            }
-                            // 画面居中放大（1.7.7）：游戏框框不在正中间时用。默认开
-                            val curCenter = target.pcCenterScale != false
-                            Text(
-                                "电脑模式画面（现在：" + (if (curCenter) "居中放大" else "原样显示") + "）",
-                                style = AppText.metaTiny,
-                                color = MaterialTheme.colorScheme.outline,
-                                modifier = Modifier.padding(start = Sp.wide, top = Sp.item, bottom = Sp.tight),
-                            )
-                            SheetAction(
-                                if (curCenter) "改成「原样显示」 · 放大后画面不对时用这个"
-                                else "改成「居中放大」 · 游戏画面不在正中间时用这个（推荐）",
-                                tint = null,
-                            ) {
-                                LibraryStore.setPcCenterScale(target.gid, !curCenter)
-                                android.widget.Toast.makeText(
-                                    sheetCtx,
-                                    "电脑模式画面已改成「" + (if (!curCenter) "居中放大" else "原样显示") + "」，下次启动生效（游戏里侧边菜单也能临时切换）",
-                                    android.widget.Toast.LENGTH_SHORT,
-                                ).show()
-                                actionTarget = null
-                            }
-                        }
-                    }
-                    // 改状态：所有可选状态列出来，当前状态标出来
-                    Text(
-                        "改状态",
-                        style = AppText.metaTiny,
-                        color = MaterialTheme.colorScheme.outline,
-                        modifier = Modifier.padding(start = Sp.wide, top = Sp.item, bottom = Sp.tight),
-                    )
-                    PlayStatus.filterable.forEach { st ->
-                        if (st != target.status) {
-                            SheetAction(PlayStatus.label(st), tint = null) {
-                                LibraryStore.setStatus(target.gid, st, target)
-                                actionTarget = null
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(Sp.base))
-
-                    // 移除 —— 这是用户最需要的那个动作
-                    SheetAction("从游戏库移除", tint = MaterialTheme.colorScheme.error) {
+                    },
+                    onRemove = {
                         LibraryStore.remove(target.gid)
                         actionTarget = null
-                    }
-                }
+                    },
+                )
             }
             if (twoPane) {
                 androidx.compose.material3.Surface(
@@ -592,19 +467,24 @@ fun LibraryScreen(
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     shape = com.galstruo.app.ui.theme.Radius.continuous(26.dp),
                 ) {
-                    androidx.compose.runtime.key(target.gid) {
-                        Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                            options()
-                        }
-                    }
+                    options()
                 }
             } else {
                 androidx.compose.material3.ModalBottomSheet(
                     onDismissRequest = { actionTarget = null },
+                    sheetState = rememberBottomSheetState(
+                        initialValue = SheetValue.Hidden,
+                        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+                    ),
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
-                    Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { options() }
+                    options()
                 }
+            }
+        }
+        spaceId?.let { id ->
+            entries.firstOrNull { it.gid == id }?.let { game ->
+                GameSpace(game, uiSettings, { spaceId = null; journalId = id }, { spaceId = null })
             }
         }
         journalId?.let { id ->
@@ -612,38 +492,9 @@ fun LibraryScreen(
                 StoryJournal(game, entries, { journalId = it }, { journalId = null })
             }
         }
-        exeTarget?.let { game ->
-            PcExePicker(game, onDismiss = { exeTarget = null })
-        }
         rekeyTarget?.let { t ->
             LibraryRekeySheet(target = t, onDismiss = { rekeyTarget = null })
         }
-    }
-}
-
-/**
- * 操作表里的一行。
- *
- * 不用 ListItem：它自带 72dp 高 + 图标槽，在底部弹层里太占地方。
- * 这里只要一行文字 + 48dp 触控高度。
- */
-@Composable
-private fun SheetAction(
-    label: String,
-    tint: androidx.compose.ui.graphics.Color?,
-    onClick: () -> Unit,
-) = com.galstruo.app.ui.SizedPart("操作菜单") {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .springClickable(pressScale = 0.98f, onClick = onClick)
-            .padding(horizontal = Sp.wide, vertical = 14.dp)
-    ) {
-        Text(
-            label,
-            style = AppText.body,
-            color = tint ?: MaterialTheme.colorScheme.onSurface,
-        )
     }
 }
 

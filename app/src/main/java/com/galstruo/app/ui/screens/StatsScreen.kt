@@ -78,6 +78,7 @@ fun StatsScreen(onBack: () -> Unit) {
             contentPadding = PaddingValues(top = scrollTitleTopPadding(), bottom = com.galstruo.app.ui.components.contentBottomInset()),
         ) {
             item { com.galstruo.app.ui.kit.ScrollTitle("数据统计", onBack = onBack) }
+            item { MemoryGallery(entries) }
             item {
                 Row(
                     Modifier

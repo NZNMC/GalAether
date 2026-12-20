@@ -3,7 +3,15 @@ package com.galstruo.app.ui.detail
 import com.galstruo.app.data.kungal.KungalResource
 import com.galstruo.app.data.netdisk.NetdiskLogin
 import com.galstruo.app.data.searchgal.SearchGalPlatform
+import com.galstruo.app.data.searchgal.ResourcePageExtractor.ExtractedLink
+import kotlinx.coroutines.ensureActive
 import com.galstruo.app.data.shinnku.ShinnkuFile
+
+class ResourceLinkChoice(
+    val options: List<ExtractedLink>,
+) {
+    val answer = kotlinx.coroutines.CompletableDeferred<ExtractedLink?>()
+}
 
 /**
  * 资源区的**数据契约** —— 把 [ResourceSection] 与 [GameDetailViewModel] 解耦。
@@ -57,6 +65,28 @@ import com.galstruo.app.data.shinnku.ShinnkuFile
  * 收在 ViewModel 的 `private set` 后面了，接口没理由放松它。
  */
 interface ResourceSourceState {
+    var linkChoice: ResourceLinkChoice?
+
+    suspend fun chooseLink(links: List<ExtractedLink>):
+        ExtractedLink? {
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        val options = links.distinctBy { it.url }
+        if (options.size <= 1) return options.firstOrNull()
+        val prompt = ResourceLinkChoice(options)
+        linkChoice = prompt
+        return try { prompt.answer.await() } finally {
+            if (linkChoice === prompt) linkChoice = null
+        }
+    }
+
+    suspend fun chooseShare(links: List<String>): String? {
+        val link = ExtractedLink.Kind.NETDISK
+        return chooseLink(links.map {
+            ExtractedLink(it,
+                runCatching { java.net.URI(it).host }.getOrNull().orEmpty(), link)
+        })?.url
+    }
+
 
     // ============================================================
     // 来源 1：真红小站（直链）

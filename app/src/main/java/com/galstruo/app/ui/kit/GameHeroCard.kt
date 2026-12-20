@@ -40,7 +40,7 @@ fun GameHeroCard(game: GameItem, width: Dp, duration: String, tag: String?, onCl
     val title = game.chineseName?.takeIf { it.isNotBlank() } ?: game.displayName
     val original = game.name?.takeIf { it.isNotBlank() } ?: game.displayName
     Column(Modifier.width(width).springClickable(pressScale = 0.985f, onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1.92f).clip(Radius.continuous(18.dp))
+        Box(Modifier.fillMaxWidth().aspectRatio(1.65f).clip(Radius.continuous(18.dp))
             .background(colors.primaryContainer)) {
             AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize(), onSuccess = {

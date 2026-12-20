@@ -113,3 +113,6 @@ All modifications made by GalAether (2026-12, version 1.7.4):
     refresh reused resources. Keep the last flush when coalescing repeated blits.
 20. X11 and renderer: notify the visible window after an offscreen copy, avoid
     freeing borrowed textures, and accept full CPU frames after GL presentation.
+21. Direct EXE launches validate the actual Wine drive links and pass the working
+    directory and file name as individual Box64 arguments. If WinHandler opens
+    its own file manager during startup, retry the chosen file once via Wine start.

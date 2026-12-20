@@ -75,6 +75,18 @@ public class WinHandler {
         }
     }
 
+    /** Wine start /unix uses the exact file and derives its working directory. */
+    public boolean startGameFile(String path) {
+        if (path == null || path.contains("\"")) return false;
+        String start = "C:\\windows\\system32\\start.exe";
+        String args = "/unix \"" + path + "\"";
+        // EXEC contains the opcode and two length-prefixed UTF-8 strings.
+        if (9 + start.getBytes(StandardCharsets.UTF_8).length +
+                args.getBytes(StandardCharsets.UTF_8).length > sendData.capacity()) return false;
+        exec(start, args);
+        return true;
+    }
+
     public void exec(final String filename, final String parameters) {
         addAction(() -> {
             sendData.rewind();

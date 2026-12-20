@@ -2,6 +2,8 @@ package com.galstruo.app.ui.components
 
 import androidx.compose.foundation.layout.width
 import android.content.Context
+import androidx.lifecycle.lifecycleScope
+import com.galstruo.app.data.library.LibraryEntry
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
@@ -10,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -61,16 +62,12 @@ import java.util.Locale
 // 对话框由 PcPackDialogHost 统一弹，挂在 GalStoreApp 最外层（和 ExtractDialogHost 一起）。
 
 /** 等着下运行包的那个游戏（本地目录路径）；null = 不弹对话框 */
-object PcPackPrompt {
-    private val _pending = MutableStateFlow<String?>(null)
-    val pending: StateFlow<String?> = _pending.asStateFlow()
-
-    fun request(path: String) {
-        _pending.value = path
-    }
+private object PcPackPrompt {
+    data class Pending(val path: String, val trial: LaunchTrial?, val gid: Long?)
+    val pending = MutableStateFlow<Pending?>(null)
 
     fun dismiss() {
-        _pending.value = null
+        pending.value = null
     }
 }
 
@@ -141,71 +138,70 @@ internal fun libraryGidForPath(path: String): Long? {
  * - 缺 PC 运行包 → 弹下载对话框
  * - 其他失败 → Toast 说清原因（Toast 跨 Activity 可见，Snackbar 会被引擎界面盖住）
  */
-fun launchGameFromUi(
+private var preparingGame: kotlinx.coroutines.Job? = null
+
+internal fun launchGameFromUi(
     context: Context,
     path: String,
-    // 运行方式（见 RunMode）。不传就按游戏库里这个文件夹对应条目的设置来，
-    // 这样所有入口（游戏库 / 详情页 / 运行包下好后的「开始游戏」）都自动遵守同一个设置。
-    runMode: String? = runModeForPath(path),
-    // 电脑模式语言（见 PcLocale）。不传就按游戏库里这个游戏的设置来（默认日语）
-    pcLocale: String? = pcLocaleForPath(path),
-    // 电脑模式「画面居中放大」。不传就按游戏库里这个游戏的设置来（默认开）
-    pcCenterScale: Boolean = pcCenterScaleForPath(path),
+    forceMode: String? = null,
+    entry: LibraryEntry? = libraryGidForPath(path)?.let(LibraryStore::find),
+    trial: LaunchTrial? = null,
 ) {
+    val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+        .filterIsInstance<androidx.activity.ComponentActivity>().firstOrNull() ?: return
+    val attempt = trial ?: if (forceMode == RunMode.PC && entry != null && entry.runMode != RunMode.PC)
+        LaunchTrial(entry, com.galstruo.app.engine.LaunchPlan(com.galstruo.app.engine.EngineType.PC, entry.pcExe, entry.pcLocale, entry.pcWindowed == true))
+        else null
+    val settings = attempt?.let { it.plan.applyTo(it.original) } ?: entry
+    val runMode = forceMode ?: settings?.runMode
+    if (preparingGame?.isActive == true) {
+        Toast.makeText(context, "游戏正在启动，请稍候", Toast.LENGTH_SHORT).show()
+        return
+    }
+    LaunchAssistant.begin()
     val dir = File(path)
-    val outcome = EngineDispatcher.scanAndLaunch(
-        context = context,
-        gameDir = dir,
-        rootUri = Uri.fromFile(dir).toString(),
-        runMode = runMode,
-        pcLocale = pcLocale,
-        pcCenterScale = pcCenterScale,
-        pcExe = LibraryStore.entries.value.firstOrNull {
-            normalizeLocalPath(it.localPath) == normalizeLocalPath(path)
-        }?.pcExe,
-    )
-    when {
-        outcome is EngineDispatcher.LaunchOutcome.Started -> Unit
-        isPcPackMissing(outcome) -> PcPackPrompt.request(path)
-        shouldOfferPcMode(outcome, runMode) && GameScanner.hasPcExe(dir) ->
-            PcModePrompt.request(path, pcModeReason(outcome))
-        else -> Toast.makeText(context, describeLaunchOutcome(outcome), Toast.LENGTH_LONG).show()
+    preparingGame = activity.lifecycleScope.launch {
+        val ready = withContext(Dispatchers.IO) {
+            runCatching {
+                val root = if (runMode == RunMode.ANDROID) settings?.krXp3?.let {
+                    GameScanner.selectedLaunchFile(dir,it,"xp3")?.parentFile
+                } ?: dir else dir
+                if (root.isDirectory) com.galstruo.app.data.library.SaveVault.forGame(activity,root.path).recover()
+            }
+        }
+        if (ready.isFailure) {
+            val problem = ready.exceptionOrNull()
+            Toast.makeText(activity,if (problem is com.galstruo.app.data.library.UnassignedSave) problem.message else
+                "存档正在使用或恢复中，请先退出游戏并在游戏空间检查",Toast.LENGTH_LONG).show()
+            return@launch
+        }
+        val outcome = EngineDispatcher.scanAndLaunch(
+            context = activity,
+            gameDir = dir,
+            rootUri = Uri.fromFile(dir).toString(),
+            runMode = runMode,
+            pcLocale = settings?.pcLocale,
+            pcCenterScale = settings?.pcCenterScale != false,
+            pcExe = settings?.pcExe,
+            krXp3 = settings?.krXp3,
+            pcWindowed = settings?.pcWindowed,
+        )
+        when {
+            outcome is EngineDispatcher.LaunchOutcome.Started -> {
+                attempt?.let { LaunchAssistant.watch(activity, it) }
+            }
+            isPcPackMissing(outcome) -> PcPackPrompt.pending.value = PcPackPrompt.Pending(path, attempt, entry?.gid)
+            entry != null -> LaunchAssistant.request = LaunchAssistant.Request(
+                entry, if (shouldOfferPcMode(outcome, runMode)) pcModeReason(outcome)
+                else describeLaunchOutcome(outcome), attempt?.plan,
+            )
+            shouldOfferPcMode(outcome, runMode) && GameScanner.hasPcExe(dir) ->
+                PcModePrompt.request(path, pcModeReason(outcome))
+            else -> Toast.makeText(context, describeLaunchOutcome(outcome), Toast.LENGTH_LONG).show()
+        }
     }
 }
 
-/**
- * 按本地文件夹路径找游戏库里对应条目的运行方式；找不到就是 null（自动）。
- * 比较前把路径规整一下（去掉末尾的 /），避免同一个文件夹因为写法不同对不上。
- */
-internal fun runModeForPath(path: String): String? {
-    val key = normalizeLocalPath(path) ?: return null
-    return com.galstruo.app.data.library.LibraryStore.entries.value
-        .firstOrNull { normalizeLocalPath(it.localPath) == key }
-        ?.runMode
-        ?.let { com.galstruo.app.data.library.RunMode.normalize(it) }
-}
-
-/**
- * 按本地文件夹路径找游戏库里对应条目的电脑模式语言；找不到就是 null（日语）。
- */
-internal fun pcLocaleForPath(path: String): String? {
-    val key = normalizeLocalPath(path) ?: return null
-    return com.galstruo.app.data.library.LibraryStore.entries.value
-        .firstOrNull { normalizeLocalPath(it.localPath) == key }
-        ?.pcLocale
-}
-
-/**
- * 按本地文件夹路径找游戏库里对应条目的「画面居中放大」设置；找不到就是开。
- */
-internal fun pcCenterScaleForPath(path: String): Boolean {
-    val key = normalizeLocalPath(path) ?: return true
-    return com.galstruo.app.data.library.LibraryStore.entries.value
-        .firstOrNull { normalizeLocalPath(it.localPath) == key }
-        ?.pcCenterScale != false
-}
-
-/** 纯函数，方便测试：空 → null，去掉末尾的 / 和 \ */
 internal fun normalizeLocalPath(path: String?): String? {
     val p = path?.trim()?.trimEnd('/', '\\') ?: return null
     return p.ifEmpty { null }
@@ -243,10 +239,11 @@ internal fun pcPackFraction(p: PcPackProgress): Float = when (p.phase) {
 /** 全局只挂一个：GalStoreApp 里和 ExtractDialogHost 放在一起 */
 @Composable
 fun PcPackDialogHost() {
+    LaunchAssistantHost()
     PcModeAskDialog()
     val pending by PcPackPrompt.pending.collectAsState()
     val progress by PcRuntimePack.progress.collectAsState()
-    val path = pending ?: return
+    val request = pending ?: return
     val context = LocalContext.current
     // 标着 READY 但文件其实不在了（比如刚在设置里删掉）→ 当成没下载，重新问
     val reallyReady = remember(progress.phase) {
@@ -256,7 +253,7 @@ fun PcPackDialogHost() {
         progress.phase == PcPackPhase.CHECKING || progress.phase == PcPackPhase.DOWNLOADING ->
             PcPackDownloadingDialog(progress)
         progress.phase == PcPackPhase.ERROR -> PcPackErrorDialog(progress)
-        reallyReady -> PcPackReadyDialog(path)
+        reallyReady -> PcPackReadyDialog(request)
         else -> PcPackAskDialog()
     }
 }
@@ -312,8 +309,6 @@ private fun PcModeAskDialog() {
     val a = ask ?: return
     val context = LocalContext.current
     val exeName = remember(a.path) { GameScanner.pickPcExe(File(a.path))?.name }
-    val gid = remember(a.path) { libraryGidForPath(a.path) }
-    var keep by remember(a.path) { mutableStateOf(true) }
     AlertDialog(
         onDismissRequest = { PcModePrompt.dismiss() },
         title = { Text("用电脑模式运行？") },
@@ -325,19 +320,12 @@ private fun PcModeAskDialog() {
                         "，可以用应用自带的电脑模式运行试试。",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                if (gid != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = keep, onCheckedChange = { keep = it })
-                        Text("以后这个游戏都用电脑模式", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
                     val path = a.path
-                    if (keep && gid != null) LibraryStore.setRunMode(gid, RunMode.PC)
                     PcModePrompt.dismiss()
                     launchGameFromUi(context, path, RunMode.PC)
                 },
@@ -412,7 +400,7 @@ private fun PcPackErrorDialog(p: PcPackProgress) {
 
 /** 下载好了：一键开始刚才那个游戏 */
 @Composable
-private fun PcPackReadyDialog(path: String) {
+private fun PcPackReadyDialog(request: PcPackPrompt.Pending) {
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = { PcPackPrompt.dismiss() },
@@ -423,7 +411,11 @@ private fun PcPackReadyDialog(path: String) {
         confirmButton = {
             TextButton(onClick = {
                 PcPackPrompt.dismiss()
-                launchGameFromUi(context, path)
+                val entry = request.gid?.let(LibraryStore::find)
+                if ((request.gid != null && entry?.localPath != request.path) ||
+                    (request.trial != null && request.trial.current() == null)) {
+                    Toast.makeText(context, "游戏设置已变更，请从游戏库重新启动", Toast.LENGTH_SHORT).show()
+                } else launchGameFromUi(context, request.path, RunMode.PC, entry, request.trial)
             }) { Text("开始游戏") }
         },
         dismissButton = { TextButton(onClick = { PcPackPrompt.dismiss() }) { Text("稍后") } },

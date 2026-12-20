@@ -83,7 +83,6 @@ object EngineLauncherLite {
      * @param rootUri       游戏库条目身份（`content://...` 或绝对路径）。KRKR 用它做存档归属，
      *                      写 gameDir 同值也可，但**不能为空**——空值会让 native 把不同游戏混成一个存档域
      * @param launchTarget  扫描器给的 `Detection.launchTarget`；`"DIR"` 表示整目录
-     * @param launchFile    用户在 UI 上手动指定的启动文件（相对 gameDir 的文件名），null = 自动探测
      * @param useSdl3Kernel true → `Krkrsdl3Activity`（SDL3 内核，走 GAME_ARGS）；false → Kirikiroid2
      * @param engineVersion134 true → `Kirikiroid134`（libgame134.so）；false → `Kirikiroid139`（libgame.so）
      * @param defaultFont   默认字体绝对路径。**必须传**，空串表示「跟随内核默认 / 清除旧值」
@@ -95,7 +94,6 @@ object EngineLauncherLite {
         rootUri: String,
         title: String? = null,
         launchTarget: String? = null,
-        launchFile: String? = null,
         useSdl3Kernel: Boolean = false,
         engineVersion134: Boolean = false,
         renderer: String = "opengl",
@@ -140,7 +138,13 @@ object EngineLauncherLite {
             }
         }
 
-        val launchEntry = pickKrActivateEntry(gameDir, launchFile, launchTarget)
+        val launchEntry = when {
+            launchTarget == null || launchTarget == LAUNCH_TARGET_GAME_DIR -> gameDir
+            launchTarget.equals("startup.tjs", true) -> gameDir
+            else -> File(root, launchTarget).also {
+                require(it.parentFile == root && it.isFile && it.canRead()) { "启动文件已失效，请重新选择。" }
+            }.absolutePath
+        }
         val savedata = resolveKrSaveDir(context, gameDir, useSdl3Kernel, scopedSaveDir)
         // 存档目录必须提前可写：宿主在 scopedSaveDir=true 且目录建不出来时会把
         // nativeBridgeInitialized 置 false 并放弃启动，日志只有一行 error 很难查。
@@ -303,7 +307,7 @@ object EngineLauncherLite {
         }
 
         val saveDir = if (scopedSaveDir) {
-            File(File(context.getExternalFilesDir(null) ?: context.filesDir, "save"), root.name)
+            File(File(context.getExternalFilesDir(null) ?: context.filesDir, "save"), scopedName(context,gameDir))
         } else {
             File(root, "save")
         }
@@ -480,7 +484,7 @@ object EngineLauncherLite {
         }
         val scopedSaveRoot = if (scopedSaveDir) {
             context.getExternalFilesDir(null)?.let { external ->
-                File(File(File(external, "save"), "tyrano"), safeSaveName(gameDir)).absolutePath
+                File(File(File(external, "save"), "tyrano"), scopedName(context, gameDir)).absolutePath
             }
         } else {
             null
@@ -838,7 +842,7 @@ object EngineLauncherLite {
         val saveDir = if (scopedSaveDir) {
             val external = context.getExternalFilesDir(null)
                 ?: error("外部存储不可用，无法创建 System35 独立存档目录")
-            File(File(external, "save"), safeSaveName(gameDir))
+            File(File(external, "save"), scopedName(context, gameDir))
         } else {
             File(effectiveDir, "save")
         }
@@ -912,7 +916,7 @@ object EngineLauncherLite {
         val saveDir = if (scopedSaveDir) {
             val external = context.getExternalFilesDir(null)
                 ?: error("外部存储不可用，无法创建 System4 独立存档目录")
-            File(File(external, "save"), safeSaveName(gameDir))
+            File(File(external, "save"), scopedName(context, gameDir))
         } else {
             File(root, xs4SaveFolder(root))
         }
@@ -996,7 +1000,7 @@ object EngineLauncherLite {
 
         val gameRoot = File(gameDir).canonicalFile
         // 存档/用户目录：CMVS 的 user= 也是绝对路径，且必须存在（"no user directory"）。
-        val userDir = File(File(context.filesDir, "cmvs_user"), safeSaveName(gameDir))
+        val userDir = File(File(context.filesDir, "cmvs_user"), scopedName(context, gameDir))
         check(userDir.isDirectory || userDir.mkdirs()) {
             "CMVS 用户目录创建失败: $userDir"
         }
@@ -1178,51 +1182,6 @@ object EngineLauncherLite {
     }
 
     // ---------------------------------------------------------------
-    // KRKR 启动条目选择（对齐上游 pickKrActivateEntry）
-    // ---------------------------------------------------------------
-
-    private val KR_PREFERRED_NAMES = listOf(
-        "data.xp3", "main.xp3", "scn.xp3", "patch.xp3", "scenario.xp3",
-        "startup.tjs", "0.ebk",
-    )
-
-    private fun pickKrActivateEntry(dirPath: String, launchFile: String?, launchTarget: String?): String {
-        val dir = File(dirPath)
-        val files = dir.listFiles()?.filter { it.isFile }.orEmpty()
-
-        // 1) 用户手动指定的入口优先（文件不存在时继续自动探测）
-        launchFile?.takeIf { it.isNotBlank() }?.let { manual ->
-            val exact = File(dir, manual)
-            val f = if (exact.isFile) exact else File(dir, manual.lowercase(Locale.ROOT))
-            if (f.isFile) return f.absolutePath
-        }
-        // 2) 脚本/主启动归档优先，避开 bgimage/bgm/video/voice 等纯素材档
-        KR_PREFERRED_NAMES.forEach { name ->
-            files.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let { return it.absolutePath }
-        }
-        // 3) 扫描器给的 launchTarget（排除目录哨兵与 bg* 素材）
-        launchTarget?.takeIf { isLaunchTargetCandidate(it) }?.let { target ->
-            val exact = File(dir, target)
-            val f = if (exact.isFile) exact else File(dir, target.lowercase(Locale.ROOT))
-            if (f.isFile) return f.absolutePath
-        }
-        // 4) 兜底：第一个不以 bg 开头的 .xp3
-        files.firstOrNull {
-            val n = it.name.lowercase(Locale.ROOT)
-            n.endsWith(".xp3") && !n.startsWith("bg")
-        }?.let { return it.absolutePath }
-
-        // 5) 全失败：返回目录。引擎会在错误层级找 data.xp3 → 黑屏/秒退。
-        return dirPath
-    }
-
-    private fun isLaunchTargetCandidate(target: String?): Boolean {
-        if (target.isNullOrBlank()) return false
-        if (target == LEGACY_GAME_DIR_TARGET) return false
-        if (target.equals(LAUNCH_TARGET_GAME_DIR, ignoreCase = true)) return false
-        return !target.lowercase(Locale.ROOT).startsWith("bg")
-    }
-
     /**
      * KRKR 存档目录（与上游 `resolveKrSaveDir` 逐字对齐）。
      *
@@ -1241,9 +1200,9 @@ object EngineLauncherLite {
         if (!scoped) return File(gameDir, "savedata")
         return if (sdl3Kernel) {
             val baseDir = context.getExternalFilesDir(null) ?: context.filesDir
-            File(File(baseDir, "save"), safeSaveName(gameDir))
+            File(File(baseDir, "save"), scopedName(context, gameDir))
         } else {
-            File(File(File(context.filesDir, "krkr_mirror"), safeSaveName(gameDir)), "savedata")
+            File(File(File(context.filesDir, "krkr_mirror"), scopedName(context, gameDir)), "savedata")
         }
     }
 
@@ -1417,7 +1376,16 @@ object EngineLauncherLite {
     // ---------------------------------------------------------------
 
     /** 目录名 → 安全文件名（非法字符替换为下划线），与上游 GamePathUtils.safeSaveName 一致。 */
-    private fun safeSaveName(rootPath: String): String {
+    internal fun scopedName(context: Context, path: String, adopt: Boolean? = null): String {
+        val name = safeSaveName(path)
+        val base = File(context.getExternalFilesDir(null) ?: context.filesDir, "save")
+        val legacy = listOf(File(context.filesDir,"krkr_mirror/$name/savedata"),
+            File(context.filesDir,"cmvs_user/$name"), File(base,name), File(base,"tyrano/$name"))
+        return com.galstruo.app.data.library.SaveIdentity.directory(
+            File(context.noBackupFilesDir,"save-owners"), File(path),legacy,adopt)
+    }
+
+    internal fun safeSaveName(rootPath: String): String {
         val name = runCatching { File(rootPath).name.takeIf { it.isNotBlank() } }.getOrNull()
             ?: kotlin.math.abs(rootPath.hashCode()).toString()
         return name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifEmpty { "default" }
@@ -1439,9 +1407,6 @@ object EngineLauncherLite {
 
     /** 扫描器的「整目录」哨兵（`EngineScanner.LAUNCH_TARGET_GAME_DIR`）。 */
     private const val LAUNCH_TARGET_GAME_DIR = "DIR"
-
-    /** 旧版目录哨兵 `[游戏目录]`。 */
-    private const val LEGACY_GAME_DIR_TARGET = "[\u6E38\u620F\u76EE\u5F55]"
 
     /** `KrkrStartupDialogPolicy.EXTRA_ENABLED` 的字面值。 */
     private const val KR_SKIP_STARTUP_DIALOGS = "krSkipStartupDialogs"

@@ -122,7 +122,6 @@ import com.galstruo.app.data.local.FavoriteStore
 import com.galstruo.app.data.network.NetConfig
 import com.galstruo.app.data.tags.ContentTag
 import com.galstruo.app.data.tags.TagGroup
-import com.galstruo.app.data.update.UpdateChecker
 import com.galstruo.app.ui.components.ColorWheel
 import com.galstruo.app.ui.components.PreferenceCard
 import com.galstruo.app.ui.components.PreferenceDivider
@@ -152,6 +151,8 @@ import kotlinx.coroutines.withContext
 )
 @Composable
 fun ThemeSettingsScreen(
+    checkingUpdate: Boolean,
+    checkUpdate: () -> Unit,
     settings: SettingsStore,
     uiSettings: UiSettings,
     onBack: () -> Unit,
@@ -246,45 +247,6 @@ fun ThemeSettingsScreen(
             scope.launch { settings.setDownloadUri(uri.toString()) }
             directoryUri = uri.toString()
             Toast.makeText(context, "下载目录已设置", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    // 检查更新(GitHub Releases 直连失败自动回退国内加速镜像)
-    var checkingUpdate by remember { mutableStateOf(false) }
-    var downloadingUpdate by remember { mutableStateOf(false) }
-    var updateProgress by remember { mutableStateOf(0) }
-    var updateInfo by remember { mutableStateOf<UpdateChecker.ReleaseInfo?>(null) }
-    var updateFailure by remember { mutableStateOf<String?>(null) }
-
-    fun checkUpdate() {
-        if (checkingUpdate) return
-        scope.launch {
-            checkingUpdate = true
-            try {
-                val latest = UpdateChecker.check()
-                // 用户点过"跳过此版本"的版本不再弹窗提示
-                updateInfo = latest?.takeIf {
-                    it.tag != uiSettings.skippedVersion &&
-                        UpdateChecker.isNewer(it.tag, BuildConfig.VERSION_NAME)
-                }
-                if (updateInfo == null) {
-                    Toast.makeText(
-                        context,
-                        if (latest != null && latest.tag == uiSettings.skippedVersion) {
-                            "最新版 ${latest.tag} 已跳过,不再提示"
-                        } else if (latest == null) {
-                            "GitHub 最新发布没有可用的 APK 安装包"
-                        } else {
-                            "已是最新版本（${latest.tag}）"
-                        },
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-            } catch (e: Exception) {
-                updateFailure = e.message ?: "网络连接失败"
-            } finally {
-                checkingUpdate = false
-            }
         }
     }
 
@@ -403,7 +365,7 @@ fun ThemeSettingsScreen(
         directory = dirLabel,
         chooseDirectory = { dirLauncher.launch(null) },
         checkingUpdate = checkingUpdate,
-        checkUpdate = ::checkUpdate,
+        checkUpdate = checkUpdate,
     ) { category ->
         when (category) {
             SettingsCategory.Appearance -> {
@@ -749,7 +711,7 @@ fun ThemeSettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        ActionPill(primary = true, onClick = ::checkUpdate, enabled = !checkingUpdate) {
+                        ActionPill(primary = true, onClick = checkUpdate, enabled = !checkingUpdate) {
                             Text(if (checkingUpdate) "检查中…" else "检查更新")
                         }
                     }
@@ -1070,110 +1032,6 @@ fun ThemeSettingsScreen(
                 ))
             }
         }
-    }
-    // 检查失败时保留明确状态和重试入口，不再只给一个一闪而过的 Toast。
-    updateFailure?.let { reason ->
-        AlertDialog(
-            onDismissRequest = { updateFailure = null },
-            title = { Text("检查更新失败") },
-            text = {
-                Text(
-                    "暂时无法读取 GitHub 的最新发布。请检查网络或代理后重试。\n\n$reason",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        updateFailure = null
-                        checkUpdate()
-                    },
-                ) { Text("重试") }
-            },
-            dismissButton = {
-                TextButton(onClick = { updateFailure = null }) { Text("关闭") }
-            },
-        )
-    }
-
-    // 发现新版本弹窗(下载带进度,失败可用浏览器兜底)
-    updateInfo?.let { info ->
-        AlertDialog(
-            onDismissRequest = { updateInfo = null },
-            title = { Text("发现新版本 ${info.tag}") },
-            text = {
-                Column {
-                    Text(
-                        "更新日志",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        if (info.notes.isBlank()) "本次更新无说明" else plainNotes(info.notes),
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .heightIn(max = 260.dp)
-                            .verticalScroll(rememberScrollState()),
-                    )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(
-                            onClick = {
-                                updateInfo = null
-                                scope.launch { settings.setSkippedVersion(info.tag) }
-                                Toast.makeText(context, "已跳过 ${info.tag}", Toast.LENGTH_SHORT).show()
-                            },
-                        ) { Text("跳过此版本") }
-                    }
-                    if (downloadingUpdate) {
-                        Spacer(Modifier.height(8.dp))
-                        LinearProgressIndicator(
-                            progress = { updateProgress / 100f },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "正在下载更新包 $updateProgress%",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        scope.launch {
-                            downloadingUpdate = true
-                            updateProgress = 0
-                            try {
-                                val apk = UpdateChecker.downloadApk(info) { updateProgress = it }
-                                Toast.makeText(
-                                    context, "下载完成,正在打开安装…", Toast.LENGTH_SHORT,
-                                ).show()
-                                SmartArchive.installApk(context, apk)
-                            } catch (e: Exception) {
-                                Toast.makeText(
-                                    context, "下载失败:${e.message}", Toast.LENGTH_LONG,
-                                ).show()
-                            } finally {
-                                downloadingUpdate = false
-                                updateInfo = null
-                            }
-                        }
-                    },
-                    enabled = !downloadingUpdate,
-                ) { Text(if (downloadingUpdate) "下载中…" else "下载并安装") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    // 浏览器保留官方直连备用。
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.apkUrl)))
-                    updateInfo = null
-                }, enabled = !downloadingUpdate) { Text("浏览器下载") }
-            },
-        )
     }
     // 隐私政策弹窗
     if (showPrivacy) {
@@ -1665,12 +1523,6 @@ private const val LICENSE_TEXT =
         "『法律与许可 → 权利人投诉指引』中列出的方式联系我们，\n" +
         "我们会按该指引承诺的时限（7 个工作日内）核实并处理。\n\n" +
         "完整法律文本见应用内的『法律与许可』页面。"
-
-/** 更新日志里的 Markdown 转简单纯文本(标题→圆点、去加粗符号) */
-private fun plainNotes(md: String): String = md
-    .replace(Regex("""#{1,6}\s+"""), "▪ ")
-    .replace("**", "")
-    .replace(Regex("""(?m)^[-*]\s+"""), "· ")
 
 private fun formatSize(bytes: Long): String = when {
     bytes >= 1L shl 30 -> String.format(java.util.Locale.ROOT, "%.2f GB", bytes / 1073741824.0)

@@ -17,7 +17,7 @@ fun Modifier.glassLightField(): Modifier {
     val primary = colors.primaryContainer
     val secondary = colors.secondaryContainer
     val tertiary = colors.tertiaryContainer
-    val strength = if (LocalAppDarkTheme.current) 0.16f else 0.28f
+    val strength = if (LocalAppDarkTheme.current) 0.16f else 0.14f
     return drawWithCache {
         val radius = size.minDimension.coerceAtLeast(1f)
         fun glow(color: Color, x: Float, y: Float, scale: Float) = Brush.radialGradient(

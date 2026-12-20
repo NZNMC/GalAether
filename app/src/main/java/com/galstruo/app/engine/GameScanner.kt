@@ -440,7 +440,7 @@ object GameScanner {
         RegexOption.IGNORE_CASE,
     )
     private val PC_AUXILIARY = Regex(
-        """(settings?|update|patch(er)?|unpack|unrar|7z[ag]?|unrealcefsubprocess|notification_helper|helper|editor|unity|unityplayer|engine|gameengine|siglusengine|reallive|avg32|krkrz?|kirikiri|artemis|bgi|onscripter|nscripter|renpy|nw(js)?|electron|pythonw?|rpg_rt)([_. -]?(x86|x64|32|64|v?[0-9.]+|cn|chs|cht|jp|en))*""",
+        """(wfm|winhandler|settings?|update|patch(er)?|unpack|unrar|7z[ag]?|unrealcefsubprocess|notification_helper|helper|editor|unity|unityplayer|engine|gameengine|siglusengine|reallive|avg32|krkrz?|kirikiri|artemis|bgi|onscripter|nscripter|renpy|nw(js)?|electron|pythonw?|rpg_rt)([_. -]?(x86|x64|32|64|v?[0-9.]+|cn|chs|cht|jp|en))*""",
         RegexOption.IGNORE_CASE,
     )
     private val PC_NON_GAME_DIRS = setOf(
@@ -471,14 +471,72 @@ object GameScanner {
         ))
     }
 
+    private val krStartNames = listOf("启动游戏", "开始游戏", "游戏启动", "啟動遊戲", "開始遊戲",
+        "遊戲啟動", "ゲーム起動", "ゲーム開始", "startgame", "gamestart")
+    private val krResources = Regex(
+        "(?:bgm?|bgimage|fgimage|evimage|image|voice|sound|music|se|movie|video|audio|font|patch|update|语音|音声|补丁|背景)[0-9]*"
+    )
+
+    private fun krPriority(file: File): Int {
+        if (file.name.equals("startup.tjs", true)) return 1
+        if (file.name.equals("0.ebk", true)) return 6
+        if (file.name.equals("config.tjs", true)) return 8
+        val stem = file.nameWithoutExtension.lowercase().filter { it.isLetterOrDigit() }
+        return when {
+            krResources.matches(stem) -> 7
+            krStartNames.any { it in stem } || stem in listOf("启动", "啟動", "开始", "開始", "start", "startup", "launch") -> 0
+            stem == "data" -> 2
+            stem == "main" || stem == "game" -> 3
+            stem in listOf("scenario", "scn", "script") -> 5
+            else -> 4
+        }
+    }
+
+    // Only inspect the directory index, never extract game data. A custom index
+    // that the bundled reader cannot open still gets the filename fallback.
+    private fun krIndex(file: File): String? = try {
+        com.core.archive.Xp3Core.ensureLoaded()
+        com.core.archive.Xp3Core.xp3ListEntries(file.absolutePath)
+    } catch (_: java.io.IOException) {
+        null
+    } catch (_: LinkageError) {
+        null
+    }
+
+    /** Called on IO by both the picker and the launcher. */
+    fun pickKrEntry(dir: File, readIndex: (File) -> String? = ::krIndex): File? {
+        val entries = dir.listFiles().orEmpty().filter {
+            (it.extension.equals("xp3", true) || it.name.equals("startup.tjs", true) ||
+                it.name.equals("config.tjs", true) || it.name.equals("0.ebk", true)) &&
+                selectedLaunchFile(dir, it.name, it.extension) != null
+        }.sortedWith(compareBy(::krPriority, { it.name.lowercase() }, { it.name }))
+        var fallback: File? = null
+        for (file in entries) {
+            if (file.name.equals("startup.tjs", true)) return file
+            if (file.name.equals("config.tjs", true)) return fallback ?: dir
+            if (!file.extension.equals("xp3", true)) return fallback ?: file
+            val index = readIndex(file)
+            if (index == null) {
+                if (fallback == null && krPriority(file) < 7) fallback = file
+            } else if (index.contains("\"n\":\"startup.tjs\"", ignoreCase = true) ||
+                index.contains("\"n\":\"./startup.tjs\"", ignoreCase = true)) {
+                return file
+            }
+        }
+        return fallback
+    }
+
     /** A missing manual choice must never silently fall back to a different program. */
-    fun selectedPcExe(dir: File, relativePath: String): File? {
-        if (!relativePath.endsWith(".exe", true) || File(relativePath).isAbsolute ||
+    fun selectedPcExe(dir: File, relativePath: String): File? =
+        selectedLaunchFile(dir, relativePath, "exe")
+
+    fun selectedLaunchFile(dir: File, relativePath: String, extension: String): File? {
+        if (!relativePath.endsWith(".$extension", true) || File(relativePath).isAbsolute ||
             relativePath.split('/').any { it == ".." } || '\\' in relativePath || ':' in relativePath) return null
         return runCatching {
             val root = dir.canonicalFile
             File(root, relativePath).canonicalFile.takeIf {
-                it.toPath().startsWith(root.toPath()) && it.extension.equals("exe", true) && it.isFile && it.canRead()
+                it.toPath().startsWith(root.toPath()) && it.extension.equals(extension, true) && it.isFile && it.canRead()
             }
         }.getOrNull()
     }

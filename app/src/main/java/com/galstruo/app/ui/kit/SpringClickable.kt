@@ -2,6 +2,7 @@ package com.galstruo.app.ui.kit
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
@@ -43,6 +44,8 @@ fun Modifier.springClickable(
     enabled: Boolean = true,
     pressScale: Float = 0.92f,
     haptic: Boolean = true,
+    onLongClickLabel: String? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ): Modifier = composed {
     val motionOn = LocalMotionEnabled.current
@@ -78,22 +81,26 @@ fun Modifier.springClickable(
         label = "springPressAlpha",
     )
 
-    this
+    val animated = this
         .graphicsLayer {
             scaleX = if (motionOn) scale else 1f
             scaleY = if (motionOn) scale else 1f
             this.alpha = if (motionOn) alpha else 1f
         }
-        .clickable(
-            interactionSource = interaction,
-            indication = null,   // 不要涟漪：回弹本身就是反馈，两个一起太吵
-            enabled = enabled,
-        ) {
-            if (haptic && motionOn) {
-                runCatching { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
-            }
-            onClick()
+    val click = {
+        if (haptic && motionOn) {
+            runCatching { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
         }
+        onClick()
+    }
+    if (onLongClick == null) {
+        animated.clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = click)
+    } else {
+        animated.combinedClickable(
+            interactionSource = interaction, indication = null, enabled = enabled,
+            onLongClickLabel = onLongClickLabel, onLongClick = onLongClick, onClick = click,
+        )
+    }
 }
 
 /**

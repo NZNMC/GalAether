@@ -2,6 +2,10 @@ package com.galstruo.app.ui.detail
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import com.galstruo.app.data.searchgal.ResourcePageExtractor.ExtractedLink
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.yield
 
 /**
  * 资源搜索结果相关性测试。
@@ -18,6 +22,29 @@ import org.junit.Test
 class RelevanceTest {
 
     private val words = listOf("恋×シンアイ彼女", "初恋女友", "koikari")
+
+    @Test fun cancelledLinkPickerCannotStartTheOldDownload() = kotlinx.coroutines.runBlocking {
+        val vm = NextMoeResourceHost("夏日", archiveGid = -7, gameName = "夏日")
+        val base = ExtractedLink("https://example.invalid/game", "游戏", ExtractedLink.Kind.DIRECT)
+        val patch = base.copy(url = "https://example.invalid/patch", label = "补丁")
+        val old = async { vm.chooseLink(listOf(patch, base)) }
+        yield()
+        val stale = requireNotNull(vm.linkChoice)
+        old.cancelAndJoin()
+        assertEquals(null, vm.linkChoice)
+        val next = async { vm.chooseLink(listOf(base, patch)) }
+        yield()
+        stale.answer.complete(patch)
+        requireNotNull(vm.linkChoice).answer.complete(base)
+        assertEquals(base, next.await())
+        assertEquals(null, vm.linkChoice)
+    }
+
+    @Test
+    fun sequelNumbersAreNotPrefixMatches() {
+        assertEquals(3, relevanceOf("【汉化】夏日 ２", listOf("夏日2")))
+        assertEquals(1, relevanceOf("夏日 20", listOf("夏日2")))
+    }
 
     @Test
     fun `完全包含名字算最相关`() {
