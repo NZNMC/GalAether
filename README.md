@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">GalAether</h1>
-<p align="center"><strong>在 Android 上找游戏、整理收藏，接着上次的故事玩。</strong></p>
+<p align="center"><strong>Android 上的 Galgame 游戏库。导入本地游戏，翻译对白，保存每条路线。</strong></p>
 <p align="center">
   <a href="https://github.com/NZNMC/GalAether/releases/latest"><img alt="最新正式版本" src="https://img.shields.io/github/v/release/NZNMC/GalAether?label=Release&amp;color=6554C0&amp;style=flat-square"></a>
   <a href="https://github.com/NZNMC/GalAether/releases"><img alt="GitHub Releases 累计下载量" src="https://img.shields.io/github/downloads/NZNMC/GalAether/total?label=Downloads&amp;color=286C73&amp;style=flat-square"></a>
@@ -14,48 +14,77 @@
 <p align="center">
   <a href="https://github.com/NZNMC/GalAether/releases/latest"><strong>下载最新版</strong></a>　·　
   <a href="docs/GUIDE.md">使用指南</a>　·　
+  <a href="docs/GAME_SPACE.md">游戏空间与翻译</a>　·　
   <a href="CHANGELOG.md">更新日志</a>　·　
   <a href="https://github.com/NZNMC/GalAether/issues/new/choose">反馈问题</a>　·　
   <a href="CONTRIBUTING.md">参与开发</a>
 </p>
 
-## 第一次使用
+## 从上次的选择继续
 
-1. 在 [最新版本](https://github.com/NZNMC/GalAether/releases/latest) 的 **Assets** 里下载以 `.apk` 结尾的文件。需要 Android 8.0 或更高版本和 64 位 ARM 设备。
-2. 打开「游戏库」，点文件夹图标，选择已解压的本地游戏目录。
-3. 点击播放。应用优先识别支持的安卓引擎，首次使用电脑模式会提示下载额外的运行包。
-
-> GalAether 是免费的非商业项目。应用不附带游戏，请使用自己有权使用的文件。游戏资料来自[月幕 Galgame](https://www.ymgal.games/)等第三方来源。[查看免责声明](docs/legal/DISCLAIMER.md)
-
-## 界面预览
+想看另一条结局，又舍不得覆盖现在的进度？在选项出现前先用游戏自己的功能存档，点右侧小钟，选「保存此刻」。以后打开「游戏库 → 游戏空间 → 分支」，恢复这份快照，再进入游戏读档，就能从那次选择重新出发。
 
 <table>
   <tr>
-    <td width="25%"><img src="docs/images/library.png" alt="深色游戏库和单行游戏列表" width="100%"></td>
-    <td width="25%"><img src="docs/images/journal.png" alt="回坑手账中的存档、剧情和分支记录" width="100%"></td>
-    <td width="25%"><img src="docs/images/pc-launcher.png" alt="从子文件夹选择游戏启动程序" width="100%"></td>
-    <td width="25%"><img src="docs/images/appearance.png" alt="按页面调整组件大小" width="100%"></td>
+    <td width="25%"><img src="docs/images/library.png" alt="深色游戏库的单行游戏列表" width="100%"></td>
+    <td width="25%"><img src="docs/images/save-timeline.png" alt="时光机按时间列出存档快照和恢复入口" width="100%"></td>
+    <td width="25%"><img src="docs/images/save-branches.png" alt="从同一份存档分出选择去车站和去看烟火两条路线" width="100%"></td>
+    <td width="25%"><img src="docs/images/journal.png" alt="回坑手账记录路线、存档编号和下一步" width="100%"></td>
   </tr>
   <tr>
-    <td align="center">游戏库</td><td align="center">回坑手账</td><td align="center">选择启动程序</td><td align="center">大小预览</td>
+    <td align="center">游戏库</td><td align="center">存档时光机</td><td align="center">存档分支</td><td align="center">回坑手账</td>
   </tr>
 </table>
 
-截图使用模拟器和示例数据。手账记录剧情和存档编号，实际存档仍在游戏里完成。
+<sub>截图来自 Android 模拟器，使用示例数据。时光机只备份能识别的存档文件。每款游戏保留最近 6 份自动快照，手动快照单独保留。</sub>
 
-## 可以做什么
+## 第一次使用
+
+1. **安装**　[下载 GalAether 1.8.1 APK](https://github.com/NZNMC/GalAether/releases/download/v1.8.1/GalAether-1.8.1.apk)（96.48 MiB）。需要 Android 8.0 或更高版本和 64 位 ARM 设备。
+2. **导入**　把游戏完整解压到同一个文件夹，打开「游戏库」，点文件夹图标选择游戏目录。
+3. **开始游戏**　先用「自动」识别引擎。遇到启动问题，点游戏卡片里的「兼容性助手」。首次使用电脑模式需要另下运行包。
+4. **退出**　先在游戏里存档。安卓引擎点右侧小钟，选「退出游戏」。电脑模式点右下角菜单。
+
+从 1.8.1 起，完成引导后每次启动都会检查新版本。发现更新时可选「稍后」或「跳过此版本」，确认后才下载。
+
+> GalAether 是免费开源的非商业项目，无广告、无内购。应用不附带游戏，请使用自己有权使用的文件。游戏资料来自[月幕 Galgame](https://www.ymgal.games/)等第三方来源。[查看免责声明](docs/legal/DISCLAIMER.md)
+
+## 边玩边翻译
+
+| 方式 | 适用场景 |
+| --- | --- |
+| **嵌字翻译** | 安卓模式下的 RPG Maker MV/MZ 和 Tyrano。点小钟 →「嵌字翻译」，从下一句起，在游戏原来的对白框里显示中文。支持标准对白和部分文字选项。 |
+| **导入译文** | 把自己的译文粘贴到「导入译文」，按游戏分别保存。可先试用 [30 条词典示例](docs/GalAether-嵌字词典示例.json)。 |
+| **看图翻译** | PC 模式、吉里吉里 XP3 等暂不支持嵌字的游戏，可用视觉模型翻译画面下方的对白。 |
+
+本机嵌字优先匹配词典，其他日文对白能否翻译取决于设备是否提供日中翻译模型。在线嵌字只发送需要翻译的文字，看图翻译发送画面底部 42%。在线服务须自行配置，可能计费。[查看翻译与隐私说明](docs/GAME_SPACE.md#translation)
+
+## 手机和电脑之间传存档
+
+在「游戏空间 → 接力」导入存档包，或在「时光机」里点快照旁的 ⋮ 导出。电脑端使用 [Windows 接力工具](tools/GalAetherRelay.pyw)，需要 Python 3。两端请使用相同版本的游戏和相同的游戏文件夹名，先退出游戏再操作。
+
+普通设置备份不包含游戏存档。接力工具不会转换不同引擎的存档格式，换设备前请单独保留原文件。[查看双向接力步骤](docs/GAME_SPACE.md#relay)
+
+<details>
+<summary><strong>更多功能与界面预览</strong></summary>
 
 | 想做的事 | 从这里开始 |
 | --- | --- |
-| 看最近移植到安卓的作品 | 「发现」里的安卓游戏和移植资讯，也能浏览发售日历和会社 |
-| 只记得游戏的别名 | 点「发现」右上角的搜索图标，尝试简称、原名或会社名 |
-| 继续上次的路线 | 在「游戏库」打开回坑手账，记下存档编号、分支和下次行动 |
-| 运行本地游戏 | 支持多种原生引擎。电脑模式集成 Winlator，可指定启动程序、选择图形模式和使用手柄 |
-| 管理下载 | 查看进度、暂停、重试和归档。来源支持续传且链接有效时可以接着下载 |
-| 调整阅读体验 | 选择主题色、深浅模式、普通或液态玻璃底栏，分别调整页面和组件大小 |
-| 换手机 | 导出和导入 JSON 备份，或自行配置 GitHub 私有 Gist、WebDAV 同步 |
+| 找游戏 | 在「发现」按别名、原名或会社搜索，查看发售日历、安卓游戏和移植资讯 |
+| 选择启动文件 | 游戏卡片 →「运行设置」，可手选 Windows 的 EXE 或吉里吉里的 XP3 |
+| 调整电脑模式 | 内置 Winlator，支持切换图形模式和使用手柄，兼容性因游戏和设备而异 |
+| 接着下载 | 在「下载」暂停或重试。来源支持续传且链接有效时可从中断处继续 |
+| 调整界面 | 选择主题色、深浅模式、普通或液态玻璃底栏，分别调整页面与组件大小 |
+| 迁移应用数据 | 导出 JSON 备份，或配置 GitHub 私有 Gist、WebDAV 同步 |
 
-**常见问题**　[选错 EXE](docs/GUIDE.md#exe) · [电脑模式黑屏](docs/GUIDE.md#black-screen) · [下载中断](docs/GUIDE.md#downloads) · [更新与备份](docs/GUIDE.md#backup)
+<p align="center">
+  <img src="docs/images/pc-launcher.png" alt="选择游戏启动程序" width="32%">　
+  <img src="docs/images/appearance.png" alt="按页面调整组件大小" width="32%">
+</p>
+
+</details>
+
+**常见问题**　[启动文件选错了](docs/GUIDE.md#exe) · [电脑模式黑屏](docs/GUIDE.md#black-screen) · [下载中断](docs/GUIDE.md#downloads) · [更新与备份](docs/GUIDE.md#backup)
 
 <details>
 <summary><strong>功能边界和账号说明</strong></summary>
@@ -66,8 +95,7 @@
 
 ## 数据来源与致谢
 
-本应用站在下面这些第三方服务的肩上。**所有元数据与链接的著作权/权利归各来源方
-与原始权利人所有**，本应用仅做展示与跳转。
+感谢以下服务提供游戏资料和公开链接。相关内容的权利归各来源方和原始权利人所有。
 
 | 数据 | 来源 | 方式 |
 |---|---|---|
