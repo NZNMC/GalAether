@@ -161,7 +161,7 @@ fun LegalConsentScreen(
                 )
                 Spacer(Modifier.height(Sp.tight))
                 Text(
-                    "同意后，应用会在启动时联网检查新版本，确认下载后才获取安装包。" +
+                    "启动时联网检查更新。翻译、手账总结和存档接力仅在你确认或开启后发送内容。" +
                         "请滑动到全部内容末尾后勾选同意。",
                     style = AppText.meta,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

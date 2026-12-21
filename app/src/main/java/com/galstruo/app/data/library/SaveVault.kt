@@ -273,13 +273,19 @@ internal class SaveVault(private val game: File, val folder: File, private val r
         return moment
     }
 
-    fun receive(input: InputStream): Moment = locked {
+    fun receive(input: InputStream, reuse: Boolean = false): Moment = locked {
         relayKey()
         val stage = Files.createTempDirectory(folder.toPath(), ".receive").toFile()
         try {
             val file = File(stage, "save.zip")
             file.outputStream().buffered().use { transfer(input, it, "zip", LIMIT + 2 * 1024 * 1024) }
-            commit(stage, "接力存档", false, read(file), null)
+            val incoming = read(file)
+            if (reuse) {
+                val hash = fingerprint(incoming)
+                moments().firstOrNull { it.fingerprint == hash && runCatching { read(archive(it.id)) == incoming }.getOrDefault(false) }
+                    ?.let { return@locked it }
+            }
+            commit(stage, "接力存档", false, incoming, null)
         } finally { stage.deleteRecursively() }
     }
     fun remove(id: String) = locked {
@@ -329,9 +335,14 @@ internal class SaveVault(private val game: File, val folder: File, private val r
         staging.deleteRecursively()
     }
 
-    fun restore(id: String) = locked {
+    private fun liveFingerprint() = fingerprint(sources().map { (key, file) -> checkNotNull(state(file, key)) })
+
+    fun localVersion(): String = locked { idle { liveFingerprint() } }
+
+    fun restore(id: String, expectedLocal: String? = null) = locked {
         idle {
             rollback()
+            if (expectedLocal != null) check(liveFingerprint() == expectedLocal) { "本机进度已变，已保留两个版本" }
             val stage = File(folder,"recovery")
             if (stage.exists()) check(stage.deleteRecursively()) { "无法清理上次恢复的临时文件" }
             check(stage.mkdir()) { "无法准备恢复" }

@@ -130,7 +130,13 @@ object SearchKeywords {
     fun manual(query: String): List<String> {
         val exact = query.trim()
         if (exact.isEmpty()) return emptyList()
-        return (listOf(exact) + from(listOf(exact))).distinctBy { it.lowercase() }.take(4)
+        val title = java.text.Normalizer.normalize(exact, java.text.Normalizer.Form.NFKC)
+            .substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("""(?i)(?:\.part\d+)?\.(?:7z|zip|rar|exe|xp3|apk)(?:\.\d+)?$"""), "")
+            .replace(Regex("""(?i)[【\[(](?:PC|win|krkr|apk|安卓|汉化|官中|中文|简中|繁中|生肉|补丁)[^】\])]*[】\])]"""), " ")
+            .replace(Regex("""\s+"""), " ").trim()
+        val aliases = title.split(Regex("""\s*(?:[|｜／]|又名[:：]?)\s*""")).filter { it.length >= 2 }
+        return (listOf(exact) + aliases + from(aliases + exact)).distinctBy { it.lowercase() }.take(6)
     }
 
     private fun variants(original: Set<String>, raw: List<String?>): List<String> {

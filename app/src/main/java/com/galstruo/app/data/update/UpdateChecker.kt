@@ -113,7 +113,8 @@ object UpdateChecker {
             val lv = l.getOrNull(i)?.toIntOrNull() ?: 0
             if (rv != lv) return rv > lv
         }
-        return false
+        // 同一数字版本的正式版也应提示测试版用户更新。
+        return '-' !in remote && local.substringAfter('-', "").startsWith("beta", ignoreCase = true)
     }
 
     /** 下载安装包到应用缓存目录(直连失败自动换加速镜像),onProgress 回调下载百分比 */

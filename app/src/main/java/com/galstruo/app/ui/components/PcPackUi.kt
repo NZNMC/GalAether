@@ -186,10 +186,12 @@ internal fun launchGameFromUi(
                     runCatching {
                         val vault = com.galstruo.app.data.library.SaveVault.forGame(activity,root.path)
                         vault.recover()
+                        com.galstruo.app.data.sync.WebDavSync.automatic(activity.applicationContext,vault,false)
                     }
                 }
                 if (!activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
                     throw kotlinx.coroutines.CancellationException("已离开启动页面")
+                ready.getOrNull()?.let { Toast.makeText(activity,it,Toast.LENGTH_LONG).show() }
                 ready.exceptionOrNull()?.let { problem ->
                     if (problem is com.galstruo.app.data.library.UnassignedSave) problem.message ?: "请选择存档位置"
                     else "存档正在使用或恢复中，请先退出游戏并在游戏空间检查"

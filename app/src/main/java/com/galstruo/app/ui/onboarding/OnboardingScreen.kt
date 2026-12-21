@@ -60,7 +60,7 @@ private val pages = listOf(
     OnboardPage(
         icon = DownloadIcon,
         title = "下载与模拟器",
-        body = "游戏下载后,KRKR 压缩包会自动解压到吉里吉里2 文件夹。还没有模拟器?去「我的 → 设置」,KRKR2、ONS、Tyranor 都能在线下载安装。",
+        body = "新游戏下载后可自动解压并加入游戏库，原始压缩包会保留。需要节省空间时，可在资源页关闭自动解压。",
     ),
     OnboardPage(
         icon = Icons.Rounded.Lock,

@@ -155,6 +155,7 @@ data class DownloadRecord(
      * 应用按路径读不到用户文件夹时，解压 / 打开就靠它。null = 没有（同样必须可空，理由同上）
      */
     val savedUri: String? = null,
+    val preparedPath: String? = null,
 ) {
     val id: String get() = url.hashCode().toString()
 
@@ -364,6 +365,12 @@ object DownloadManager {
     fun markSaved(url: String, path: String?, uri: String?) {
         val rec = _records.value.find { it.url == url } ?: return
         upsertRecord(rec.copy(savedPath = path, savedUri = uri, archived = true))
+    }
+
+    @Synchronized
+    internal fun markPrepared(record: DownloadRecord, path: String) {
+        val current = _records.value.find { it.url == record.url && it.time == record.time && it.gid == record.gid } ?: return
+        upsertRecord(current.copy(preparedPath = path))
     }
 
     /**
@@ -604,7 +611,9 @@ object DownloadManager {
                 } catch (retry: Reconnect) {
                     failures = retry.failures
                     // 等待时不占并发槽。Wi-Fi 与移动数据切换后立即重连。
-                    withTimeoutOrNull(retry.waitMs) {
+                    if (retry.serverDelay > 0L) kotlinx.coroutines.delay(retry.serverDelay)
+                    val remaining = retry.waitMs - retry.serverDelay
+                    if (remaining > 0L) withTimeoutOrNull(remaining) {
                         networkGeneration.first { it != generation }
                     }
                 }
@@ -631,7 +640,7 @@ object DownloadManager {
         activeCalls.values.forEach { it.cancel() }
     }
 
-    private class Reconnect(val failures: Int, val waitMs: Long) : IOException()
+    private class Reconnect(val failures: Int, val waitMs: Long, val serverDelay: Long) : IOException()
     private fun offline(): Boolean = runCatching {
         GalAetherApp.appContext.getSystemService(ConnectivityManager::class.java).activeNetwork == null
     }.getOrDefault(false)
@@ -828,7 +837,7 @@ object DownloadManager {
                         downloadedBytes = bytes, bytesPerSecond = 0, retryNumber = retry.coerceAtLeast(1)))
                     val wait = maxOf(retryAfterMs, if (disconnected) 60000L else
                         (2000L shl (retry - 1).coerceIn(0, 5)).coerceAtMost(60000L))
-                    throw Reconnect(retry, wait)
+                    throw Reconnect(retry, wait, retryAfterMs)
                 }
             }
 
@@ -889,6 +898,8 @@ object DownloadManager {
         } finally {
             synchronized(this) { _tasks.value[id]?.let { set(id, it.copy(archiving = false)) } }
         }
+        if (task.gid != null) runCatching { SmartArchive.prepareDownloaded(GalAetherApp.appContext, task.url) }
+            .onFailure { AppLog.w("下载完成，自动解压未启动", it) }
     }
 
     /**

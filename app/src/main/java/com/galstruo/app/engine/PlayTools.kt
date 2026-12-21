@@ -59,7 +59,7 @@ private class Deck(val activity: Activity, val path: String, val vault: SaveVaul
     val reader = GameReader(activity,path,scope,::subtitle)
     private val androidGame = activity.javaClass != com.winlator.XServerDisplayActivity::class.java
     private val embedded = if (activity is com.core.rpgmaker.RpgMakerActivity ||
-        activity is com.core.tyrano.TyranoActivity) EmbeddedText(activity,path,scope) else null
+        activity is com.core.tyrano.TyranoActivity || activity is com.tyranor.runtime.systemnnn.PlayerActivity) EmbeddedText(activity,path,scope) else null
     val density = activity.resources.displayMetrics.density
     fun dp(n: Int) = (n * density).roundToInt()
     var running: Job? = null
@@ -222,6 +222,54 @@ private class Deck(val activity: Activity, val path: String, val vault: SaveVaul
             },LinearLayout.LayoutParams(-2,-2).apply { marginStart = dp(10) })
         }
         column.addView(head)
+        val quick = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
+        fun control(name: String, maximum: Int, current: Int, change: (Int) -> Unit) {
+            val cell = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10),dp(7),dp(10),dp(7))
+                background = bg(panel,18)
+            }
+            val label = TextView(activity).apply {
+                text = "$name  ${current * 100 / maximum}%"
+                setTextColor(ink)
+                textSize = 12f
+            }
+            cell.addView(label)
+            cell.addView(SeekBar(activity).apply {
+                contentDescription = name
+                max = maximum
+                progress = current
+                thumbTintList = android.content.res.ColorStateList.valueOf(ink)
+                progressTintList = android.content.res.ColorStateList.valueOf(ink)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onStartTrackingTouch(view: SeekBar) = Unit
+                    override fun onStopTrackingTouch(view: SeekBar) = Unit
+                    override fun onProgressChanged(view: SeekBar, value: Int, user: Boolean) {
+                        if (user) runCatching { change(value) }.onSuccess {
+                            label.text = "$name  ${value * 100 / maximum}%"
+                        }.onFailure {
+                            Toast.makeText(activity,"请使用系统设置调整$name",Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                })
+            },LinearLayout.LayoutParams(-1,dp(34)))
+            quick.addView(cell,LinearLayout.LayoutParams(0,-2,1f).apply { setMargins(dp(4),0,dp(4),dp(4)) })
+        }
+        val levelNow = activity.window.attributes.screenBrightness.takeIf { it >= 0f }
+            ?: (android.provider.Settings.System.getInt(activity.contentResolver,
+                android.provider.Settings.System.SCREEN_BRIGHTNESS,128)/255f)
+        control("游戏亮度",100,(levelNow * 100).roundToInt().coerceIn(5,100)) { value ->
+            activity.window.attributes = activity.window.attributes.apply { screenBrightness = value.coerceAtLeast(5) / 100f }
+        }
+        val audio = activity.getSystemService(android.media.AudioManager::class.java)
+        val stream = android.media.AudioManager.STREAM_MUSIC
+        if (!audio.isVolumeFixed) {
+            val max = audio.getStreamMaxVolume(stream)
+            if (max > 0) control("媒体音量",max,audio.getStreamVolume(stream)) { value ->
+                audio.setStreamVolume(stream,value,0)
+            }
+        }
+        column.addView(quick)
         fun choose(i: Int) {
             dialog.dismiss()
             stop()
@@ -238,13 +286,13 @@ private class Deck(val activity: Activity, val path: String, val vault: SaveVaul
                     button.scaleY = .72f
                 } else button.visibility = View.GONE
                 6 -> embedded?.choose()
-                7 -> embedded?.importLines()
+                7 -> embedded?.dictionary()
             }
         }
         val labels = mutableListOf("保存此刻","对话翻译","看图翻译","自动推进","发送按键",if (androidGame) "收起工具" else "隐藏工具")
         if (embedded != null) {
             labels.add(if (embedded.active) "停止嵌字" else "嵌字翻译")
-            labels.add("导入译文")
+            labels.add("游戏词典")
         }
         for (row in 0 until labels.size / 2) {
             val line = LinearLayout(activity)
@@ -268,6 +316,15 @@ private class Deck(val activity: Activity, val path: String, val vault: SaveVaul
         }
         column.addView(TextView(activity).apply {
             text = "请先在游戏里存档，快照只备份已有进度"
+            val hintView = this
+            val performance = scope.launch {
+                while (isActive) {
+                    val memory = withContext(Dispatchers.IO) { android.os.Debug.getPss() / 1024 }
+                    hintView.text = "游戏进程内存 $memory MB · 快照只备份已有存档"
+                    delay(3000)
+                }
+            }
+            dialog.setOnDismissListener { performance.cancel() }
             textSize = 12f
             gravity = Gravity.CENTER
             setPadding(0,dp(10),0,dp(2))
@@ -277,7 +334,7 @@ private class Deck(val activity: Activity, val path: String, val vault: SaveVaul
         dialog.setCanceledOnTouchOutside(true)
         dialog.window?.setBackgroundDrawable(bg(paper,26))
         dialog.show()
-        dialog.window?.setLayout(minOf(dp(388),screen.width - dp(28)),WindowManager.LayoutParams.WRAP_CONTENT)
+        dialog.window?.setLayout(minOf(dp(410),screen.width - dp(28)),WindowManager.LayoutParams.WRAP_CONTENT)
     }
     private fun confirmExit() {
         AlertDialog.Builder(activity)

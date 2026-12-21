@@ -2,6 +2,7 @@ package com.galstruo.app.data.sync
 
 import com.galstruo.app.data.network.NetConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -57,6 +58,103 @@ object WebDavSync {
                 check(response.isSuccessful) { if (response.code == 404) "未找到同名游戏的接力存档" else "接力失败 · HTTP ${response.code}" }
                 if (upload == null) vault.receive(checkNotNull(response.body).byteStream())
             }
+    }
+
+    private fun binding(settings: UiSettings, vault: SaveVault): String {
+        val base = fileUrl(settings.webdavUrl).removeSuffix(FILE_NAME)
+        require(base.startsWith("https://", true) && settings.webdavUser.isNotBlank()) {
+            "请先配置 HTTPS WebDAV"
+        }
+        return java.util.UUID.nameUUIDFromBytes(
+            listOf(base,settings.webdavUser,vault.relayKey()).joinToString("\n").toByteArray()
+        ).toString()
+    }
+
+    private fun records(context: android.content.Context, vault: SaveVault) =
+        context.getSharedPreferences("relay-" + vault.folder.name, android.content.Context.MODE_PRIVATE)
+
+    internal fun enabled(context: android.content.Context, vault: SaveVault) =
+        records(context,vault).contains("binding")
+
+    internal fun setAutomatic(context: android.content.Context, settings: UiSettings, vault: SaveVault, enable: Boolean) {
+        val editor = records(context,vault).edit().clear()
+        if (enable) editor.putString("binding",binding(settings,vault))
+        check(editor.commit()) { "无法保存接力设置" }
+    }
+
+    /** Opt-in per game and endpoint. Never PUT an existing file without its strong validator. */
+    internal suspend fun automatic(context: android.content.Context, vault: SaveVault, upload: Boolean): String? {
+        if (!enabled(context,vault)) return null
+        return try {
+            val settings = com.galstruo.app.data.SettingsStore(context).uiSettings.first()
+            if (!settings.webdavEnabled) null else exchange(context,settings,vault,upload)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { "自动接力未完成，已保留本机进度" }
+    }
+
+    @Synchronized
+    internal fun exchange(context: android.content.Context, settings: UiSettings, vault: SaveVault, upload: Boolean): String? {
+        val prefs = records(context,vault)
+        val identity = binding(settings,vault)
+        if (prefs.getString("binding",null) != identity) return "游戏版本或云盘账号已变，请重新开启自动接力"
+        val code = java.util.UUID.nameUUIDFromBytes(vault.relayKey().toByteArray())
+        val request = Request.Builder()
+            .url(fileUrl(settings.webdavUrl).removeSuffix(FILE_NAME) + "GalAether-save-$code.zip")
+            .header("Authorization", Credentials.basic(settings.webdavUser,settings.webdavPassword))
+        val oldTag = prefs.getString("etag",null)
+        val base = prefs.getString("base",null)
+        val local = vault.localVersion()
+        val current = vault.moments().find { it.id == vault.current() }
+        val conflictId = prefs.getString("conflict", null)
+        if (conflictId != null) {
+            val pending = vault.moments().firstOrNull { it.id == conflictId }
+            if (pending != null && current?.id == conflictId && pending.fingerprint == local) {
+                prefs.edit().putString("etag",prefs.getString("remote",null)).putString("base",local)
+                    .remove("conflict").remove("remote").commit()
+                return "已选用接力存档"
+            }
+            if (pending != null) return "两端进度不同。可在时光机恢复「${pending.title}」或手动上传本机进度"
+            prefs.edit().remove("conflict").remove("remote").commit()
+        }
+        if (upload) {
+            if (current == null || current.fingerprint != local || local == base) return null
+            if (oldTag == null) request.header("If-None-Match","*") else request.header("If-Match",oldTag)
+            request.put(vault.outgoing(current.id).asRequestBody())
+        } else {
+            if (oldTag != null) request.header("If-None-Match",oldTag)
+            request.get()
+        }
+        val http = currentClient().newBuilder().followRedirects(false).followSslRedirects(false)
+            .callTimeout(if (upload) 35L else 8L,TimeUnit.SECONDS).build()
+        http.newCall(request.build()).execute().use { response ->
+            if (prefs.getString("binding",null) != identity) return null
+            if (!upload && response.code == 304) return null
+            if (!upload && response.code == 404) {
+                if (oldTag != null) return "云端存档已移除，已暂停覆盖"
+                return null
+            }
+            if (response.code == 412) return "云端也有新进度，未覆盖。下次启动时会接收"
+            check(response.isSuccessful)
+            val tag = response.header("ETag")?.takeIf { it.startsWith('"') && it.endsWith('"') && it.length > 2 }
+            if (upload) {
+                if (tag == null) return "已上传，云盘未返回版本号，下次启动时再核对"
+                prefs.edit().putString("etag",tag).putString("base",local).commit()
+                return "进度已接力到云盘"
+            }
+            if (tag == null) return "云盘不支持版本校验，请使用手动接力"
+            val incoming = vault.receive(checkNotNull(response.body).byteStream(), reuse = true)
+            if (prefs.getString("binding",null) != identity) return null
+            val same = incoming.fingerprint == local
+            val conflict = !same && vault.inspect().count > 0 && base != local
+            if (conflict) {
+                prefs.edit().putString("conflict",incoming.id).putString("remote",tag).commit()
+                return "两端进度不同，已保留本机。可在时光机恢复「${incoming.title}」"
+            }
+            if (!same) vault.restore(incoming.id,local)
+            prefs.edit().putString("etag",tag).putString("base",vault.localVersion())
+                .remove("conflict").remove("remote").commit()
+            return if (same) null else "已接收云端进度"
+        }
     }
 
     private fun fileUrl(url: String): String {

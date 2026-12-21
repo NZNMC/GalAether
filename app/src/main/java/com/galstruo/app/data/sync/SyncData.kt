@@ -155,7 +155,7 @@ object SyncData {
         favorites = FavoriteStore.favorites.value,
         history = HistoryStore.history.value,
         searchHistory = SearchHistoryStore.keywords.value,
-        downloadRecords = DownloadManager.records.value,
+        downloadRecords = DownloadManager.records.value.map { it.copy(preparedPath = null) },
         settings = local.forBackup(),
         library = LibraryStore.entries.value,
         attachments = AttachmentStore.all.value,
@@ -189,7 +189,9 @@ object SyncData {
             (data.searchHistory + SearchHistoryStore.keywords.value).distinct()
         )
         DownloadManager.replaceRecords(
-            (data.downloadRecords + DownloadManager.records.value).distinctBy { it.url }
+            (DownloadManager.records.value.filter { it.preparedPath != null } +
+                data.downloadRecords.map { it.copy(preparedPath = null) } +
+                DownloadManager.records.value).distinctBy { it.url }
         )
         LibraryStore.replaceAll(mergeLibrary(data.library, LibraryStore.entries.value))
         AttachmentStore.replaceAll(

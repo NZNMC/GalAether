@@ -14,6 +14,11 @@ import com.galstruo.app.data.download.DownloadManager
 import com.galstruo.app.data.download.DownloadPlacement
 import com.galstruo.app.data.download.DownloadService
 import com.galstruo.app.data.download.DownloadTask
+import com.galstruo.app.data.download.DownloadState
+import com.galstruo.app.data.download.DownloadRecord
+import com.galstruo.app.data.library.LibraryStore
+import com.galstruo.app.data.library.LibraryEntry
+import com.galstruo.app.engine.EngineType
 import com.galstruo.app.data.library.DownloadGameResolver
 import com.galstruo.app.data.library.ResolvedGame
 import java.io.File
@@ -26,13 +31,7 @@ import java.io.File
  * - **其他所有文件（压缩包也算）** → 搬到用户在设置里选的下载文件夹，
  *   具体怎么搬、失败怎么退见 [DownloadPlacement]
  *
- * ## 不再自动解压
- * 用户要求：「专门做一个解压按钮吧 免得下载完之后自带解压游戏太占空间」。
- * 解不解压由用户自己点「解压」按钮决定。以前那套「KRKR/ONS 解到模拟器目录」
- * 的逻辑也一起删掉了 —— 应用自带引擎，不依赖外部模拟器。
- *
- * 这里保留解压后要用到的两个工具：[flattenSingleWrapper]（剥掉压缩包里多套的
- * 一层文件夹）和 [linkExtractedToLibrary]（把解出的目录关联到游戏库）。
+ * 新游戏下载完成后，由 ExtractManager 串行准备游戏。原始压缩包保留。
  */
 object SmartArchive {
 
@@ -121,7 +120,7 @@ object SmartArchive {
                     r.note?.let { append(it).append('\n') }
                     append("已保存到").append(r.where)
                     if (looksLikeArchive(task.fileName)) {
-                        append("。想玩的话，到游戏库或「下载」页点「解压」")
+                        append(if (autoPrepare(context) && task.gid != null && !isExtra(task.fileName)) "。可在下载页查看准备进度" else "。可在下载页手动解压")
                     }
                 }
             }
@@ -130,99 +129,56 @@ object SmartArchive {
         }
     }
 
-    /**
-     * 解压成功后，把目录登记到游戏库的 `localPath`。
-     *
-     * 这样用户在游戏库里直接就有「开始」按钮，不用再去详情页关联一次。
-     *
-     * 只在 `task.gid` 有效时做 —— 从别处发起的下载没有游戏身份。
-     */
-    internal fun linkExtractedToLibrary(task: DownloadTask, dir: File) {
-        val gid = task.gid ?: return
-        // 负数 = 「未识别」条目，也在游戏库里，照样挂上文件夹
-        if (gid == 0L) return
-        runCatching {
-            val library = com.galstruo.app.data.library.LibraryStore
-            val scan = com.galstruo.app.engine.GameScanner.scan(dir)
-            // 条目不存在就先建（registerToLibrary 在 handleCompleted 开头已建过，
-            // 这里是二次保险 —— 比如用户手动删了记录又重下）
-            if (library.find(gid) == null) {
-                library.upsert(
-                    com.galstruo.app.data.library.LibraryEntry(
-                        gid = gid,
-                        name = task.gameName?.takeIf { it.isNotBlank() } ?: dir.name,
-                        coverUrl = task.coverUrl?.takeIf { it.isNotBlank() },
-                    )
-                )
-            }
-            library.setLocalGame(
-                gid = gid,
-                path = dir.absolutePath,
-                engineName = scan.engine.name,
-                seed = com.galstruo.app.data.library.LibraryEntry(
-                    gid = gid,
-                    name = task.gameName?.takeIf { it.isNotBlank() } ?: dir.name,
-                    coverUrl = task.coverUrl?.takeIf { it.isNotBlank() },
-                ),
-            )
-        }
+    private val extras = Regex("""补丁|修正包|特典|原声|攻略|存档|存檔|修改器|汉化包|漢化包|免安装工具|(?:^|[^a-z])(patch|dlc|ost|crack|update|save|trainer|soundtrack)(?:[^a-z]|$)""", RegexOption.IGNORE_CASE)
+
+    internal fun isExtra(name: String) = extras.containsMatchIn(name)
+
+    fun autoPrepare(context: Context) =
+        context.getSharedPreferences("downloads", Context.MODE_PRIVATE).getBoolean("prepare-games", true)
+
+    fun setAutoPrepare(context: Context, value: Boolean) {
+        context.getSharedPreferences("downloads", Context.MODE_PRIVATE).edit().putBoolean("prepare-games", value).apply()
     }
 
-    /**
-     * 剥掉单层包裹目录。
-     *
-     * ## 为什么需要
-     * galgame 压缩包几乎都套一层同名文件夹：
-     * ```
-     * 游戏名.rar
-     *   └── 游戏名/
-     *         ├── data.xp3      ← 引擎特征文件在第二层
-     *         └── startup.tjs
-     * ```
-     * 解到 `targetDir` 后是 `targetDir/游戏名/data.xp3`，
-     * 而引擎扫描要的是 `targetDir/data.xp3`。
-     *
-     * ## 什么时候剥
-     * 三个条件同时满足才剥：
-     * 1. `targetDir` 下**只有一个**子目录
-     * 2. `targetDir` 下**没有任何文件**（有文件说明这层本身就是游戏根）
-     * 3. 那个子目录的名字不等于 targetDir 的名字（防自我递归）
-     *
-     * 只剥一层 —— 有些游戏（BGI 的 `system/`、AliceSoft 的 `data/`）
-     * 本身就有必要的子目录，多剥会破坏结构。
-     *
-     * @return 实际可用的游戏根目录（剥了就是子目录，没剥就是原目录）
-     */
-    internal fun flattenSingleWrapper(dir: File): File {
-        return try {
-            val children = dir.listFiles() ?: return dir
-            val dirs = children.filter { it.isDirectory }
-            val files = children.filter { it.isFile }
-            if (dirs.size != 1 || files.isNotEmpty()) return dir
-
-            val inner = dirs.first()
-            // 把 inner 的内容逐个移到 dir 下
-            val innerChildren = inner.listFiles() ?: return dir
-            var moved = 0
-            for (child in innerChildren) {
-                val dest = File(dir, child.name)
-                if (dest.exists()) continue   // 不覆盖（理论上不会冲突）
-                if (child.renameTo(dest)) {
-                    moved++
-                }
-            }
-            // 只有真的搬空了才算剥成功
-            if (moved > 0 && (inner.listFiles()?.isEmpty() != false)) {
-                inner.delete()
-                dir
-            } else {
-                // 搬不动（跨挂载点 rename 失败）→ 就用内层当根
-                inner
-            }
-        } catch (_: Exception) {
-            dir
-        }
+    /** Only the last completed member of a set schedules its first volume. */
+    internal fun readyArchive(
+        completed: DownloadRecord,
+        records: List<DownloadRecord>,
+        tasks: Collection<DownloadTask>,
+    ): DownloadRecord? {
+        val name = completed.fileName
+        if (!completed.linksLibrary || isExtra(name) || !ArchiveNames.isArchive(name) ||
+            completed.typeLabel in listOf("工具","合集")) return null
+        val key = ArchiveNames.firstVolumeName(name) ?: return null
+        val pending = tasks.filter { it.state != DownloadState.DONE || it.archiving }.map { it.fileName }
+        if (ArchiveNames.sameSet(name, pending).any { it in pending }) return null
+        val siblings = ArchiveNames.sameSet(name, records.map { it.fileName }).toSet()
+        val group = records.filter { it.fileName in siblings }
+        if (group.any { it.state != "DONE" || it.gid != completed.gid || it.preparedPath != null }) return null
+        return group.singleOrNull { it.fileName.equals(key, ignoreCase = true) }
     }
+
+    @Synchronized
+    internal fun prepareDownloaded(context: Context, url: String) {
+        if (!autoPrepare(context)) return
+        val records = DownloadManager.records.value
+        val done = records.find { it.url == url } ?: return
+        val first = readyArchive(done, records, DownloadManager.tasks.value.values) ?: return
+        if (!LibraryStore.find(first.gid ?: return)?.localPath.isNullOrBlank()) return
+        ExtractManager.start(context, first.id, automatic = true)
+    }
+
+    /** Preserve existing links and never run a downloaded executable automatically. */
+    internal fun linkExtractedToLibrary(rec: DownloadRecord, dir: File, engine: EngineType): Boolean {
+        val gid = rec.gid?.takeIf { it != 0L } ?: return false
+        if (engine == EngineType.UNKNOWN || isExtra(rec.fileName)) return false
+        val seed = LibraryEntry(gid = gid, name = rec.gameName?.takeIf { it.isNotBlank() } ?: dir.name,
+            coverUrl = rec.coverUrl?.takeIf { it.isNotBlank() })
+        val ok = LibraryStore.attachIfEmpty(gid, dir.absolutePath, engine.name, seed)
+        if (ok) DownloadManager.markPrepared(rec, dir.absolutePath)
+        return ok
+    }
+
     internal fun formatBytes(bytes: Long): String = when {
         bytes >= 1L shl 30 -> String.format(java.util.Locale.ROOT, "%.2f GB", bytes / 1073741824.0)
         bytes >= 1L shl 20 -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / 1048576.0)

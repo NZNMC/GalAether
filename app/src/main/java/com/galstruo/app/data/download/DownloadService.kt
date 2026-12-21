@@ -29,8 +29,25 @@ class DownloadService : Service() {
     private var foregroundStarted = false
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) { DownloadManager.networkAvailable() }
-        override fun onLost(network: Network) { DownloadManager.networkLost() }
+        private var current: Network? = null
+        private var validated = false
+        override fun onAvailable(network: Network) {
+            current = network
+            validated = false
+            DownloadManager.networkAvailable()
+        }
+        override fun onCapabilitiesChanged(network: Network, caps: android.net.NetworkCapabilities) {
+            if (current != network) return
+            val ready = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            if (ready && !validated) DownloadManager.networkAvailable()
+            validated = ready
+        }
+        override fun onLost(network: Network) {
+            if (network != current) return
+            current = null
+            validated = false
+            DownloadManager.networkLost()
+        }
     }
     private var wakeLock: PowerManager.WakeLock? = null
     private var heldSince = 0L

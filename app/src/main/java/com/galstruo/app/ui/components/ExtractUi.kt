@@ -315,6 +315,8 @@ private fun SuccessDialog(o: ExtractOutcome.Success) {
     var confirmDelete by remember(o) { mutableStateOf(false) }
     var deleting by remember(o) { mutableStateOf(false) }
 
+    val game = if (o.linkedToLibrary) com.galstruo.app.data.library.LibraryStore.entries.collectAsState().value
+        .firstOrNull { it.localPath == o.gameDir } else null
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { if (!deleting) confirmDelete = false },
@@ -353,29 +355,27 @@ private fun SuccessDialog(o: ExtractOutcome.Success) {
     } else {
         AlertDialog(
             onDismissRequest = { closeDialog(context, o.recordId) },
-            title = { Text("「" + o.title + "」解压完成", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            title = { Text(if (game != null) "游戏已就绪" else "「" + o.title + "」解压完成", maxLines = 2, overflow = TextOverflow.Ellipsis) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    DialogLine("游戏放在：")
-                    DialogLine(o.gameDir)
-                    DialogLine("一共 " + o.fileCount + " 个文件")
-                    if (o.skippedUnsafe > 0) {
-                        DialogLine("有 " + o.skippedUnsafe + " 个文件的路径不安全（想写到别的文件夹去），已经跳过了", emphasis = true)
-                    }
-                    if (o.engineRecognized) {
-                        DialogLine("认出了游戏引擎：" + (o.engineName ?: "已识别"))
-                        if (o.linkedToLibrary) {
-                            DialogLine("已经放进游戏库，回游戏库点「开始」就能玩")
-                        } else {
-                            DialogLine("这个下载没有对应的游戏详情，所以没能自动放进游戏库")
-                        }
+                    if (game != null) {
+                        DialogLine(game.name)
+                        DialogLine(o.engineName ?: "已加入游戏库")
                     } else {
-                        DialogLine("但这个游戏暂不支持：认不出它用的是什么引擎，暂时没办法在应用里开始游戏", emphasis = true)
+                        DialogLine(o.gameDir)
+                        if (!o.engineRecognized && o.note == null) DialogLine("未找到唯一的游戏入口，请在游戏库手动关联。")
                     }
+                    if (o.skippedUnsafe > 0) DialogLine("已跳过 ${o.skippedUnsafe} 个路径异常的文件", emphasis = true)
                     o.note?.takeIf { it.isNotBlank() }?.let { DialogLine(it) }
                 }
             },
-            confirmButton = { TextButton(onClick = { closeDialog(context, o.recordId) }) { Text("知道了") } },
+            confirmButton = {
+                if (game != null) androidx.compose.material3.Button(onClick = {
+                    closeDialog(context, o.recordId)
+                    launchGameFromUi(context, o.gameDir, entry = game)
+                }) { Text("开始游戏") }
+                else TextButton(onClick = { closeDialog(context, o.recordId) }) { Text("知道了") }
+            },
             dismissButton = if (o.archiveNames.isNotEmpty()) {
                 { TextButton(onClick = { confirmDelete = true }) { Text("删除压缩包") } }
             } else {
@@ -452,4 +452,21 @@ private fun FailedDialog(o: ExtractOutcome.Failed) {
         text = { Text(o.message) },
         confirmButton = { TextButton(onClick = { closeDialog(context, o.recordId) }) { Text("知道了") } },
     )
+}
+
+@Composable
+internal fun PreparedGameAction(recordId: String, fallback: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val records by DownloadManager.records.collectAsState()
+    val record = records.firstOrNull { it.id == recordId }
+    val path = record?.preparedPath
+    if (path == null) { fallback(); return }
+    val library by com.galstruo.app.data.library.LibraryStore.entries.collectAsState()
+    val game = library.firstOrNull { it.gid == record.gid && it.localPath == path }
+    var exists by remember(path) { mutableStateOf(true) }
+    LaunchedEffect(path) { exists = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { java.io.File(path).isDirectory } }
+    if (game == null || !exists) fallback() else androidx.compose.material3.Button(onClick = {
+        if (java.io.File(path).isDirectory) launchGameFromUi(context, path, entry = game)
+        else { exists = false; Toast.makeText(context, "游戏目录已移动，请重新关联", Toast.LENGTH_SHORT).show() }
+    }) { Text("开始游戏") }
 }

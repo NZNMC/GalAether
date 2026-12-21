@@ -550,7 +550,7 @@ private fun DoneRow(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            // 解压与 ZIP 卡带共用按钮位置。
+            // 解压与已就绪的游戏共用按钮位置。
             val canExtract = remember(rec) {
                 com.galstruo.app.data.archive.ArchiveNames.showsExtractButton(rec.fileName) &&
                     (fileExists || rec.savedUri != null)
@@ -611,8 +611,10 @@ private fun DoneRow(
                         Text("ZIP 卡带")
                     }
                 }
-                if (canExtract) {
-                    com.galstruo.app.ui.components.ExtractButton(rec.id)
+                if (canExtract || rec.preparedPath != null) {
+                    com.galstruo.app.ui.components.PreparedGameAction(rec.id) {
+                        if (canExtract) com.galstruo.app.ui.components.ExtractButton(rec.id)
+                    }
                 }
                 OutlinedButton(onClick = onDelete) { Text("删除") }
             }

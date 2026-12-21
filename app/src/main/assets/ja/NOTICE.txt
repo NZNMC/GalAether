@@ -1,0 +1,16 @@
+内置日中翻译
+使用常用句、词典和日语语法规则。无需联网，不下载模型。适合菜单、选项和简短对白，可能错译人名、双关或省略主语的句子。仅供参考。
+
+游戏内优先采用本游戏的手动修订和已有译文。离线规则的结果只显示，不会取代在线服务生成的译文。可在「对话翻译」里修改并记住译文。
+
+词条 · 中文维基词典贡献者
+通过 Kaikki.org / Wiktextract 提取日语词条，筛选简短释义并转为简体。独立词库 ja/words.tsv 依 CC BY-SA 4.0 共享。第一列为原条目名，作者可从该条目的历史页面查看。
+https://zh.wiktionary.org/wiki/
+https://kaikki.org/zhwiktionary/
+https://creativecommons.org/licenses/by-sa/4.0/
+
+例句 · Tatoeba 贡献者
+筛选日语与中文直接对应的句对，简化字形及标点。ja/pairs.tsv 每行依次为日文、中文、日文编号、日文作者、中文编号、中文作者。原句可在下方地址后附编号查询。依 CC BY 2.0 FR 使用。
+https://tatoeba.org/en/sentences/show/
+https://tatoeba.org/en/downloads
+https://creativecommons.org/licenses/by/2.0/fr/

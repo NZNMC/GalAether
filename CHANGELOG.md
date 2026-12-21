@@ -2,6 +2,31 @@
 
 [下载最新正式版](https://github.com/NZNMC/GalAether/releases/latest) · [全部版本](https://github.com/NZNMC/GalAether/releases)
 
+## [2.0](https://github.com/NZNMC/GalAether/releases/tag/v2.0)
+
+从 1.8.1 或 2.0 Beta 升级，请下载 **GalAether-2.0.apk** 覆盖安装。建议提前备份重要存档。支持 Android 8.0 及以上的 ARM64 设备。
+
+### 打开游戏
+
+- 在游戏库点唱片图标，或在下载页点「ZIP 卡带」。RPG Maker MV/MZ、Tyrano、VN 和 HTML5 可以从兼容的 ZIP 直接读取资源。其他受支持的引擎首次需要展开选中的目录。
+- 同一个包里有多款游戏时可单独选择。临时资源补丁与原版各自保存进度，重新选择相同补丁即可继续。
+- 游戏医生可以查找多层目录里的 EXE 和 XP3。电脑模式支持手动检测黑屏、重绘画面和试用图形方案。检测到暗场不会自动关掉游戏。
+
+### 游玩与翻译
+
+- 支持的 RPG Maker MV/MZ 游戏可从游戏库尝试读取最近存档。
+- 新增免费离线日译中，不需要 API 密钥。翻译默认关闭，进入游戏后点小钟，选择「嵌字翻译 → 免费离线」。保留本机、在线和看图翻译。
+- 支持按游戏修订译文和角色名。可选的在线服务需自行配置，可能收费。
+
+### 下载与存档
+
+- 改进资源搜索和分卷识别，下载完成后可自动解压并关联游戏库。运行游戏仍需手动确认。
+- 支持为单款游戏开启 WebDAV 存档自动接力。两端都有改动时保留本机进度，并将云端版本存入时光机。
+
+首次升级可能需要重新确认隐私说明。游戏和补丁请使用可信来源。ZIP 卡带需要可随机读取的未加密普通 ZIP，分卷或加密包请先解压。实际兼容性取决于游戏、插件及设备。
+
+[游戏空间与翻译指南](https://github.com/NZNMC/GalAether/blob/v2.0/docs/GAME_SPACE.md) · [反馈问题](https://github.com/NZNMC/GalAether/issues/new/choose)
+
 ## [1.8.1](https://github.com/NZNMC/GalAether/releases/tag/v1.8.1)
 
 ### 游戏内操作

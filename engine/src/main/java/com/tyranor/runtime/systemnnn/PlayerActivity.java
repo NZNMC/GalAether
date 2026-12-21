@@ -54,6 +54,39 @@ public final class PlayerActivity extends Activity implements GameRunner.Listene
     private Surface storySurface;
     private final StoryPlane storyPlane=new StoryPlane();
     private DialoguePanel dialoguePanel;
+    // Translation is presentation-only. Leave script positions, backlog and save data untouched.
+    private java.util.function.BiConsumer<String,java.util.function.Consumer<String>> translator;
+    private int dialogueGeneration;
+    private String translatedLine;
+
+    public void setDialogueTranslator(java.util.function.BiConsumer<String,java.util.function.Consumer<String>> value) {
+        translator = value;
+        dialogueGeneration++;
+        if (translatedLine != null && currentFrame != null && currentFrame.wait == NativeGame.DIALOGUE
+                && dialoguePanel != null && !isDestroyed()) {
+            dialoguePanel.message(currentFrame.displayBody, revealed);
+            storyPlane.schedulePush();
+        }
+        translatedLine = null;
+    }
+
+    private void translateLine() {
+        final int generation = ++dialogueGeneration;
+        translatedLine = null;
+        if (translator == null || currentFrame.wait != NativeGame.DIALOGUE || fullBody.isEmpty()
+                || fullBody.length() > 2000 || skipMode) return;
+        String source = fullBody;
+        translator.accept(source, result -> {
+            if (generation != dialogueGeneration || translator == null || isFinishing() || isDestroyed()
+                    || currentFrame == null || currentFrame.wait != NativeGame.DIALOGUE
+                    || !source.equals(fullBody) || result.isEmpty() || source.equals(result)) return;
+            translatedLine = result;
+            if (!typing) {
+                dialoguePanel.message(result, result.length());
+                storyPlane.schedulePush();
+            }
+        });
+    }
     private GameStoryControls controls;
     private FrameLayout independentStatus;
     private final GameStatusPartyPanel[] independentParts=new GameStatusPartyPanel[2];
@@ -442,6 +475,7 @@ public final class PlayerActivity extends Activity implements GameRunner.Listene
             typing=dialogue&&initialVisible<frame.displayBody.glyphCount;
             revealed=dialogue?frame.displayBody.offsetForGlyphs(initialVisible):fullBody.length();
             dialoguePanel.message(frame.displayBody,revealed);
+            translateLine();
             if(frame.wait==NativeGame.CHOICE&&uiAssets!=null){
                 choices=new GameChoicePanel(this,uiAssets,frame,preferences.getBoolean("changeSelectColor",false),
                     ()->{
@@ -531,7 +565,10 @@ public final class PlayerActivity extends Activity implements GameRunner.Listene
     @Override public void text(GameRunner.Frame frame,int visible,int total,int effect,int progress){runOnUiThread(()->{
         if(currentFrame!=frame)return;
         int count=Math.min(Math.max(0,visible),fullBody.codePointCount(0,fullBody.length()));
-        revealed=frame.displayBody.offsetForGlyphs(count);dialoguePanel.reveal(revealed,effect,progress);
+        revealed=frame.displayBody.offsetForGlyphs(count);
+        if (translatedLine != null && count >= total) {
+            if (typing) dialoguePanel.message(translatedLine, translatedLine.length());
+        } else dialoguePanel.reveal(revealed,effect,progress);
         boolean printing=count<total;
         if(typing!=printing){typing=printing;updateVisibility();}
         else storyPlane.schedulePush();

@@ -22,6 +22,7 @@ internal fun ComponentActivity.resumeSaveSessions() {
         val result = withContext(Dispatchers.IO) {
             val base = File(noBackupFilesDir, "time-machine")
             var saved = 0
+            var relay: String? = null
             var pending = 0
             for (folder in base.listFiles().orEmpty()) {
                 val marker = File(folder,"session")
@@ -33,11 +34,13 @@ internal fun ComponentActivity.resumeSaveSessions() {
                     while (v.inUse() && waiting++ < 6) delay(400)
                     if (v.inUse()) { pending++; continue }
                     if (v.finishPending() != null) saved++
+                    com.galstruo.app.data.sync.WebDavSync.automatic(applicationContext,v,true)?.let { relay = it }
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { pending++ }
             }
             when {
                 pending > 0 -> "有游戏尚未完成备份，退出后回到游戏空间重试"
+                relay != null -> relay
                 saved > 0 -> "进度已备份到游戏空间"
                 else -> null
             }

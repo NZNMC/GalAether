@@ -55,8 +55,8 @@ android {
         minSdk = 26
         targetSdk = 28
         // 1.2.0：接入 Tyranor 引擎（GPL-2.0），可以直接在游戏库里启动本地 galgame
-        versionCode = 52
-        versionName = "2.0-beta1"
+        versionCode = 53
+        versionName = "2.0"
         // 1.7.3：只打包 arm64-v8a。引擎与 nativeplugins 本身只有 arm64，
         // 去掉 androidx 依赖带进来的 armeabi-v7a / x86 / x86_64 零散 .so（约 41 KB），不影响功能
         ndk {

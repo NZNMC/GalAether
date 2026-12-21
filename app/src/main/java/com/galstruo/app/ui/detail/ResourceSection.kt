@@ -186,7 +186,9 @@ fun ResourceSection(
      */
     attachmentsSlot: (@Composable () -> Unit)? = null,
 ) = com.galstruo.app.ui.SizedPart("资源") {
-    var tab by rememberSaveable { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(-1) }
+    val ctx = LocalContext.current
+    var prepare by remember { mutableStateOf(com.galstruo.app.data.archive.SmartArchive.autoPrepare(ctx)) }
     var typeFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var linksFor by remember { mutableStateOf<KungalResource?>(null) }
     var customName by rememberSaveable { mutableStateOf("") }
@@ -197,20 +199,12 @@ fun ResourceSection(
         val busy = vm.resourcesLoading || vm.kungalLoading || vm.sgLoading
         val searched = vm.resourcesSearched || vm.kungalSearched || vm.sgSearched
         val counts = listOf(vm.resources.size, vm.kungalResources.size, vm.sgPlatforms.sumOf { it.items.size })
-        var followHits by rememberSaveable { mutableStateOf(false) }
-        androidx.compose.runtime.LaunchedEffect(counts, followHits) {
-            val hit = counts.indexOfFirst { it > 0 }
-            if (followHits && hit >= 0) {
-                tab = hit
-                followHits = false
-            }
-        }
         val submit = {
             typeFilter = null
-            followHits = true
+            tab = -1
             editing = false
             customName = draftName.trim()
-        vm.searchAll(customName)
+            vm.searchAll(customName)
         }
         SectionHeader("资源") {
             IconButton(onClick = { draftName = customName; editing = !editing }) {
@@ -255,10 +249,10 @@ fun ResourceSection(
                     .padding(horizontal = Sp.gutter),
             horizontalArrangement = Arrangement.spacedBy(Sp.base),
         ) {
+            FilterChip("汇总", tab == -1) { tab = -1 }
             listOf("直链下载", "网盘", "更多站").forEachIndexed { i, label ->
                 val count = counts[i]
                 FilterChip(if (count == 0) label else "$label $count", tab == i) {
-                    followHits = false
                     tab = i
                 }
             }
@@ -279,10 +273,20 @@ fun ResourceSection(
         // ## 三个 tab 的来源分别写清楚
         // 让用户明确知道每条链接**从哪个站来的**，而不是笼统的"第三方"。
         // 具体来源名比抽象声明更能说明"这不是本应用提供的"。
-        SourceNoticeBar(source = RESOURCE_TAB_SOURCES.getOrNull(tab) ?: "")
+        if (searched || busy || counts.any { it > 0 }) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Sp.gutter), verticalAlignment = Alignment.CenterVertically) {
+                Text("新游戏下载后自动解压", modifier = Modifier.weight(1f), style = AppText.meta)
+                androidx.compose.material3.Switch(checked = prepare, onCheckedChange = {
+                    prepare = it
+                    com.galstruo.app.data.archive.SmartArchive.setAutoPrepare(ctx, it)
+                })
+            }
+        }
+        SourceNoticeBar(source = RESOURCE_TAB_SOURCES.getOrNull(tab) ?: "真红小站、鲲 Galgame 和其他资源网站")
         Spacer(Modifier.height(Sp.base))
 
         when (tab) {
+            -1 -> CombinedResults(vm, tasks, { linksFor = it }, onOpenNetdiskLogin)
             0 -> ShinnkuTab(vm, tasks, typeFilter) { typeFilter = it }
             1 -> KungalTab(
                     vm = vm,
@@ -399,6 +403,98 @@ fun AttachmentSection(vm: GameDetailViewModel) {
                 showAdd = false
             },
         )
+    }
+}
+
+private val androidGameName = Regex("""安卓|移植|直装|android|apk|krkr|kirikiri|onscripter|\bons\b""", RegexOption.IGNORE_CASE)
+private val windowsGameName = Regex("""电脑|電腦|免安装|windows|(?<![a-z])(?:pc|win|exe)(?![a-z])""", RegexOption.IGNORE_CASE)
+private val localizedName = Regex("汉化|漢化|中文|简中|繁中|官中|机翻|機翻")
+
+internal fun resourceKind(title: String): String = when {
+    com.galstruo.app.data.archive.SmartArchive.isExtra(title) -> "补丁与附加内容"
+    androidGameName.containsMatchIn(title) -> "安卓"
+    windowsGameName.containsMatchIn(title) -> "PC"
+    else -> "未标明平台"
+}
+
+private data class ResourceHit(
+    val key: String, val title: String, val source: String, val score: Int, val kind: String,
+    val direct: ShinnkuFile? = null, val drive: KungalResource? = null,
+    val page: com.galstruo.app.data.searchgal.SearchGalItem? = null,
+)
+
+@Composable
+private fun CombinedResults(vm: ResourceSourceState, tasks: Map<String, DownloadTask>,
+    viewLinks: (KungalResource) -> Unit, login: (String) -> Unit) {
+    val words = vm.relevanceWords
+    val results = remember(vm.resources, vm.kungalResources, vm.sgPlatforms, words) {
+        buildList {
+            for (f in vm.resources) add(ResourceHit(f.downloadUrl(), f.fileName, "真红小站",
+                relevanceOf(f.fileName, words), resourceKind(f.fileName + " " + f.type.label), direct = f))
+            for (d in vm.kungalResources) {
+                val platform = when {
+                    "and" in d.platforms -> "安卓"
+                    "win" in d.platforms -> "PC"
+                    else -> ""
+                }
+                add(ResourceHit("https://www.kungal.com/galgame/resource/${d.id}",d.title,"鲲 Galgame",
+                    relevanceOf(d.title, words), resourceKind(d.title + " " + platform), drive = d))
+            }
+            for (site in vm.sgPlatforms) for (item in site.items) {
+                if (item.url.isBlank()) continue
+                add(ResourceHit(item.url,item.name,site.name,relevanceOf(item.name,words),
+                    resourceKind(item.name),page = item))
+            }
+        }.distinctBy { it.key.trim() }.sortedWith(compareByDescending<ResourceHit> { it.score }
+            .thenBy { it.kind == "补丁与附加内容" }.thenBy { it.direct == null })
+    }
+    val busy = vm.resourcesLoading || vm.kungalLoading || vm.sgLoading
+    val searched = vm.resourcesSearched || vm.kungalSearched || vm.sgSearched
+    NetdiskFeedbackBlock(vm.pendingLoginPan, vm.netdiskResolving, vm.netdiskError, vm.netdiskMessage,
+        { vm.clearPendingLogin(); login(it.panKey) }, vm::clearPendingLogin, vm::clearNetdiskMessage,
+        Modifier.padding(horizontal = Sp.gutter))
+    if (results.isEmpty()) {
+        if (busy) RowInProgress("正在查找各来源的资源…")
+        else HintText(when {
+            !searched -> "点「查找资源」，同时搜索直链、网盘和其他站点。"
+            vm.resourcesError != null || vm.kungalError != null || vm.sgError != null -> "暂无结果，部分来源可能没有响应。可换原名、别名或到各来源查看详情。"
+            else -> "暂时没找到，试试原名或简称。"
+        })
+        return
+    }
+    var filter by remember(words) { mutableStateOf("全部") }
+    var limit by remember(words, filter) { mutableStateOf(8) }
+    val filtered = remember(results, filter) {
+        results.filter { filter == "全部" || it.kind == filter ||
+            filter == "中文" && localizedName.containsMatchIn(it.title) }
+    }
+    Column(Modifier.padding(horizontal = Sp.gutter)) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(Sp.base)) {
+            listOf("全部","安卓","PC","中文","补丁与附加内容","未标明平台").forEach { kind ->
+                FilterChip(kind, kind == filter) { filter = kind }
+            }
+        }
+        if (filtered.isEmpty()) HintText("这个分类暂时没有结果，可查看「全部」或「未标明平台」。")
+        filtered.take(limit).forEach { hit ->
+            androidx.compose.runtime.key(hit.key) {
+                Spacer(Modifier.height(Sp.base))
+                Text(hit.source + " · " + hit.kind + if (hit.score < 2) " · 可能相关" else "",
+                    style = AppText.meta, color = MaterialTheme.colorScheme.primary)
+                val f = hit.direct
+                val d = hit.drive
+                val page = hit.page
+                when {
+                    f != null -> ShinnkuRow(f, vm, tasks[f.downloadUrl().hashCode().toString()])
+                    d != null -> KungalRow(d, { viewLinks(d) }, { vm.downloadKungalResource(d) }, vm.netdiskResolving == d.title)
+                    page != null -> SearchGalResultRow(page, hit.score) { vm.resolveAndDownload(page) }
+                    else -> Unit
+                }
+            }
+        }
+        if (filtered.size > limit) androidx.compose.material3.TextButton(onClick = { limit += 12 }) {
+            Text("再看 ${minOf(12, filtered.size - limit)} 条")
+        }
     }
 }
 
@@ -525,10 +621,13 @@ private fun ShinnkuRow(file: ShinnkuFile, vm: ResourceSourceState, task: Downloa
             task.state == DownloadState.PAUSED -> androidx.compose.material3.TextButton(onClick = { DownloadManager.retry(task.id) }) {
                 Text("继续", style = AppText.button)
             }
-            task.state == DownloadState.DONE -> Button(
-                onClick = { vm.onDownloadDone(file, task) },
-                shape = Radius.chipShape,
-            ) { Text(if (file.type == VersionType.APK) "安装" else "已完成", style = AppText.button) }
+            task.state == DownloadState.DONE -> com.galstruo.app.ui.components.PreparedGameAction(task.id) {
+                if (com.galstruo.app.data.archive.ArchiveNames.showsExtractButton(task.fileName))
+                    com.galstruo.app.ui.components.ExtractButton(task.id)
+                else Button(onClick = { vm.onDownloadDone(file, task) }, shape = Radius.chipShape) {
+                    Text(if (file.type == VersionType.APK) "安装" else "已完成", style = AppText.button)
+                }
+            }
 
             task.state == DownloadState.ERROR -> Button(
                 onClick = { DownloadManager.retry(task.id) },

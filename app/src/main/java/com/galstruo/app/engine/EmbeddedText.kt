@@ -26,13 +26,52 @@ internal class EmbeddedText(private val activity: Activity, game: String, privat
             return
         }
         AlertDialog.Builder(activity).setTitle("嵌字翻译")
-            .setMessage("从下一句开始，直接在游戏里显示中文。优先使用本游戏词典，未收录的对白可交给系统日中翻译或自选在线服务。")
-            .setNeutralButton("取消",null)
-            .setNegativeButton("在线嵌字") { _,_ -> reader.configure({ start(true) },embedded=true) }
-            .setPositiveButton("本机嵌字") { _,_ -> start(false) }.show()
+            .setItems(arrayOf("免费离线 · 内置日中词库", "本机嵌字 · 系统翻译", "在线嵌字 · 自选服务")) { _, item ->
+                when (item) {
+                    0 -> start(Mode.Offline)
+                    1 -> start(Mode.System)
+                    2 -> reader.configure({ start(Mode.Online) },embedded=true)
+                }
+            }.setNegativeButton("取消",null).show()
     }
 
-    fun importLines() = reader.importLines()
+    fun dictionary() = reader.dictionary(::stop)
+
+    private enum class Mode { Offline, System, Online }
+
+    private suspend fun translate(source: List<String>, mode: Mode): List<String> =
+        if (mode == Mode.Offline) reader.offlineLines(source) else reader.lines(source, mode == Mode.Online)
+
+    private fun startDialogue(host: com.tyranor.runtime.systemnnn.PlayerActivity, mode: Mode) {
+        val queue = kotlinx.coroutines.channels.Channel<Pair<String,java.util.function.Consumer<String>>>(
+            kotlinx.coroutines.channels.Channel.CONFLATED)
+        host.setDialogueTranslator { source, reply -> queue.trySend(source to reply) }
+        detach = { host.setDialogueTranslator(null); queue.close() }
+        notice(if (mode == Mode.Offline) "免费离线嵌字已开启，未识别的对白保留原文" else "SystemNNN 嵌字已开启，原文显示完后替换对白")
+        job = scope.launch {
+            var errors = 0
+            for ((source,reply) in queue) {
+                val lines = source.split('\n')
+                val pieces = lines.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+                if (pieces.size !in 1..40) continue
+                val result = try {
+                    translate(pieces,mode).also { errors = 0 }
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) {
+                    if (++errors == 1) notice("翻译失败，未匹配的句子使用原文")
+                    reader.knownLines(pieces)
+                }
+                ensureActive()
+                val matches = pieces.zip(result).toMap()
+                reply.accept(lines.joinToString("\n") { matches[it.trim()] ?: it })
+                if (errors >= 3 || mode == Mode.Online && reader.requests >= 100) {
+                    notice("已暂停嵌字，请检查服务或重新开启")
+                    stop()
+                    return@launch
+                }
+            }
+        }
+    }
 
     fun stop() {
         job?.cancel()
@@ -54,8 +93,12 @@ internal class EmbeddedText(private val activity: Activity, game: String, privat
         }
     }
 
-    fun start(online: Boolean) {
+    private fun start(mode: Mode) {
         stop()
+        if (activity is com.tyranor.runtime.systemnnn.PlayerActivity) {
+            startDialogue(activity,mode)
+            return
+        }
         val view = activity.window.decorView.browser()
         val url = view?.url
         if (view == null || url == null || Uri.parse(url).let {
@@ -82,7 +125,7 @@ internal class EmbeddedText(private val activity: Activity, game: String, privat
                     notice("未找到标准对白窗口，请进入游戏后再试。支持 RPG Maker MV/MZ 和 Tyrano")
                     return@launch
                 }
-                notice("$engine 嵌字已开启，在小钟菜单中选「停止嵌字」可关闭")
+                notice(if (mode == Mode.Offline) "免费离线嵌字已开启，未识别的对白保留原文" else "$engine 嵌字已开启，在小钟菜单中选「停止嵌字」可关闭")
                 var errors = 0
                 while (isActive && view.isAttachedToWindow && view.url == url) {
                     val batch = JSONArray(view.eval(guard + "poll()"))
@@ -93,7 +136,7 @@ internal class EmbeddedText(private val activity: Activity, game: String, privat
                     val source = List(parts.length()) { parts.getString(it) }
                     require(source.sumOf { it.length } <= 3000)
                     val result = try {
-                        reader.lines(source,online).also { errors = 0 }
+                        translate(source,mode).also { errors = 0 }
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) {
                         if (++errors == 1) notice("翻译失败，本句使用原文")
@@ -104,7 +147,7 @@ internal class EmbeddedText(private val activity: Activity, game: String, privat
                     // JSON array is data only. Never include connection settings in the game.
                     val data = JSONArray(result).toString().replace("\u2028","\\u2028").replace("\u2029","\\u2029")
                     view.eval(guard + "resolve($id,$data)")
-                    if (errors >= 3 || (online && reader.requests >= 100)) {
+                    if (errors >= 3 || (mode == Mode.Online && reader.requests >= 100)) {
                         notice(if (errors >= 3) "多次翻译失败，已关闭嵌字" else "已达到 100 次请求，在线嵌字已关闭")
                         return@launch
                     }

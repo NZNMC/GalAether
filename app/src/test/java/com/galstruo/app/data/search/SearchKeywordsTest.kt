@@ -170,4 +170,10 @@ class SearchKeywordsTest {
         assertEquals(3, k.size)
         assertEquals("中文名", k[0])
     }
+
+    @Test fun pastedMultipartTitleFindsCleanAliases() {
+        val terms = SearchKeywords.manual("【安卓汉化】青空列车｜Sky Train.part01.rar")
+        assertTrue(terms.contains("青空列车"))
+        assertTrue(terms.contains("Sky Train"))
+    }
 }

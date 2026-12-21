@@ -21,7 +21,8 @@ def signature(game):
     markers = [f for f in game.iterdir() if f.is_file() and f.resolve() == f and f.stat().st_size
                and (f.suffix.lower()[1:] in types or f.name.lower() in {"nscript.dat","00.txt","0.txt","game.ini"})
                and not re.match(r"^(?:save|system|global|envdata|kidoku|config|log|setting|readme|unins)",f.name,re.I)]
-    projects = ["www/data/System.json", "data/System.json", "www/js/plugins.js", "js/plugins.js",
+    projects = ["resources/app/www/data/System.json", "resources/app/data/System.json",
+                "www/data/System.json", "data/System.json", "www/js/plugins.js", "js/plugins.js",
                 "game/script.rpyc", "game/script.rpy", "data/system/Config.tjs", "www/package.json", "package.json"]
     files = [game / name for name in projects]
     content = [f for f in files if f.is_file() and f.resolve() == f and f.stat().st_size]

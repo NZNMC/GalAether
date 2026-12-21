@@ -343,7 +343,7 @@ private fun PlatformBlock(
  * - **直接下载按钮**：见下面 [canDownload] 的判据
  */
 @Composable
-private fun SearchGalResultRow(
+internal fun SearchGalResultRow(
     item: SearchGalItem,
     score: Int,
     onResolveNetdisk: () -> Unit,

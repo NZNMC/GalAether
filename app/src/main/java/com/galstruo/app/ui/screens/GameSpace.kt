@@ -3,6 +3,8 @@ package com.galstruo.app.ui.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -22,6 +24,11 @@ import com.galstruo.app.data.UiSettings
 import com.galstruo.app.data.library.*
 import com.galstruo.app.data.sync.WebDavSync
 import com.galstruo.app.engine.GameCheck
+import com.galstruo.app.engine.DialoguePack
+import com.galstruo.app.engine.TranslationService
+import com.galstruo.app.data.archive.ExtractManager
+import com.galstruo.app.data.download.DownloadManager
+import com.galstruo.app.data.download.DownloadRecord
 import com.galstruo.app.ui.components.PreferenceCard
 import com.galstruo.app.ui.kit.SlidingTabs
 import com.galstruo.app.ui.theme.Radius
@@ -53,6 +60,10 @@ internal fun GameSpace(game: LibraryEntry, settings: UiSettings, journal: () -> 
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var report by remember { mutableStateOf(emptyList<String>()) }
     var confirm by remember { mutableStateOf<VaultAction?>(null) }
+    var translating by remember { mutableStateOf<Job?>(null) }
+    var pending by remember { mutableStateOf<List<String>?>(null) }
+    var service by remember { mutableStateOf<com.galstruo.app.engine.TranslationProfile?>(null) }
+    var archives by remember { mutableStateOf(emptyList<DownloadRecord>()) }
     var version by remember { mutableIntStateOf(0) }
     val titles = listOf("时光机", "分支", "接力", "文件")
     fun runTask(task: suspend (SaveVault) -> String) {
@@ -86,7 +97,10 @@ internal fun GameSpace(game: LibraryEntry, settings: UiSettings, journal: () -> 
             else "只接收自己信任的存档。下载后可在时光机查看，确认版本一致后再恢复。") {
             runTask { v ->
                 WebDavSync.relay(settings, v.relayKey(), v, id)
-                if (id != null) "已上传接力存档" else "已接收，请在时光机查看"
+                if (id != null && WebDavSync.enabled(context,v)) {
+                    WebDavSync.setAutomatic(context,settings,v,true)
+                    "已手动上传，下次启动会重新核对两端进度"
+                } else if (id != null) "已上传接力存档" else "已接收，请在时光机查看"
             }
         }
     }
@@ -137,6 +151,7 @@ internal fun GameSpace(game: LibraryEntry, settings: UiSettings, journal: () -> 
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 10.dp))
             if (notice.isNotBlank()) Text(notice, Modifier.padding(top = 10.dp), color = c.primary,
                 style = MaterialTheme.typography.bodyMedium)
+            if (translating != null) TextButton(onClick = { translating?.cancel() }) { Text("暂停翻译") }
             key(page) {
                 LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(top = 14.dp, bottom = com.galstruo.app.ui.components.contentBottomInset())) {
@@ -220,6 +235,21 @@ internal fun GameSpace(game: LibraryEntry, settings: UiSettings, journal: () -> 
                             PreferenceCard {
                                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("在另一台设备继续",style = MaterialTheme.typography.titleMedium)
+                                    val auto = remember(vault,version) { vault?.let { WebDavSync.enabled(context,it) } == true }
+                                    Row(Modifier.fillMaxWidth(),verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        Text("自动接力",Modifier.weight(1f))
+                                        Switch(checked = auto,enabled = !busy && vault != null,onCheckedChange = { enable ->
+                                            if (!enable) runTask { WebDavSync.setAutomatic(context,settings,it,false); "已关闭自动接力" }
+                                            else confirm = VaultAction("为这款游戏开启自动接力？",
+                                                "启动前接收 WebDAV 存档，退出后上传进度。仅使用自己信任的云盘。两边都改过时保留两个版本，手动恢复云端进度后再同步。") {
+                                                runTask {
+                                                    check(settings.webdavEnabled) { "请先在我的页面开启 WebDAV 同步" }
+                                                    WebDavSync.setAutomatic(context,settings,it,true)
+                                                    WebDavSync.exchange(context,settings,it,false) ?: "已开启自动接力"
+                                                }
+                                            }
+                                        })
+                                    }
                                     Text("两边使用相同游戏版本和文件夹名。点快照右侧的 ⋮ 导出或上传，在新设备接收后再恢复。",
                                         style = MaterialTheme.typography.bodyMedium,color = c.onSurfaceVariant)
                                     Button(enabled = !busy,onClick = { receive.launch(arrayOf("application/zip","application/octet-stream","application/x-zip-compressed")) }) { Text("导入存档包") }
@@ -231,16 +261,49 @@ internal fun GameSpace(game: LibraryEntry, settings: UiSettings, journal: () -> 
                         else -> item {
                             PreferenceCard {
                                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text("离线汉化",style = MaterialTheme.typography.titleMedium)
+                                    Text("预先翻译 RPG Maker MV/MZ 或 Tyrano 的普通对白，游玩时打开本机嵌字。", style = MaterialTheme.typography.bodySmall)
+                                    FilledTonalButton(enabled = !busy, onClick = {
+                                        runTask { v ->
+                                            check(!v.inUse()) { "请先退出游戏" }
+                                            val unprocessed = DialoguePack.pending(context, File(requireNotNull(game.localPath)))
+                                            if (unprocessed.isEmpty()) "没有待翻译的明文对白，可能已翻译或格式不支持"
+                                            else {
+                                                val profile = TranslationService.load(context)
+                                                check(profile.text.isNotBlank()) { "请先在 AI 翻译中心选择文本模型" }
+                                                withContext(Dispatchers.Main) { pending = unprocessed; service = profile }
+                                                "找到 ${unprocessed.size} 段待翻译对白"
+                                            }
+                                        }
+                                    }) { Text("扫描游戏对白") }
+                                    HorizontalDivider()
                                     Text("存档位置",style = MaterialTheme.typography.titleMedium)
                                     Text(info?.locations?.joinToString("\n")?.ifBlank { "未发现支持的存档" } ?: "暂无结果",
                                         style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                                     FilledTonalButton(enabled = !busy, onClick = {
                                         runTask {
                                             val result = GameCheck.files(File(game.localPath!!))
-                                            withContext(Dispatchers.Main) { report = result }
+                                            val prepared = ExtractManager.preparedArchives(context, game)
+                                            withContext(Dispatchers.Main) { report = result; archives = prepared }
                                             "检查完成，未修改任何文件"
                                         }
                                     }) { Text("检查分卷、补丁与重复文件") }
+                                    if (archives.isNotEmpty()) {
+                                        val bytes = archives.sumOf { it.fileSize }
+                                        OutlinedButton(enabled = !busy, onClick = {
+                                            val chosen = archives
+                                            confirm = VaultAction("删除已解压的原始包？",
+                                                chosen.joinToString("\n") { it.fileName } + "\n只删除以上下载文件，保留游戏目录和存档。") {
+                                                runTask { v ->
+                                                    check(!v.inUse()) { "请先退出游戏" }
+                                                    val n = ExtractManager.cleanPrepared(context, game, chosen)
+                                                    val remaining = ExtractManager.preparedArchives(context, game)
+                                                    withContext(Dispatchers.Main) { archives = remaining }
+                                                    "已清理 $n 个文件"
+                                                }
+                                            }
+                                        }) { Text("清理原始包 · ${storageSize(bytes)}") }
+                                    }
                                     report.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
                                 }
                             }
@@ -249,6 +312,50 @@ internal fun GameSpace(game: LibraryEntry, settings: UiSettings, journal: () -> 
                 }
             }
         }
+    }
+    pending?.let { source ->
+        val profile = service ?: return@let
+        val root = File(requireNotNull(game.localPath))
+        var size by remember(source) { mutableIntStateOf(40) }
+        val batch = source.take(size)
+        fun hide() { pending = null; service = null }
+        AlertDialog(onDismissRequest = { hide() },
+            title = { Text("确认翻译范围") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("将发送 ${batch.size} 段到 ${profile.endpoint().host} · ${profile.text}，最多 ${(batch.size+3)/4} 次请求，可能计费。请仅处理有权翻译的内容。")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(40,200,400).forEach { n ->
+                            FilterChip(selected = size == n, onClick = { size = n },label = { Text("$n 段") })
+                        }
+                    }
+                    Text("以下为发送的原文，可能包含剧透。",style = MaterialTheme.typography.labelMedium)
+                    Text(batch.joinToString("\n"),style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            dismissButton = { TextButton(onClick = { hide() }) { Text("取消") } },
+            confirmButton = { Button(onClick = {
+                hide()
+                busy = true
+                notice = "正在翻译…"
+                translating = scope.launch {
+                    var done = 0
+                    try {
+                        withContext(Dispatchers.IO) {
+                            DialoguePack.generate(context, root, batch, profile) { count ->
+                                done = count
+                                scope.launch { if (busy) notice = "已翻译 $count / ${batch.size}" }
+                            }
+                        }
+                        notice = "已保存 $done 段。打开本机嵌字即可离线使用"
+                    } catch (e: CancellationException) {
+                        notice = "已暂停，保存了 $done 段。再次扫描可继续"
+                        throw e
+                    } catch (_: Exception) {
+                        notice = "已保存 $done 段，请检查模型或网络，再次扫描可继续"
+                    } finally { translating = null; busy = false }
+                }
+            }) { Text("发送并翻译") } })
     }
     if (legacy) {
         fun resolve(adopt: Boolean) {

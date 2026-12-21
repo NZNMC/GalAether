@@ -43,6 +43,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -717,6 +718,7 @@ fun ThemeSettingsScreen(
                     }
                 }
             }
+            SettingsCategory.Translation -> TranslationSettings()
             SettingsCategory.Accounts -> {
                 MoreSettings("网盘账号", "登录管理") {
                     Text(
@@ -1210,6 +1212,7 @@ private enum class SettingsCategory(val title: String, val subtitle: String, val
     Appearance("外观与主题", "配色、深色模式与字体", Icons.Rounded.Palette),
     Content("内容与显示", "剧透保护与列表显示", Icons.Rounded.Visibility),
     Network("网络与下载", "下载、PC 运行包与缓存", Icons.Rounded.CloudDownload),
+    Translation("AI 翻译中心", "免费离线翻译与在线服务", androidx.compose.material.icons.Icons.Rounded.Translate),
     Accounts("账号与服务", "网盘、解析与云同步", Icons.Rounded.Cloud),
     Emulators("模拟器与权限", "存储权限与模拟器安装", Icons.Rounded.Devices),
     About("关于与法律", "开发者信息与开源许可", Icons.Rounded.Info),

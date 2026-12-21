@@ -441,6 +441,14 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
     // 本地游戏目录关联
     // ============================================================
 
+    @Synchronized
+    internal fun attachIfEmpty(gid: Long, path: String, engineName: String, seed: LibraryEntry): Boolean {
+        val old = find(gid)?.localPath
+        if (!old.isNullOrBlank()) return old == path
+        setLocalGame(gid, path, engineName, seed)
+        return true
+    }
+
     /**
      * 给一个库条目关联本地游戏目录。
      *
@@ -459,6 +467,7 @@ object LibraryStore : JsonStore<LibraryEntry>("library.json") {
      * @param engineName 扫描出的引擎名（[com.galstruo.app.engine.EngineType.name]）。
      *        传 null 表示还没扫。
      */
+    @Synchronized
     fun setLocalGame(
         gid: Long,
         path: String,

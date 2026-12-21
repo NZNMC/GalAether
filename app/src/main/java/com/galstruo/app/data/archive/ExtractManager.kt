@@ -17,10 +17,9 @@ import com.galstruo.app.MainActivity
 import com.galstruo.app.data.download.DownloadDir
 import com.galstruo.app.data.download.DownloadManager
 import com.galstruo.app.data.download.DownloadRecord
-import com.galstruo.app.data.download.DownloadTask
 import com.galstruo.app.data.library.LibraryStore
+import com.galstruo.app.data.library.LibraryEntry
 import com.galstruo.app.engine.EngineType
-import com.galstruo.app.engine.GameScanner
 import com.galstruo.archive7z.ExtractListener
 import com.galstruo.archive7z.NativeResult
 import com.galstruo.archive7z.SevenZip
@@ -137,7 +136,8 @@ object ExtractManager {
         }
 
     /** 开始解压。已经在解压 / 排队就返回 false */
-    fun start(context: Context, recordId: String, password: String? = null): Boolean {
+    @Synchronized
+    fun start(context: Context, recordId: String, password: String? = null, automatic: Boolean = false): Boolean {
         if (_states.value.containsKey(recordId)) return false
         val app = context.applicationContext
         val flag = AtomicBoolean(false)
@@ -152,6 +152,8 @@ object ExtractManager {
             val outcome = try {
                 oneAtATime.withLock {
                     if (flag.get()) ExtractOutcome.Cancelled(recordId, titleOf(recordId))
+                    else if (automatic && !shouldPrepare(app, recordId))
+                        ExtractOutcome.Cancelled(recordId, titleOf(recordId))
                     else runJob(app, recordId, password, flag)
                 }
             } catch (t: Throwable) {
@@ -189,31 +191,10 @@ object ExtractManager {
         withContext(Dispatchers.IO) {
             var count = 0
             val records = DownloadManager.records.value
-            val dirs = mutableSetOf<File>()
+            val first = records.singleOrNull { it.id == outcome.recordId } ?: return@withContext 0
             for (name in outcome.archiveNames) {
-                val r = records.find { it.fileName == name } ?: continue
-                val f = DownloadManager.recordFile(r)
-                if (f.isFile) {
-                    f.parentFile?.let { dirs.add(it) }
-                    if (f.delete()) count++
-                } else if (r.savedUri != null) {
-                    val ok = runCatching {
-                        DocumentFile.fromSingleUri(context, Uri.parse(r.savedUri))?.delete() == true
-                    }.getOrDefault(false)
-                    if (ok) count++
-                }
-                val priv = DownloadManager.privateFile(r)
-                if (priv.isFile && priv.delete()) count++
-            }
-            val first = outcome.archiveNames.firstOrNull()
-            if (first != null) {
-                for (dir in dirs) {
-                    val names = dir.list()?.toList() ?: continue
-                    for (n in ArchiveNames.sameSet(first, names)) {
-                        val f = File(dir, n)
-                        if (f.isFile && f.delete()) count++
-                    }
-                }
+                val r = records.singleOrNull { it.fileName == name && it.gid == first.gid && it.state == "DONE" } ?: continue
+                if (removeSource(context,r)) count++
             }
             count
         }
@@ -221,6 +202,49 @@ object ExtractManager {
     // ============================================================
     // 实际干活
     // ============================================================
+
+    private fun sourceIntact(context: Context, r: DownloadRecord): Boolean {
+        if (r.fileSize <= 0 || r.state != "DONE" || isBusy(r.id) ||
+            DownloadManager.tasks.value[r.id]?.inProgress == true) return false
+        return runCatching {
+            when {
+                r.savedUri != null -> DocumentFile.fromSingleUri(context, Uri.parse(r.savedUri))?.length() == r.fileSize
+                else -> DownloadManager.recordFile(r).let {
+                    it.isFile && it.length() == r.fileSize && it.canonicalFile == it.absoluteFile &&
+                        ArchiveNames.isArchive(it.name) && (r.savedPath == null || r.savedPath == it.absolutePath)
+                }
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun removeSource(context: Context, record: DownloadRecord): Boolean {
+        if (!sourceIntact(context,record)) return false
+        return runCatching {
+            if (record.savedUri != null) DocumentFile.fromSingleUri(context,Uri.parse(record.savedUri))?.delete() == true
+            else DownloadManager.recordFile(record).delete()
+        }.getOrDefault(false)
+    }
+
+    internal fun preparedArchives(context: Context, game: LibraryEntry): List<DownloadRecord> {
+        val path = game.localPath ?: return emptyList()
+        val folder = File(path)
+        if (!folder.isDirectory || LibraryStore.find(game.gid)?.localPath != path ||
+            com.galstruo.app.engine.GameScanner.scan(folder).engine == EngineType.UNKNOWN) return emptyList()
+        return DownloadManager.records.value.filter { rec ->
+            rec.gid == game.gid && rec.preparedPath == path && sourceIntact(context,rec)
+        }
+    }
+
+    internal fun cleanPrepared(context: Context, game: LibraryEntry, chosen: List<DownloadRecord>): Int =
+        preparedArchives(context,game).count { it in chosen && removeSource(context,it) }
+
+    private fun shouldPrepare(context: Context, id: String): Boolean {
+        val records = DownloadManager.records.value
+        val rec = records.singleOrNull { it.id == id } ?: return false
+        return SmartArchive.autoPrepare(context) &&
+            LibraryStore.find(rec.gid ?: return false)?.localPath.isNullOrBlank() &&
+            SmartArchive.readyArchive(rec, records, DownloadManager.tasks.value.values)?.id == id
+    }
 
     private fun runJob(context: Context, recordId: String, password: String?, flag: AtomicBoolean): ExtractOutcome {
         val rec = DownloadManager.records.value.find { it.id == recordId }
@@ -299,16 +323,21 @@ object ExtractManager {
             }
         }
 
-        val root = SmartArchive.flattenSingleWrapper(dir)
-        val engine = runCatching { GameScanner.scan(root).engine }.getOrNull()
+        val matches = com.galstruo.app.data.library.LibraryScanner.discover(listOf(dir))
+        val game = matches.found.singleOrNull()?.takeIf {
+            !matches.truncated && result.skippedUnsafe == 0 &&
+                it.dir.canonicalFile.toPath().startsWith(dir.canonicalFile.toPath())
+        }
+        val root = game?.dir ?: dir
+        val engine = game?.engine
         val recognized = engine != null && engine != EngineType.UNKNOWN
-        val gid = rec.gid
-        // 负数 gid = 「未识别」条目，也在游戏库里，同样要挂上文件夹
-        val hasGame = gid != null && gid != 0L
-        var linked = false
-        if (gid != null && gid != 0L) {
-            SmartArchive.linkExtractedToLibrary(taskOf(rec), root)
-            linked = LibraryStore.find(gid)?.localPath == root.absolutePath
+        val hasGame = rec.linksLibrary
+        val linked = engine != null && runCatching {
+            SmartArchive.linkExtractedToLibrary(rec, root, engine)
+        }.getOrDefault(false)
+        if (linked && sources.names.size > 1) {
+            DownloadManager.records.value.filter { it.gid == rec.gid && it.fileName in sources.names && it.state == "DONE" }
+                .forEach { DownloadManager.markPrepared(it,root.absolutePath) }
         }
         val notes = listOfNotNull(
             sources.note,
@@ -316,7 +345,12 @@ object ExtractManager {
             if (result.skippedUnsafe > 0) {
                 "有 " + result.skippedUnsafe + " 个文件的路径不安全（会写到游戏文件夹外面），已经跳过。"
             } else null,
-            if (hasGame && !linked) "没能自动关联到游戏库，可以在游戏详情页手动关联这个文件夹。" else null,
+            when {
+                SmartArchive.isExtra(rec.fileName) -> "可能是补丁或附加内容，已单独保存。"
+                matches.found.size > 1 -> "包含多款游戏，请从游戏库扫描此文件夹。"
+                hasGame && !linked && recognized -> "保留了已有游戏目录，可在运行设置中手动关联新版本。"
+                else -> null
+            },
         )
         return ExtractOutcome.Success(
             recordId = recordId,
@@ -361,9 +395,13 @@ object ExtractManager {
     private class Part(val name: String, val local: File?, val uri: String?)
 
     private fun resolveSources(context: Context, rec: DownloadRecord, flag: AtomicBoolean): Sources {
-        val all = DownloadManager.records.value
+        val all = DownloadManager.records.value.filter { it.state == "DONE" && it.gid == rec.gid }
+        if (rec.state != "DONE" || rec.fileName != DownloadManager.safeFileName(rec.fileName))
+            return Sources.Error("请等待下载完成并检查文件名")
         val firstName = ArchiveNames.firstVolumeName(rec.fileName) ?: rec.fileName
         val names = (ArchiveNames.sameSet(rec.fileName, all.map { it.fileName }) + rec.fileName).distinct()
+        if (names.any { it != DownloadManager.safeFileName(it) || all.count { r -> r.fileName == it } != 1 })
+            return Sources.Error("分卷文件名重复或无法读取，请核对下载记录")
         val parts = names.mapNotNull { n -> all.find { it.fileName == n } }.map { r ->
             Part(r.fileName, DownloadManager.recordFile(r).takeIf { it.isFile }, r.savedUri)
         }
@@ -494,7 +532,6 @@ object ExtractManager {
         for (i in 1..99) {
             val d = File(base, if (i == 1) name else "$name ($i)")
             if (!d.exists()) return d
-            if (d.isDirectory && d.list()?.isEmpty() == true) return d
         }
         return null
     }
@@ -535,10 +572,6 @@ object ExtractManager {
 
     private fun displayName(rec: DownloadRecord): String =
         rec.gameName?.takeIf { it.isNotBlank() } ?: rec.fileName
-
-    private fun taskOf(rec: DownloadRecord): DownloadTask =
-        DownloadTask(rec.id, rec.fileName, rec.typeLabel, rec.url)
-            .copy(gid = rec.gid, gameName = rec.gameName, coverUrl = rec.coverUrl)
 
     fun resultNotificationId(recordId: String): Int = ("extract:" + recordId).hashCode()
 
