@@ -247,11 +247,12 @@ class RunModeTest {
     }
 
     @Test
-    fun `pickPcExe 多个子文件夹按名字顺序取第一个有 exe 的`() {
+    fun `pickPcExe 多个子文件夹各有主程序时需要手选`() {
         val d = tmp.newFolder("Multi")
         put(File(d, "b_dir"), "two.exe", 10)
         put(File(d, "a_dir"), "one.exe", 10)
-        assertEquals("one.exe", GameScanner.pickPcExe(d)?.name)
+        assertNull(GameScanner.pickPcExe(d))
+        assertEquals("two.exe", GameScanner.selectedPcExe(d, "b_dir/two.exe")?.name)
     }
 
     @Test

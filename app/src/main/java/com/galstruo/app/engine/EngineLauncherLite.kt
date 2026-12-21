@@ -469,7 +469,11 @@ object EngineLauncherLite {
         rpgEffekseerMode: String = "auto",
         rpgAudioStreaming: Boolean = true,
         useRpgMakerRuntime: Boolean = false,
+        resumeLatest: Boolean = false,
         darkMode: Boolean = false,
+        zipSource: String? = null,
+        zipPatch: String? = null,
+        zipPatchId: String? = null,
     ): Result<Unit> = runCatching {
         require(gameDir.isNotBlank()) { "gameDir 为空" }
         require(rootUri.isNotBlank()) { "rootUri 为空" }
@@ -513,6 +517,12 @@ object EngineLauncherLite {
 
             // ★ 修改器逐游戏开关按 gameId 查；不传会让宿主回落「目录路径」，
             //   与 DB 键（uri）对不上 → 恒取全局值 → 单游戏开关看起来失效。
+            if (zipSource != null) {
+                putExtra(com.core.rpgmaker.ZipCartridge.SOURCE, zipSource)
+                putExtra(com.core.rpgmaker.ZipCartridge.PATCH, zipPatch)
+                putExtra(com.core.rpgmaker.ZipCartridge.PATCH_ID, zipPatchId)
+            }
+            if (useRpgMakerRuntime && resumeLatest) putExtra("gal_resume_latest", true)
             putExtra(LaunchContract.RPG_MAKER_MOD_ENABLED, rpgMakerModEnabled)
             putExtra(LaunchContract.RPG_MAKER_MOD_GAME_ID, rootUri)
 

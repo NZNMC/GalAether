@@ -53,6 +53,9 @@ import com.winlator.core.GeneralComponents;
 import com.winlator.core.KeyValueSet;
 import com.winlator.core.LocaleHelper;
 import com.winlator.core.PreloaderDialog;
+import com.winlator.core.PcDiagnosis;
+import android.view.PixelCopy;
+import android.graphics.Bitmap;
 import com.winlator.core.ProcessHelper;
 import com.winlator.core.StringUtils;
 import com.winlator.core.TarCompressorUtils;
@@ -133,7 +136,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private boolean galPadEnabled;
     private String graphicsKey;
     private volatile boolean awaitingGameWindow;
-    private int graphicsMode;
+    private volatile boolean mappedGame;
+    private volatile int gameWindowId = -1;
+    private volatile int windowGeneration;
+    private volatile long lastFrameTime;
+    private int checkGeneration;
+    private volatile boolean gameDrew;
+    private volatile boolean retriedProgram;
+    private volatile int graphicsMode;
     private final WinHandler winHandler = new WinHandler(this);
     private float globalCursorSpeed = 1.0f;
     private boolean capturePointerOnExternalMouse = true;
@@ -184,7 +194,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         String game = getIntent().getStringExtra("exec_path");
         if (getIntent().hasExtra(GalAetherPcLocale.EXTRA_LOCALE) &&
                 (game == null || !game.toLowerCase(java.util.Locale.ROOT).endsWith(".exe"))) {
-            showStartupError(preloaderDialog, "没有收到启动程序", "请返回游戏库，重新选择启动程序。");
+            showStartupError(preloaderDialog, PcDiagnosis.PROGRAM, "没有收到启动程序", "请返回游戏库，重新选择启动程序。");
             return;
         }
         menu.findItem(R.id.menu_item_gal_graphics).setVisible(game != null);
@@ -193,8 +203,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             graphicsKey = "gal_graphics:" + game;
             // Library trials are temporary. Never write their choice into the container.
             int preferred = getIntent().getBooleanExtra("galaether_window", false) ? 1 : 0;
-            graphicsMode = getIntent().hasExtra("galaether_window")
-                    ? preferred : preferences.getInt(graphicsKey, 0);
+            int trial = getIntent().getIntExtra("gal_graphics_trial", -1);
+            graphicsMode = trial >= 0 && trial <= 3 ? trial :
+                    (getIntent().hasExtra("galaether_window") ? preferred :
+                        preferences.getInt(graphicsKey, getIntent().getBooleanExtra("gal_prefer_compatibility", false) ? 1 : 0));
+            if (graphicsMode < 0 || graphicsMode > 3) graphicsMode = 0;
             galPadEnabled = preferences.getBoolean("gal_pad:" + game, true);
         }
 
@@ -289,22 +302,39 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             @Override
             public void onUpdateWindowContent(Window window) {
                 if (window.id == frameRatingWindowId) frameRating.update();
+                if (mappedGame && window.isRenderable() && window.attributes.isViewable() &&
+                        (window.id == gameWindowId || (window.getParent() != null && window.getParent().id == gameWindowId))) {
+                    gameDrew = true;
+                    lastFrameTime = android.os.SystemClock.elapsedRealtime();
+                }
             }
 
             @Override
             public void onMapWindow(Window window) {
                 if (awaitingGameWindow && window.isRenderable() && window.attributes.isViewable()) {
-                    String app = window.getClassName();
+                    String app = PcDiagnosis.programName(window.getClassName());
                     if ("wfm.exe".equalsIgnoreCase(app)) {
                         // A failed WinHandler launch can open its own file manager. Only retry
                         // at startup, never when the user opens a folder during a game.
                         awaitingGameWindow = false;
+                        retriedProgram = true;
                         if (!winHandler.startGameFile(game)) {
-                            showStartupError(preloaderDialog, "无法打开游戏", "游戏路径过长，请移到更短的目录后重试。");
+                            showStartupError(preloaderDialog, PcDiagnosis.PROGRAM, "无法打开游戏", "游戏路径过长，请移到更短的目录后重试。");
                         }
                     } else if (game != null && new File(game).getName().equalsIgnoreCase(app)) {
                         awaitingGameWindow = false;
                     }
+                }
+                if (game != null && window.isRenderable() && !window.isDesktopWindow() && window.attributes.isViewable()
+                        && PcDiagnosis.isGameWindow(window.getClassName())) {
+                    awaitingGameWindow = false;
+                    if (gameWindowId < 0 || new File(game).getName().equalsIgnoreCase(PcDiagnosis.programName(window.getClassName()))) {
+                        windowGeneration++;
+                        gameWindowId = window.id;
+                        lastFrameTime = 0;
+                        gameDrew = false;
+                    }
+                    mappedGame = true;
                 }
                 if (!flags[0] && window.isRenderable() && !window.getClassName().isEmpty()) {
                     updateCursorVisibility();
@@ -323,6 +353,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
             @Override
             public void onUnmapWindow(Window window) {
+                if (window.id == gameWindowId) {
+                    windowGeneration++;
+                    gameWindowId = -1;
+                    gameDrew = false;
+                    lastFrameTime = 0;
+                }
                 changeFrameRatingVisibility(window, false);
             }
         });
@@ -343,34 +379,37 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                                 new File(container.getRootDir(), ".wine/dosdevices"), container.drivesIterator(),
                                 (graphicsMode == 1 ? "shell," : "nogui,") + screenInfo);
                     } catch (java.io.IOException | SecurityException e) {
-                        showStartupError(preloaderDialog, "无法启动游戏", e instanceof java.io.IOException && e.getMessage() != null
+                        showStartupError(preloaderDialog, PcDiagnosis.PROGRAM, "无法启动游戏", e instanceof java.io.IOException && e.getMessage() != null
                                 ? e.getMessage() : "请检查游戏目录的读取权限。");
                         return;
                     }
                 }
                 if (!extractGraphicsDriverFiles()) {
-                    showStartupError(preloaderDialog, "图形驱动未能加载", "请检查可用空间并重新启动。若仍失败，请在设置中重新下载 PC 运行包。");
+                    showStartupError(preloaderDialog, PcDiagnosis.DRIVER, "图形驱动未能加载", "请检查可用空间并重新启动。若仍失败，请在设置中重新下载 PC 运行包。");
                     return;
                 }
                 changeWineAudioDriver();
             }
             // Both VirGL and Gladio share textures with the surface's EGL context.
             if (!xServerView.getRenderer().awaitSurface()) {
-                showStartupError(preloaderDialog, "游戏画面初始化超时", "请回到前台后重新启动游戏。");
+                showStartupError(preloaderDialog, PcDiagnosis.SURFACE, "游戏画面初始化超时", "请回到前台后重新启动游戏。");
                 return;
             }
-            if (!isFinishing() && !isDestroyed()) setupXEnvironment(gameArguments);
+            if (!isFinishing() && !isDestroyed()) setupXEnvironment(gameArguments, preloaderDialog);
         });
     }
 
-    private void showStartupError(PreloaderDialog preloaderDialog, String title, String message) {
+    private void showStartupError(PreloaderDialog preloaderDialog, int stage, String title, String message) {
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             preloaderDialog.closeOnUiThread();
-            new android.app.AlertDialog.Builder(this)
+            android.app.AlertDialog.Builder error = new android.app.AlertDialog.Builder(this)
                     .setTitle(title).setMessage(message)
                     .setCancelable(false)
-                    .setPositiveButton("返回", (dialog, which) -> finish()).show();
+                    .setPositiveButton("返回", (dialog, which) -> finish());
+            if (getIntent().hasExtra("gal_library_path") && graphicsKey != null)
+                error.setNeutralButton("换个方案", (d, w) -> exitToDoctor(-1, stage));
+            error.show();
         });
     }
 
@@ -423,6 +462,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     public void onPause() {
+        checkGeneration++;
         if (galPad != null) galPad.reset();
         ForegroundService.onPauseSession(this);
         super.onPause();
@@ -442,6 +482,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     protected void onDestroy() {
+        checkGeneration++;
         if (galPad != null) {
             getSystemService(android.hardware.input.InputManager.class).unregisterInputDeviceListener(galPad);
             galPad.reset();
@@ -488,16 +529,23 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         }
         else if (menuItemId == R.id.menu_item_gal_graphics) {
             drawerLayout.closeDrawers();
-            String[] choices = {"自动 · 优先 VirGL", "兼容窗口 · VirGL", "备用 · Zink", "原渲染 · Gladio"};
+            String[] choices = {"标准 · VirGL", "兼容窗口 · VirGL", "备用 · Zink", "原渲染 · Gladio"};
             new android.app.AlertDialog.Builder(this)
-                .setTitle(getIntent().hasExtra("galaether_window")
-                    ? "游戏库已指定画面，改回默认后应用以下设置" : "黑屏修复 · 仅此游戏")
+                .setTitle("黑屏修复 · 仅此游戏")
                 .setSingleChoiceItems(choices, graphicsMode, (dialog, which) -> {
-                    preferences.edit().putInt(graphicsKey, which).apply();
                     dialog.dismiss();
-                    android.widget.Toast.makeText(this, getIntent().hasExtra("galaether_window")
-                        ? "已保存，请在游戏库把启动画面改为默认。" : "已保存，退出游戏再启动即可生效。", android.widget.Toast.LENGTH_LONG).show();
-                }).setNegativeButton("取消", null).show();
+                    if (getIntent().hasExtra("gal_library_path")) {
+                        new android.app.AlertDialog.Builder(this)
+                            .setTitle("退出并试用" + choices[which] + "？")
+                            .setMessage("请先存档。返回后点第一项试运行，确认正常后才会保存。")
+                            .setNegativeButton("取消", null)
+                            .setPositiveButton("退出并选择", (d, w) -> exitToDoctor(which, currentStage())).show();
+                    } else {
+                        preferences.edit().putInt(graphicsKey, which).apply();
+                        android.widget.Toast.makeText(this, "已保存，重启游戏后生效", android.widget.Toast.LENGTH_LONG).show();
+                    }
+                }).setNeutralButton("游戏医生", (dialog, which) -> showDoctor(currentStage(), false))
+                .setNegativeButton("取消", null).show();
         }
         else if (menuItemId == R.id.menu_item_gal_pad) {
             drawerLayout.closeDrawers();
@@ -562,13 +610,93 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         return preferences;
     }
 
-    private void exit() {
+    private final java.util.concurrent.atomic.AtomicBoolean exiting = new java.util.concurrent.atomic.AtomicBoolean();
+    private int currentStage() {
+        return PcDiagnosis.stage(gameWindowId >= 0, gameDrew, retriedProgram && !mappedGame, false);
+    }
+
+    private void showDoctor(int stage, boolean unavailable) {
+        String exe = getIntent().getStringExtra("exec_path");
+        String[] modes = {"标准 VirGL", "兼容窗口", "Zink", "Gladio"};
+        String status = new File(exe).getName() + "  ·  " + modes[graphicsMode] + "\n\n" + PcDiagnosis.advice(stage);
+        long updated = lastFrameTime;
+        if (updated > 0) status += "\n最近一次窗口更新 · " + Math.max(0, (android.os.SystemClock.elapsedRealtime()-updated)/1000) + " 秒前";
+        if (unavailable) status += "\n无法取得画面样本，未判断为黑屏。";
+        boolean canSample = gameWindowId >= 0 && !unavailable && stage != PcDiagnosis.DARK && stage != PcDiagnosis.VISIBLE;
+        if (canSample) status += "\n\n检测只在本机采样亮度，不保存或上传画面。";
+        android.app.AlertDialog.Builder doctor = new android.app.AlertDialog.Builder(this)
+                .setTitle("游戏医生").setMessage(status).setNegativeButton("返回游戏", null);
+        if (canSample) doctor.setNeutralButton("检测画面", (d,w) -> checkPicture(++checkGeneration, windowGeneration, 0, true));
+        else doctor.setNeutralButton("重绘画面", (d,w) -> {
+            xServerView.getRenderer().refreshScene();
+            android.widget.Toast.makeText(this, "已请求重新绘制，不会重启游戏", android.widget.Toast.LENGTH_SHORT).show();
+        });
+        if (getIntent().hasExtra("gal_library_path")) doctor.setPositiveButton("换个方案", (d,w) ->
+            new android.app.AlertDialog.Builder(this).setTitle("退出并检查启动方案？")
+                .setMessage("未保存的进度会丢失，请先存档。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("退出并检查", (dialog,which) -> exitToDoctor(-1,stage)).show());
+        doctor.show();
+    }
+
+    private void checkPicture(int ticket, int generation, int count, boolean dark) {
+        if (ticket != checkGeneration || isFinishing() || isDestroyed() || exiting.get()) return;
+        if (generation != windowGeneration || gameWindowId < 0 ||
+                (getWindow().getAttributes().flags & android.view.WindowManager.LayoutParams.FLAG_SECURE) != 0 ||
+                !xServerView.getHolder().getSurface().isValid()) {
+            showDoctor(currentStage(), true);
+            return;
+        }
+        Bitmap sample = Bitmap.createBitmap(32, 18, Bitmap.Config.ARGB_8888);
+        try {
+            PixelCopy.request(xServerView, sample, status -> {
+                try {
+                    if (ticket != checkGeneration || isFinishing() || isDestroyed() || exiting.get()) return;
+                    if (generation != windowGeneration || gameWindowId < 0 || status != PixelCopy.SUCCESS) {
+                        showDoctor(currentStage(), true);
+                        return;
+                    }
+                    int[] pixels = new int[32*18];
+                    sample.getPixels(pixels, 0, 32, 0, 0, 32, 18);
+                    boolean allDark = dark && PcDiagnosis.nearBlack(pixels);
+                    if (count+1 < PcDiagnosis.SAMPLES) {
+                        xServerView.postDelayed(() -> checkPicture(ticket, generation, count+1, allDark), 500);
+                    } else {
+                        showDoctor(allDark ? PcDiagnosis.DARK : PcDiagnosis.VISIBLE, false);
+                    }
+                } finally { sample.recycle(); }
+            }, new android.os.Handler(android.os.Looper.getMainLooper()));
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            sample.recycle();
+            showDoctor(currentStage(), true);
+        }
+    }
+
+    private void exitToDoctor(int requested, int stage) {
+        AppUtils.RestartApplicationOptions options = new AppUtils.RestartApplicationOptions();
+        options.diagnoseGame = getIntent().getStringExtra("gal_library_path");
+        options.graphicsStage = stage;
+        options.failedGraphics = graphicsMode;
+        options.preferredGraphics = requested;
+        exit(options);
+    }
+
+    private void exit() { exit(null); }
+
+    private void exit(AppUtils.RestartApplicationOptions options) {
+        if (!exiting.compareAndSet(false, true)) return;
         winHandler.stop();
         if (environment != null) environment.stopEnvironmentComponents();
 
         // Return to GalAether, never to Winlator's container file manager.
         ForegroundService.stopSession(this);
-        AppUtils.restartApplication(this);
+        String session = getIntent().getStringExtra("gal_pc_session");
+        if (session != null) {
+            if (options == null) options = new AppUtils.RestartApplicationOptions();
+            options.pcSession = session;
+            options.actualGraphics = graphicsMode;
+        }
+        AppUtils.restartApplication(this, options);
     }
 
     // GalAether: per-game PC language (default Japanese), see GalAetherPcLocale.
@@ -631,7 +759,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (containerDataChanged) container.saveData();
     }
 
-    private void setupXEnvironment(String[] gameArguments) {
+    private void setupXEnvironment(String[] gameArguments, PreloaderDialog preloaderDialog) {
         String rootPath = rootFS.getRootDir().getPath();
         envVars.put("MESA_DEBUG", "silent");
         envVars.put("MESA_NO_ERROR", "1");
@@ -652,7 +780,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             if (gameArguments != null) {
                 guestProgramLauncherComponent.setGameArguments(gameArguments);
                 awaitingGameWindow = true;
-                xServerView.postDelayed(() -> awaitingGameWindow = false, 30000);
             } else {
                 String desktopName = shortcut != null || getIntent().hasExtra("exec_path") ? "nogui" : "shell";
                 String guestExecutable = "wine explorer /desktop="+desktopName+","+xServer.screenInfo+" "+getWineStartCommand();
@@ -660,7 +787,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             }
 
             envVars.putAll(container.getEnvVars());
-            if (graphicsMode == 1) envVars.put("mesa_glthread", "false");
+            if (graphicsMode == 1) {
+                envVars.put("mesa_glthread", "false");
+                envVars.remove("VIRGL_NO_READBACK");
+                envVars.remove("MESA_NO_ERROR");
+            }
             if (shortcut != null) envVars.putAll(shortcut.getExtra("envVars"));
             if (!envVars.has("WINEESYNC")) envVars.put("WINEESYNC", "1");
 
@@ -702,7 +833,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         }
 
         guestProgramLauncherComponent.setEnvVars(envVars);
-        guestProgramLauncherComponent.setTerminationCallback((status) -> exit());
+        guestProgramLauncherComponent.setTerminationCallback(status -> {
+            if (gameArguments != null && !mappedGame && getIntent().hasExtra("gal_library_path")) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed() && !exiting.get())
+                        exitToDoctor(-1, PcDiagnosis.stage(mappedGame, gameDrew, retriedProgram, true));
+                });
+            } else exit();
+        });
         environment.addComponent(guestProgramLauncherComponent);
 
         if (isGenerateWineprefix()) {
@@ -716,6 +854,16 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         }
         winHandler.start();
         environment.startEnvironmentComponents();
+        if (gameArguments != null) {
+            xServerView.postDelayed(() -> {
+                awaitingGameWindow = false;
+                if (isFinishing() || isDestroyed() || exiting.get() || mappedGame || !preloaderDialog.isShowing()) return;
+                // Stop blocking input after a slow boot. Wine keeps running until the player exits.
+                preloaderDialog.close();
+                android.widget.Toast.makeText(this, "仍在等待游戏窗口。可点右下角菜单 → 黑屏修复 → 游戏医生",
+                        android.widget.Toast.LENGTH_LONG).show();
+            }, 30000);
+        }
         envVars.clear();
         graphicsDriver = null;
         dxwrapperConfig = null;
@@ -920,7 +1068,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 break;
             case GraphicsDrivers.VIRGL:
                 envVars.put("GALLIUM_DRIVER", "virpipe");
-                envVars.put("VIRGL_NO_READBACK", "true");
+                // Legacy visual novels copy rendered frames back for fades and CPU composition.
+                if (graphicsMode == 1) envVars.remove("VIRGL_NO_READBACK");
+                else envVars.put("VIRGL_NO_READBACK", "true");
                 envVars.put("VIRGL_SERVER_PATH", rootDir+UnixSocketConfig.VIRGL_SERVER_PATH);
                 VirGLConfigDialog.setEnvVars(graphicsDriverConfig[1], envVars);
 
@@ -941,6 +1091,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (!installed && graphicsMode == 0 && graphicsKey != null &&
                 GraphicsDrivers.VIRGL.equals(graphicsDriver[1])) {
             // Retry exactly once without leaking Mesa's virpipe settings into Gladio.
+            graphicsMode = 3;
             graphicsDriver[1] = GraphicsDrivers.GLADIO;
             graphicsDriverConfig[1] = new KeyValueSet();
             envVars.remove("GALLIUM_DRIVER");

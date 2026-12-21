@@ -216,7 +216,7 @@ object LibraryScanner {
                 if (depth >= MAX_DEPTH) continue
                 val children = runCatching { dir.listFiles() }.getOrNull() ?: continue
                 children
-                    .filter { it.isDirectory && !shouldSkip(it.name) }
+                    .filter { it.isDirectory && !shouldSkip(it.name) && !java.nio.file.Files.isSymbolicLink(it.toPath()) }
                     .sortedBy { it.name.lowercase() }
                     .forEach { queue.addLast(it to depth + 1) }
             }

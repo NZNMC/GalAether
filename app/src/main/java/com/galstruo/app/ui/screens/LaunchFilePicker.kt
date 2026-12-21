@@ -41,7 +41,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun LaunchFilePicker(game: LibraryEntry, xp3: Boolean, onDismiss: () -> Unit) {
+internal fun LaunchFilePicker(game: LibraryEntry, xp3: Boolean, onTry: ((String) -> Unit)? = null, onDismiss: () -> Unit) {
     val root = game.localPath ?: return
     val extension = if (xp3) "xp3" else "exe"
     val currentChoice = if (xp3) game.krXp3 else game.pcExe
@@ -122,11 +122,13 @@ internal fun LaunchFilePicker(game: LibraryEntry, xp3: Boolean, onDismiss: () ->
             }
         },
         confirmButton = {
-            TextButton(enabled = selected != currentChoice || selected != null, onClick = {
-                if (xp3) LibraryStore.setKrXp3(game.gid, selected)
+            val trialFile = selected ?: automatic?.takeIf { it.endsWith(".$extension",true) }
+            TextButton(enabled = if (onTry != null) trialFile != null else selected != currentChoice || selected != null, onClick = {
+                if (onTry != null) trialFile?.let(onTry)
+                else if (xp3) LibraryStore.setKrXp3(game.gid, selected)
                 else LibraryStore.setPcExe(game.gid, selected)
                 onDismiss()
-            }) { Text("保存") }
+            }) { Text(if (onTry != null) "试运行" else "保存") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )

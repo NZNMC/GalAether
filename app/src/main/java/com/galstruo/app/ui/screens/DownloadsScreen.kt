@@ -112,6 +112,8 @@ fun DownloadsScreen(
     onOpenGame: ((gid: Long, gameName: String?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    var cartridge by remember { mutableStateOf<String?>(null) }
+    cartridge?.let { CartridgeDialog(it) { cartridge = null } }
     val tasks by DownloadManager.tasks.collectAsStateWithLifecycle()
     val records by DownloadManager.records.collectAsStateWithLifecycle()
     var deleteTarget by remember { mutableStateOf<DownloadRecord?>(null) }
@@ -213,6 +215,7 @@ fun DownloadsScreen(
                     items(shownDone, key = { it.id }) { rec ->
                         DoneRow(
                             context, rec,
+                            onCartridge = { cartridge = it },
                             onDelete = { deleteTarget = rec },
                             modifier = Modifier.animateItem(),
                             // 有来源游戏才给入口 —— gid 是下载时从详情页带进来的，
@@ -466,6 +469,7 @@ private fun ErrorRow(rec: DownloadRecord, onDelete: () -> Unit, modifier: Modifi
 private fun DoneRow(
     context: Context,
     rec: DownloadRecord,
+    onCartridge: (String) -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
     /** 有来源游戏时给个「看详情」入口 */
@@ -546,7 +550,7 @@ private fun DoneRow(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            // ---- 解压（1.7.2）：只有压缩包才有，下载完不自动解压，用户自己点 ----
+            // 解压与 ZIP 卡带共用按钮位置。
             val canExtract = remember(rec) {
                 com.galstruo.app.data.archive.ArchiveNames.showsExtractButton(rec.fileName) &&
                     (fileExists || rec.savedUri != null)
@@ -601,6 +605,11 @@ private fun DoneRow(
                 }
                 if (rec.archived) {
                     OutlinedButton(onClick = { openDownloadsFolder(context) }) { Text("打开下载目录") }
+                }
+                if (rec.fileName.endsWith(".zip", true) && (fileExists || savedUriExists)) {
+                    TextButton(onClick = { onCartridge(if (fileExists) file.absolutePath else rec.savedUri!!) }) {
+                        Text("ZIP 卡带")
+                    }
                 }
                 if (canExtract) {
                     com.galstruo.app.ui.components.ExtractButton(rec.id)

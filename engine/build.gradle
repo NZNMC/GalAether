@@ -104,6 +104,7 @@ dependencies {
     implementation libs.kotlin.stdlib
     // NativeRuntimePack: 首启解压 assets/engine-runtime/<pack>.zip.xz（LZMA2）。
     implementation libs.xz
+    api 'org.apache.commons:commons-compress:1.28.0'
     testImplementation libs.junit
     // 覆盖 android.jar 的 org.json stub（纯 JVM 单测需要真实现）
     testImplementation libs.json

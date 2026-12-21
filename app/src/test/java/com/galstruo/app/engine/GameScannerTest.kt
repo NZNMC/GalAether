@@ -1,5 +1,7 @@
 package com.galstruo.app.engine
 
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -27,6 +29,98 @@ import java.io.File
  * 3. 认不出来时返回 UNKNOWN 而不是瞎猜
  */
 class GameScannerTest {
+    @Test fun rendererRetryPreservesTheTrialProgramAndLanguage() {
+        val dir = dir("Game.exe","Other.exe")
+        val game = com.galstruo.app.data.library.LibraryEntry(localPath = dir.path, pcExe = "Other.exe")
+        val (resolvedRoot,automatic) = EngineDispatcher.resolveEntry(dir,null,game.pcExe,null)
+        val pinned = File(automatic.launchTarget).relativeTo(resolvedRoot).invariantSeparatorsPath
+        assertEquals("Game.exe", pinned)
+        assertEquals(automatic.launchTarget, EngineDispatcher.resolveEntry(dir,"PC",pinned,null).second.launchTarget)
+        val trial = LaunchPlan(EngineType.PC,"Game.exe","zh_CN",windowed = true)
+        val actual = trial.withGraphics(3)
+        assertEquals(3,actual.graphicsMode)
+        assertFalse(actual.windowed)
+        val attempts = GameCompatibility.inspect(actual.applyTo(game)).plans
+        val retry = attempts.first { it.graphicsMode == 2 && it.engine == EngineType.PC }
+        assertEquals("Game.exe",retry.file)
+        assertEquals("zh_CN",retry.locale)
+        assertEquals("Other.exe",game.pcExe)
+        assertEquals(0,actual.withGraphics(0).graphicsMode)
+    }
+
+    @Test fun automaticEntryUsesOneNestedGameButDoesNotGuessBetweenSiblings() {
+        val root = dir("tools/Setup.exe", "Summer/Game.exe", "unins000.exe")
+        val (mount, first) = EngineDispatcher.resolveEntry(root,null,null,null)
+        assertEquals(root.canonicalFile,mount)
+        assertEquals(EngineType.PC,first.engine)
+        assertEquals(File(root,"Summer/Game.exe").canonicalPath,first.launchTarget)
+        File(root,"Winter").mkdir()
+        File(root,"Winter/Game.exe").writeText("fixture")
+        assertNull(GameScanner.pickPcExe(root))
+        assertEquals(EngineType.UNKNOWN,EngineDispatcher.resolveEntry(root,null,null,null).second.engine)
+        assertTrue(runCatching { EngineDispatcher.resolveEntry(root,"PC",null,null) }.exceptionOrNull() is java.io.IOException)
+        val selected = EngineDispatcher.resolveEntry(root,"PC","Winter/Game.exe",null)
+        assertEquals(File(root,"Winter/Game.exe").canonicalPath,selected.second.launchTarget)
+    }
+
+    @Test fun doctorAndLauncherAgreeOnNestedEntriesAndIgnoreTools() {
+        val root = dir("本体/Disc1/Game/开始游戏.xp3", "tools/archive/Game.exe")
+        val game = com.galstruo.app.data.library.LibraryEntry(localPath = root.path)
+        val trial = GameCompatibility.inspect(game).plans.single()
+        assertEquals("本体/Disc1/Game/开始游戏.xp3", trial.file)
+        val auto = EngineDispatcher.resolveEntry(root, null, null, null)
+        val manual = EngineDispatcher.resolveEntry(root, trial.mode, null, trial.file)
+        assertEquals(auto.first, manual.first)
+        assertEquals(auto.second.launchTarget, manual.second.launchTarget)
+        assertEquals(EngineType.KIRIKIRI, auto.second.engine)
+        assertNull(GameScanner.pickPcExe(root))
+        val pc = dir("manual/Readme.exe", "G/Win64/bin/Play.exe")
+        assertEquals(File(pc, "G/Win64/bin/Play.exe").canonicalPath,
+            EngineDispatcher.resolveEntry(pc, null, null, null).second.launchTarget)
+        File(pc,"Other").mkdir()
+        File(pc,"Other/nscript.dat").writeText("game")
+        assertEquals(EngineType.UNKNOWN, EngineDispatcher.resolveEntry(pc, null, null, null).second.engine)
+    }
+
+    @Test fun matchWebHostsAndKeepLegacyRpgOutOfTheMvRuntime() {
+        val vn = dir("Game.exe", "resources/app/www/index.html", "resources/app/www/globalData.vndata")
+        assertEquals(EngineType.VN, GameScanner.scan(vn).engine)
+        val tyrano = dir("Game.exe","www/index.html","www/tyrano/tyrano.js")
+        assertEquals(EngineType.TYRANO, GameScanner.scan(tyrano).engine)
+        val multiple = dir("www/index.html", "www/js/rmmz_core.js", "game/index.html", "game/tyrano/tyrano.js")
+        assertEquals(EngineType.UNKNOWN, EngineDispatcher.resolveEntry(multiple, null, null, null).second.engine)
+        val nested = dir("Bundle/www/index.html", "Bundle/www/js/rmmz_core.js",
+            "Bundle/game/index.html", "Bundle/game/tyrano/tyrano.js", "Bundle/Game.exe")
+        assertTrue(EngineDispatcher.resolveEntry(nested, null, null, null).second.multipleGames)
+        assertTrue(GameCompatibility.inspect(com.galstruo.app.data.library.LibraryEntry(localPath = nested.path)).plans.isEmpty())
+        File(nested, "Another").mkdir()
+        File(nested, "Another/0.txt").writeText("fixture")
+        assertTrue(GameScanner.locate(nested).second.multipleGames)
+        assertTrue(GameCompatibility.inspect(com.galstruo.app.data.library.LibraryEntry(localPath = nested.path)).plans.isEmpty())
+        val mixed = dir("root.pfs", "data.xp3")
+        val kr = GameCompatibility.inspect(com.galstruo.app.data.library.LibraryEntry(localPath = mixed.path))
+            .plans.single { it.engine == EngineType.KIRIKIRI }
+        assertEquals(EngineType.KIRIKIRI, EngineDispatcher.resolveEntry(mixed, kr.mode, null, kr.file).second.engine)
+        val legacy = dir("Game.rgss3a", "Game.exe")
+        val plans = GameCompatibility.inspect(com.galstruo.app.data.library.LibraryEntry(localPath = legacy.path)).plans
+        assertTrue(plans.isNotEmpty() && plans.all { it.engine == EngineType.PC })
+        assertTrue(runCatching { EngineDispatcher.resolveEntry(legacy, null, null, null) }.exceptionOrNull() is java.io.IOException)
+        assertEquals(EngineType.PC, EngineDispatcher.resolveEntry(legacy, "PC", "Game.exe", null).second.engine)
+    }
+
+    @Test fun missingChoicesNeverFallBackToAnotherGameOrSaveFolder() {
+        val root = dir("Game.exe", "Story/开始游戏.xp3", "startup.tjs")
+        val (saveRoot, entry) = EngineDispatcher.resolveEntry(root,"ANDROID","Game.exe","Story/开始游戏.xp3")
+        assertEquals(File(root,"Story").canonicalFile,saveRoot)
+        assertEquals("开始游戏.xp3",entry.launchTarget)
+        assertEquals(EngineType.KIRIKIRI,EngineDispatcher.resolveEntry(root,null,null,null).second.engine)
+        assertTrue(runCatching { EngineDispatcher.resolveEntry(root,"ANDROID",null,"lost.xp3") }.exceptionOrNull() is java.io.IOException)
+        assertTrue(runCatching { EngineDispatcher.resolveEntry(root,"PC","old.exe",null) }.exceptionOrNull() is java.io.IOException)
+        File(root,"Game.exe").writeText("")
+        assertTrue(runCatching { EngineDispatcher.resolveEntry(root,"PC","Game.exe",null) }.exceptionOrNull() is java.io.IOException)
+    }
+
+
 
     @get:Rule
     val tmp = TemporaryFolder()
@@ -410,5 +504,34 @@ class GameScannerTest {
                 r.launchTarget.isNotBlank(),
             )
         }
+    }
+
+    @Test fun nestedRpgLaunchUsesAndroidBeforePc() {
+        val mz = dir("Game.exe","resources/app/index.html","resources/app/js/rmmz_core.js")
+        val mv = dir("Game.exe","www/index.html","www/js/rpg_core.js")
+        assertEquals(EngineType.RPG_MZ,GameScanner.scan(mz).engine)
+        assertEquals(EngineType.RPG_MV,GameScanner.scan(mv).engine)
+        val deep = dir("Game.exe", "resources/app/www/index.html", "resources/app/www/js/rpg_core.js")
+        assertEquals(EngineType.RPG_MV, GameScanner.scan(deep).engine)
+        assertEquals(deep.resolve("resources/app/www").canonicalFile, com.core.rpgmaker.RpgGameEntry.find(deep)?.contentRoot)
+        val archive = dir("resources/app.asar", "www/index.html", "www/js/rpg_core.js")
+        assertTrue(GameScanner.scan(archive).engine != EngineType.RPG_MV)
+        val partial = dir("Game.exe","www/js/rmmz_core.js")
+        assertTrue(GameScanner.scan(partial).engine != EngineType.RPG_MZ)
+        val shadowed = dir("index.html","www/index.html","www/js/rpg_core.js")
+        assertTrue(GameScanner.scan(shadowed).engine != EngineType.RPG_MV)
+    }
+
+    @Test fun graphicsProfilesOnlySelectLocalPrograms() {
+        val root = dir("Game.exe", "uninstall.exe")
+        val original = com.galstruo.app.data.library.LibraryEntry(localPath = root.path)
+        val plans = GameCompatibility.inspect(original).plans.filter { it.engine == EngineType.PC }
+        assertEquals(setOf(0, 1, 2, 3), plans.map { it.graphicsMode }.toSet())
+        val plan = requireNotNull(GameCompatibility.fromCode("GA2/PC/2/zh_CN", plans))
+        assertEquals("Game.exe", plan.file)
+        assertTrue(plan.matches(plan.applyTo(original)))
+        assertFalse(plan.matches(plan.applyTo(original).copy(pcWindowed = null)))
+        assertNull(GameCompatibility.fromCode("GA2/PC/2/zh_CN/other.exe", plans))
+        assertNull(GameCompatibility.fromCode("GA2/PC/3/ja_JP", emptyList()))
     }
 }

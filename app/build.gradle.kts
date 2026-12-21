@@ -55,8 +55,8 @@ android {
         minSdk = 26
         targetSdk = 28
         // 1.2.0：接入 Tyranor 引擎（GPL-2.0），可以直接在游戏库里启动本地 galgame
-        versionCode = 50
-        versionName = "1.8.1"
+        versionCode = 52
+        versionName = "2.0-beta1"
         // 1.7.3：只打包 arm64-v8a。引擎与 nativeplugins 本身只有 arm64，
         // 去掉 androidx 依赖带进来的 armeabi-v7a / x86 / x86_64 零散 .so（约 41 KB），不影响功能
         ndk {
@@ -312,7 +312,7 @@ dependencies {
     // 遇到 RAR5 时 `ArchiveExtractor` 会识别出文件头是 RAR5，
     // 给出明确提示（「这个 RAR 是 5.x 新格式，请用 MT 管理器解压」），
     // 而不是像现在这样给一个看不懂的异常。
-    implementation("org.apache.commons:commons-compress:1.28.0")
+    // commons-compress 由 :engine 导出，解压与 ZIP 卡带共用。
     implementation("com.github.junrar:junrar:7.5.5")
 
     // ---- slf4j-nop：给 commons-compress 一个空日志实现 ----

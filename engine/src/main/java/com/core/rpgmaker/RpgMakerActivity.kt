@@ -68,7 +68,7 @@ class RpgMakerActivity : Activity() {
     private var gameUsesAsar = false
     private var webGameType = WebGameType.RPG_MV
     private var asarPath: String? = null
-    private var asarArchive: AsarArchive? = null
+    private var asarArchive: RpgArchive? = null
     private var firstResume = true
 
     /**
@@ -157,6 +157,9 @@ class RpgMakerActivity : Activity() {
     /** 影响引擎行为的 Intent extras 摘要，用于判断单游戏重启是否需要重建。 */
     private fun behaviorSignature(intent: Intent): String = listOf(
         resolveGameDir(intent),
+        intent.getStringExtra(ZipCartridge.SOURCE),
+        intent.getStringExtra(ZipCartridge.PATCH),
+        intent.getStringExtra(ZipCartridge.PATCH_ID),
         intent.getBooleanExtra(LaunchContract.SCOPED_SAVE_DIR, false).toString(),
         intent.getStringExtra(LaunchContract.SCOPED_SAVE_ROOT),
         if (intent.hasExtra(LaunchContract.WEB_EXTERNAL_NETWORK)) {
@@ -204,12 +207,41 @@ class RpgMakerActivity : Activity() {
 
         val gameRoot = File(resolvedGameDir)
 
-        val entry = findGameEntry(gameRoot, 0)
+        val source = intent.getStringExtra(ZipCartridge.SOURCE)
+        if (source != null) {
+            val patch = intent.getStringExtra(ZipCartridge.PATCH)
+            val expectedPatch = intent.getStringExtra(ZipCartridge.PATCH_ID)
+            setContentView(FrameLayout(this).apply {
+                addView(android.widget.ProgressBar(context), FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER
+                ))
+            })
+            kotlin.concurrent.thread(name = "RpgZipMount") {
+                val result = runCatching {
+                    require(gameRoot.canonicalFile == File(noBackupFilesDir, "zip-play/${gameRoot.name}"))
+                    ZipCartridge.mountChecked(applicationContext, source, patch, expectedPatch, gameRoot)
+                }
+                runOnUiThread {
+                    val mounted = result.getOrNull()
+                    if (isFinishing || isDestroyed || !sessionOwnership.isOwner(sessionEpochAtCreate)) {
+                        mounted?.close()
+                    } else if (mounted == null) {
+                        failLaunch("无法读取卡带，游戏包或补丁可能已变更，请重新选择")
+                    } else {
+                        asarArchive = mounted
+                        gameUsesAsar = true
+                        startContent(gameRoot, gameRoot)
+                    }
+                }
+            }
+            return
+        }
+        val entry = RpgGameEntry.find(gameRoot)
         if (entry == null) {
             val rootAsar = File(gameRoot, "app.asar")
             val resourcesAsar = File(File(gameRoot, "resources"), "app.asar")
             val index = File(gameRoot, "index.html")
-            Log.e(TAG, "entry not found index=${index.absolutePath} app.asar=${rootAsar.absolutePath} resources/app.asar=${resourcesAsar.absolutePath} (searched subdirs: ${WEB_ENTRY_SUBDIRS.joinToString()})")
+            Log.e(TAG, "entry not found index=${index.absolutePath} app.asar=${rootAsar.absolutePath} resources/app.asar=${resourcesAsar.absolutePath}")
             failLaunch(getString(R.string.engine_rpgmaker_entry_not_found))
             return
         }
@@ -228,6 +260,11 @@ class RpgMakerActivity : Activity() {
                 return
             }
         }
+        startContent(gameRoot, contentRoot)
+    }
+
+    private fun startContent(gameRoot: File, contentRoot: File) {
+        val resolvedGameDir = gameRoot.absolutePath
         webGameType = detectWebGameType(intent.getStringExtra(LaunchContract.TYPE), contentRoot, asarArchive)
         rpgMakerModEnabled = intent.getBooleanExtra(LaunchContract.RPG_MAKER_MOD_ENABLED, true)
         rpgMakerModGameId = intent.getStringExtra(LaunchContract.RPG_MAKER_MOD_GAME_ID)
@@ -585,7 +622,7 @@ class RpgMakerActivity : Activity() {
         """.trimIndent()
     }
 
-    private fun detectWebGameType(explicitType: String?, contentRoot: File, asar: AsarArchive?): WebGameType {
+    private fun detectWebGameType(explicitType: String?, contentRoot: File, asar: RpgArchive?): WebGameType {
         if (asar != null) {
             fun has(vararg paths: String): Boolean = paths.any { asar.has(it) || asar.isDirectory(it) }
             return when {
@@ -636,6 +673,14 @@ class RpgMakerActivity : Activity() {
                 super.onPageFinished(view, url)
                 if (view !== webView || isFinishing || isDestroyed) return
                 Log.i(TAG, "onPageFinished url=$url")
+                if (view != null && intent.getBooleanExtra("gal_resume_latest", false) &&
+                    url?.substringBefore('?') == "http://localhost:${localServer?.port}/index.html") {
+                    intent.removeExtra("gal_resume_latest")
+                    runCatching {
+                        val script = assets.open("gal_resume.js").bufferedReader().use { it.readText() }
+                        view.evaluateJavascript(script, null)
+                    }
+                }
                 requestStartupVisualReveal(view)
                 // 页面内合成事件 API（幂等，页面每次加载后重新注入）：
                 // 虚拟鼠标 + 输入重映射接收器
@@ -1219,52 +1264,6 @@ class RpgMakerActivity : Activity() {
         }
     }
 
-    /**
-     * 游戏入口定位结果。
-     *
-     * @property contentRoot 包含 index.html 或 app.asar 的目录，将作为本地 HTTP 服务器的 root。
-     * @property asarPath 命中的 app.asar 绝对路径；非空表示 asar 模式，空表示散文件模式。
-     */
-    private class GameEntry(val contentRoot: File, val asarPath: String?)
-
-    /**
-     * 递归查找游戏入口（index.html 或 app.asar）。
-     *
-     * 根目录优先匹配 app.asar / resources/app.asar / index.html；未命中时按
-     * [WEB_ENTRY_SUBDIRS] 列表递归搜索子目录，与启动器侧的引擎特征探测子目录保持一致，
-     * 避免扫描器识别成功但启动器找不到入口而闪退。
-     *
-     * @param dir 当前搜索目录。
-     * @param depth 当前递归深度，根目录传入 0。
-     * @return 入口定位结果；未找到返回 null。
-     */
-    private fun findGameEntry(dir: File, depth: Int): GameEntry? {
-        // 当前目录的入口文件（保持原逻辑：asar 优先于 index.html）
-        dir.resolve("app.asar").takeIf { it.isFile }?.let {
-            return GameEntry(dir, it.absolutePath)
-        }
-        dir.resolve("resources/app.asar").takeIf { it.isFile }?.let {
-            return GameEntry(dir, it.absolutePath)
-        }
-        dir.resolve("app.asar").takeIf { it.isDirectory && it.resolve("index.html").isFile }?.let {
-            return GameEntry(it, null)
-        }
-        dir.resolve("resources/app.asar").takeIf { it.isDirectory && it.resolve("index.html").isFile }?.let {
-            return GameEntry(it, null)
-        }
-        dir.resolve("index.html").takeIf { it.isFile }?.let {
-            return GameEntry(dir, null)
-        }
-        // 达到最大深度后不再递归
-        if (depth >= MAX_ENTRY_SEARCH_DEPTH) return null
-        for (name in WEB_ENTRY_SUBDIRS) {
-            val sub = dir.resolve(name)
-            if (!sub.isDirectory) continue
-            findGameEntry(sub, depth + 1)?.let { return it }
-        }
-        return null
-    }
-
     private enum class WebGameType(val intentValue: String) {
         RPG_MV("RPG"),
         RPG_MZ("RMMZ");
@@ -1397,8 +1396,6 @@ class RpgMakerActivity : Activity() {
          * 会话期号复核（见上），不是这个延迟。
          */
         private const val PROCESS_EXIT_DELAY_MS = 3_000L
-        private const val MAX_ENTRY_SEARCH_DEPTH = 2
-        private val WEB_ENTRY_SUBDIRS = arrayOf("www", "resources", "app.asar", "app", "tyrano", "data", "scenario", "system", "game")
 
         private const val KEY_UI_FONT_SCALE = "ui_font_scale"
         private const val KEY_UI_SCALE = "ui_scale"

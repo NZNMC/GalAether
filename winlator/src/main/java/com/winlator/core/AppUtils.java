@@ -51,6 +51,12 @@ public abstract class AppUtils {
         public int selectedMenuItemId;
         public int containerId;
         public String startPath;
+        public String diagnoseGame;
+        public String pcSession;
+        public int actualGraphics = -1;
+        public int graphicsStage = -1;
+        public int failedGraphics = -1;
+        public int preferredGraphics = -1;
     }
 
     public static void keepScreenOn(Activity activity) {
@@ -76,6 +82,16 @@ public abstract class AppUtils {
             if (options.selectedMenuItemId > 0) mainIntent.putExtra("selected_menu_item_id", options.selectedMenuItemId);
             if (options.containerId > 0) mainIntent.putExtra("container_id", options.containerId);
             if (options.startPath != null) mainIntent.putExtra("start_path", options.startPath);
+            if (options.pcSession != null) {
+                mainIntent.putExtra("gal_pc_session", options.pcSession);
+                mainIntent.putExtra("gal_actual_graphics", options.actualGraphics);
+            }
+            if (options.diagnoseGame != null) {
+                mainIntent.putExtra("gal_diagnose", options.diagnoseGame);
+                mainIntent.putExtra("gal_graphics_stage", options.graphicsStage);
+                mainIntent.putExtra("gal_failed_graphics", options.failedGraphics);
+                mainIntent.putExtra("gal_preferred_graphics", options.preferredGraphics);
+            }
         }
 
         context.startActivity(mainIntent);

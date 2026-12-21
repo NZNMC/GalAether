@@ -9,8 +9,11 @@ import java.io.File
 
 internal fun LibraryEntry.saveRoot(): File {
     val dir = File(requireNotNull(localPath))
-    return if (runMode == RunMode.ANDROID && krXp3 != null)
-        GameScanner.selectedLaunchFile(dir, krXp3, "xp3")?.parentFile ?: dir else dir
+    if (runMode == RunMode.PC) return dir
+    if (runMode == RunMode.ANDROID && krXp3 != null)
+        return GameScanner.selectedLaunchFile(dir, krXp3, "xp3")?.parentFile ?: dir
+    val (base, scan) = GameScanner.locate(dir)
+    return if (scan.engine == com.galstruo.app.engine.EngineType.PC) dir else base
 }
 
 // 每次回到主界面扫描未结算会话。进程被回收或游戏仍在后台时，磁盘标记会保留到下次重试。

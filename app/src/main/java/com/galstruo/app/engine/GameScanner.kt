@@ -61,7 +61,31 @@ object GameScanner {
         val confidence: Int,
         val launchTarget: String,
         val titleHint: String? = null,
+        val multipleGames: Boolean = false,
     )
+
+    private fun webEntry(entry: com.core.rpgmaker.RpgGameEntry): EngineType? {
+        if (entry.asarPath != null) {
+            return com.core.rpgmaker.AsarArchive(File(entry.asarPath)).use { archive ->
+                val prefix = listOf("", "www/", "app/", "resources/app/").firstOrNull { archive.has(it + "index.html") }
+                    ?: return@use null
+                when {
+                    archive.has(prefix + "js/rpg_core.js") -> EngineType.RPG_MV
+                    archive.has(prefix + "js/rmmz_core.js") -> EngineType.RPG_MZ
+                    archive.has(prefix + "globalData.vndata") -> EngineType.VN
+                    else -> EngineType.TYRANO
+                }
+            }
+        }
+        val folder = entry.contentRoot
+        return when {
+            File(folder, "js/rpg_core.js").isFile -> EngineType.RPG_MV
+            File(folder, "js/rmmz_core.js").isFile -> EngineType.RPG_MZ
+            File(folder, "tyrano").isDirectory -> EngineType.TYRANO
+            File(folder, "globalData.vndata").isFile -> EngineType.VN
+            else -> null
+        }
+    }
 
     /**
      * 扫描一个目录，判断引擎。
@@ -185,11 +209,13 @@ object GameScanner {
         }
 
         // ---- RPG Maker MV / MZ ----
-        if (hasIndexHtml && File(dir, "js/rpg_core.js").exists()) {
-            return ScanResult(EngineType.RPG_MV, 95, "DIR", dir.name)
-        }
-        if (hasIndexHtml && File(dir, "js/rmmz_core.js").exists()) {
-            return ScanResult(EngineType.RPG_MZ, 95, "DIR", dir.name)
+        // NW.js 经常把游戏放在 www 下。只检查宿主能打开的入口，不把说明页当游戏。
+        if (hasIndexHtml || "app.asar" in names || listOf("www", "resources", "app", "game", "app.asar").any { it in dirNames }) {
+            val candidates = com.core.rpgmaker.RpgGameEntry.candidates(dir)
+            if (candidates.size > 1) return ScanResult(EngineType.UNKNOWN, 0, "DIR", multipleGames = true)
+            candidates.singleOrNull()?.let { entry ->
+                runCatching { webEntry(entry) }.getOrNull()?.let { return ScanResult(it, 95, "DIR", dir.name) }
+            }
         }
 
         // ---- VN（Visual Novel 格式）----
@@ -446,6 +472,8 @@ object GameScanner {
     private val PC_NON_GAME_DIRS = setOf(
         "redist", "_commonredist", "directx", "vcredist", "tools", "engine", "runtime",
         "support", "installer", "uninstall", "plugins", "renpy", "lib", "运行库", "工具",
+        "manual", "docs", "help", "readme", "dxsetup", "patch", "patches", "backup", "saves", "save",
+        "android", "lost.dir", "system volume information", "__macosx", "补丁", "升级补丁", "说明",
     )
 
     private fun chooseExe(dir: File, files: List<File>): File? {
@@ -541,14 +569,52 @@ object GameScanner {
         }.getOrNull()
     }
 
-    /** 自动和指定电脑模式共用同一套入口排序。压缩包多套了一层时也能找到程序。 */
+    /** Stop at a game root. Never guess between siblings or after a partial search. */
+    private fun <T> childCandidates(root: File, match: (File) -> T?): List<T> {
+        val queue = ArrayDeque<Pair<File, Int>>()
+        queue.add(root to 0)
+        var remaining = 96
+        val found = mutableListOf<T>()
+        while (queue.isNotEmpty()) {
+            val (parent, depth) = queue.removeFirst()
+            val children = parent.listFiles() ?: return emptyList()
+            for (child in children) {
+                if (!child.isDirectory || child.name.startsWith('.') || child.name.lowercase() in PC_NON_GAME_DIRS ||
+                    java.nio.file.Files.isSymbolicLink(child.toPath()) || child.canonicalFile.parentFile != parent) continue
+                if (--remaining < 0) return emptyList()
+                val candidate = match(child)
+                if (candidate != null) {
+                    found.add(candidate)
+                    if (found.size == 2) return found
+                } else if (depth < 2) queue.add(child to depth + 1)
+            }
+        }
+        return found
+    }
+
+    internal fun locate(dir: File): Pair<File, ScanResult> {
+        val top = scan(dir)
+        if (top.engine != EngineType.UNKNOWN || top.multipleGames) return dir to top
+        val nested = runCatching {
+            childCandidates(dir.canonicalFile) { child ->
+                val candidate = scan(child)
+                when {
+                    candidate.multipleGames -> dir to candidate
+                    candidate.engine == EngineType.UNKNOWN || candidate.engine == EngineType.WEB_OTHER -> null
+                    else -> child to candidate
+                }
+            }
+        }.getOrNull()
+        if (nested != null && nested.size > 1) return dir to top.copy(multipleGames = true)
+        return nested?.singleOrNull() ?: (dir to top)
+    }
+
     fun pickPcExe(dir: File): File? {
         fun pickIn(d: File) = chooseExe(d, d.listFiles()?.filter { it.isFile }.orEmpty())
         return try {
-            pickIn(dir) ?: (dir.listFiles() ?: emptyArray())
-                .filter { it.isDirectory && it.name.lowercase() !in PC_NON_GAME_DIRS }
-                .sortedBy { it.name.lowercase() }
-                .firstNotNullOfOrNull { pickIn(it) }
+            val root = dir.canonicalFile
+            val program = pickIn(dir) ?: childCandidates(root, ::pickIn).singleOrNull()?.let { File(dir, it.relativeTo(root).path) }
+            program?.takeIf { it.canonicalFile.toPath().startsWith(root.toPath()) }
         } catch (_: Exception) {
             null
         }

@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -126,6 +127,7 @@ fun LibraryScreen(
      */
     settings: SettingsStore? = null,
 ) {
+    val openCartridge = rememberCartridgePicker()
     val entries by LibraryStore.entries.collectAsStateWithLifecycle()
 
     // ============================================================
@@ -297,6 +299,7 @@ fun LibraryScreen(
                         title = "游戏库",
                         subtitle = null,
                         actions = {
+                            SpringIconAction(Icons.Rounded.Album, "打开 ZIP 卡带", openCartridge)
                             if (openScan != null) {
                                 SpringIconAction(
                                     icon = Icons.Rounded.FolderOpen,
@@ -341,6 +344,7 @@ fun LibraryScreen(
                             total = entries.size,
                             onOpenStats = onOpenStats,
                             onOpenScan = openScan,
+                            onOpenCartridge = openCartridge,
                             modifier = Modifier.padding(bottom = Sp.item),
                         )
                     }
@@ -389,6 +393,7 @@ fun LibraryScreen(
                             total = entries.size,
                             onOpenStats = onOpenStats,
                             onOpenScan = openScan,
+                            onOpenCartridge = openCartridge,
                             modifier = Modifier.padding(bottom = Sp.item),
                         )
                     }
@@ -428,8 +433,15 @@ fun LibraryScreen(
             ?: if (twoPane) shown.firstOrNull() else null
         selected?.let { target ->
             val options: @Composable () -> Unit = {
+                val launchContext = androidx.compose.ui.platform.LocalContext.current
                 LibraryGameOptions(
                     game = target,
+                    onResumeLatest = {
+                        if (!twoPane) actionTarget = null
+                        target.localPath?.let {
+                            com.galstruo.app.ui.components.launchGameFromUi(launchContext, it, entry = target, resumeLatest = true)
+                        }
+                    },
                     onLaunch = onLaunchGame?.let { launch -> {
                         if (!twoPane) actionTarget = null
                         launch(target)
@@ -511,11 +523,13 @@ private fun LibraryTitleBlock(
     onOpenStats: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenScan: (() -> Unit)? = null,
+    onOpenCartridge: () -> Unit,
 ) {
     ScrollTitle(
         title = "游戏库",
         subtitle = if (count == total) "共 $total 部" else "$count / $total 部",
         actions = {
+            SpringIconAction(Icons.Rounded.Album, "打开 ZIP 卡带", onOpenCartridge)
             if (onOpenScan != null) {
                 SpringIconAction(
                     icon = Icons.Rounded.FolderOpen,

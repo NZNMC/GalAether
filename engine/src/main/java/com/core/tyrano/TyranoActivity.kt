@@ -1,6 +1,8 @@
 package com.core.tyrano
 
 import android.app.Activity
+import com.core.rpgmaker.ZipCartridge
+import com.core.rpgmaker.RpgMakerLocalHttpServer
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -66,6 +68,8 @@ class TyranoActivity : Activity() {
     private var asarArchive: AsarArchive? = null
     private var firstResume = true
     private var localServer: TyranoLocalHttpServer? = null
+    private var cartridge: ZipCartridge? = null
+    private var cartridgeServer: RpgMakerLocalHttpServer? = null
     private var allowExternalNetwork = false
     private var rpgMakerModEnabled = false
     private var rpgMakerModGameId = ""
@@ -108,6 +112,9 @@ class TyranoActivity : Activity() {
     /** 影响引擎行为的 Intent extras 摘要，用于判断单游戏重启是否需要重建。 */
     private fun behaviorSignature(intent: Intent): String = listOf(
         resolveGameDir(intent),
+        intent.getStringExtra(ZipCartridge.SOURCE),
+        intent.getStringExtra(ZipCartridge.PATCH),
+        intent.getStringExtra(ZipCartridge.PATCH_ID),
         intent.getBooleanExtra(LaunchContract.SCOPED_SAVE_DIR, false).toString(),
         intent.getStringExtra(LaunchContract.SCOPED_SAVE_ROOT),
         if (intent.hasExtra(LaunchContract.WEB_EXTERNAL_NETWORK)) {
@@ -145,6 +152,33 @@ class TyranoActivity : Activity() {
         val gameRoot = File(resolvedGameDir)
         gameRootFile = gameRoot
 
+        val source = intent.getStringExtra(ZipCartridge.SOURCE)
+        if (source != null) {
+            val patch = intent.getStringExtra(ZipCartridge.PATCH)
+            val expected = intent.getStringExtra(ZipCartridge.PATCH_ID)
+            setContentView(FrameLayout(this).apply {
+                addView(android.widget.ProgressBar(context), FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER
+                ))
+            })
+            kotlin.concurrent.thread(name = "WebZipMount") {
+                val mounted = runCatching {
+                    require(gameRoot.canonicalFile == File(noBackupFilesDir, "zip-play/${gameRoot.name}"))
+                    ZipCartridge.mountChecked(applicationContext, source, patch, expected, gameRoot)
+                }.getOrNull()
+                runOnUiThread {
+                    if (isFinishing || isDestroyed || isChangingConfigurations || gameDir != resolvedGameDir) {
+                        mounted?.close()
+                    } else if (mounted == null) {
+                        failLaunch("无法读取卡带，请重新选择游戏和补丁")
+                    } else {
+                        cartridge = mounted
+                        startContent(gameRoot, gameRoot)
+                    }
+                }
+            }
+            return
+        }
         val entry = findTyranoEntry(gameRoot, 0)
         if (entry == null) {
             val rootAsar = File(gameRoot, "app.asar")
@@ -161,7 +195,6 @@ class TyranoActivity : Activity() {
         }
 
         // 固定端口（Tyrano / WebOther / VN）：WebView 存储按 origin 隔离，随机端口会丢存档
-        val preferredPort = intent.getIntExtra(LaunchContract.WEB_SHELL_PORT, 0)
         if (gameUsesAsar) {
             try {
                 asarArchive = AsarArchive(File(requireNotNull(asarPath)))
@@ -171,7 +204,34 @@ class TyranoActivity : Activity() {
                 return
             }
         }
-        webGameType = detectWebGameType(intent.getStringExtra(LaunchContract.TYPE), contentRoot, asarArchive)
+        startContent(gameRoot, contentRoot)
+    }
+
+    // WebView 的 IndexedDB / localStorage 按端口区分游戏，同一补丁再次启动要绑定原端口。
+    private fun cartridgePort(key: String): Int {
+        val ports = getSharedPreferences("zip-web-ports", Context.MODE_PRIVATE)
+        ports.getInt(key, 0).takeIf { it != 0 }?.let { return it }
+        val used = ports.all.values.toHashSet()
+        val port = (25000..31999).firstOrNull { it !in used } ?: return 0
+        return if (ports.edit().putInt(key, port).commit()) port else 0
+    }
+
+    private fun startContent(gameRoot: File, contentRoot: File) {
+        val resolvedGameDir = gameRoot.absolutePath
+        val mounted = cartridge
+        val installed = gameRoot.canonicalFile.toPath().startsWith(File(noBackupFilesDir, "zip-installed").canonicalFile.toPath())
+        val preferredPort = when {
+            mounted != null -> cartridgePort(gameRoot.name)
+            installed -> cartridgePort("installed/$resolvedGameDir")
+            else -> intent.getIntExtra(LaunchContract.WEB_SHELL_PORT, 0)
+        }
+        webGameType = when (mounted?.game?.kind) {
+            ZipCartridge.Kind.TYRANO -> WebGameType.TYRANO
+            ZipCartridge.Kind.VN -> WebGameType.VN
+            ZipCartridge.Kind.WEB -> WebGameType.WEB_OTHER
+            null -> detectWebGameType(intent.getStringExtra(LaunchContract.TYPE), contentRoot, asarArchive)
+            else -> return failLaunch("请重新选择游戏引擎")
+        }
         rpgMakerModEnabled = intent.getBooleanExtra(LaunchContract.RPG_MAKER_MOD_ENABLED, true) &&
             (webGameType == WebGameType.RPG_MV || webGameType == WebGameType.RPG_MZ)
         rpgMakerModGameId = intent.getStringExtra(LaunchContract.RPG_MAKER_MOD_GAME_ID)
@@ -225,7 +285,19 @@ class TyranoActivity : Activity() {
             val injectBeforeBody = webGameType == WebGameType.RPG_MV ||
                 webGameType == WebGameType.RPG_MZ ||
                 webGameType == WebGameType.TYRANO
-            localServer = if (gameUsesAsar) {
+            if (mounted != null) {
+                val server = RpgMakerLocalHttpServer(
+                    contentRoot, mounted, hook, injectBeforeBody, scriptAppends, modHtml, modResources,
+                    v12Compat = false, preferredPort = preferredPort,
+                )
+                cartridgeServer = server
+                if (preferredPort == 0 || server.usedFallbackPort) {
+                    server.stop()
+                    failLaunch("存档所用的本地端口不可用，请稍后重试")
+                    return
+                }
+                server.start()
+            } else localServer = if (gameUsesAsar) {
                 TyranoLocalHttpServer(
                     contentRoot, asarArchive, hook, injectBeforeBody, scriptAppends, modHtml, modResources, preferredPort,
                 )
@@ -295,15 +367,20 @@ class TyranoActivity : Activity() {
             WebGameType.TYRANO -> browser.addJavascriptInterface(TyranoJsBridge(saves), JS_BRIDGE_NAME)
             WebGameType.VN, WebGameType.WEB_OTHER -> Unit
         }
-        val server = requireNotNull(localServer)
-        if (server.usedFallbackPort) {
+        val server = localServer
+        if (installed && (preferredPort == 0 || server?.usedFallbackPort == true)) {
+            failLaunch("存档所用的本地端口不可用，请稍后重试")
+            return
+        }
+        if (server?.usedFallbackPort == true) {
             Toast.makeText(
                 this,
                 getString(R.string.engine_web_shell_port_fallback, preferredPort, server.port),
                 Toast.LENGTH_LONG,
             ).show()
         }
-        val url = "http://localhost:${server.port}/index.html"
+        val port = server?.port ?: requireNotNull(cartridgeServer).port
+        val url = "http://localhost:$port/index.html"
         Log.i(TAG, "loadUrl=$url")
         browser.loadUrl(url)
     }
@@ -569,10 +646,10 @@ class TyranoActivity : Activity() {
     }
 
     private fun isLocalGameUri(uri: Uri?): Boolean {
-        val server = localServer ?: return false
+        val port = localServer?.port ?: cartridgeServer?.port ?: return false
         if (!uri?.scheme.equals("http", ignoreCase = true)) return false
         return (uri?.host.equals("localhost", ignoreCase = true) || uri?.host == "127.0.0.1") &&
-            uri?.port == server.port
+            uri?.port == port
     }
 
     private fun isAllowedGameResource(uri: Uri): Boolean = isLocalGameUri(uri) ||
@@ -799,6 +876,10 @@ class TyranoActivity : Activity() {
         }
         runCatching { localServer?.stop() }
         localServer = null
+        runCatching { cartridgeServer?.stop() }
+        cartridgeServer = null
+        runCatching { cartridge?.close() }
+        cartridge = null
         runCatching { asarArchive?.close() }
         asarArchive = null
         super.onDestroy()
@@ -888,8 +969,12 @@ class TyranoActivity : Activity() {
             return TyranoEntry(dir, null)
         }
         // 达到最大深度后不再递归
-        if (depth >= MAX_ENTRY_SEARCH_DEPTH) return null
-        for (name in WEB_ENTRY_SUBDIRS) {
+        val folders = when {
+            depth < MAX_ENTRY_SEARCH_DEPTH -> WEB_ENTRY_SUBDIRS
+            depth == 2 && dir.name == "app" && dir.parentFile?.name == "resources" -> arrayOf("www")
+            else -> return null
+        }
+        for (name in folders) {
             val sub = dir.resolve(name)
             if (!sub.isDirectory) continue
             findTyranoEntry(sub, depth + 1)?.let { return it }

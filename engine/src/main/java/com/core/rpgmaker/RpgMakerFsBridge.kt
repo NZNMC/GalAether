@@ -28,7 +28,7 @@ import org.json.JSONObject
 internal class RpgMakerFsBridge(
     gameRoot: File,
     private val contentRoot: File,
-    private val asar: AsarArchive? = null,
+    private val asar: RpgArchive? = null,
     /**
      * 与本地 HTTP 服务器**共享**的目录名索引。
      *
@@ -661,6 +661,12 @@ internal class RpgMakerFsBridge(
             }
             val array = JSONArray()
             names.forEach { array.put(it) }
+            // ZIP 卡带的私有写入目录与只读包共享一个视图，根目录也要列出包内资源。
+            if (asar is ZipCartridge) {
+                val key = entry.relativeTo(root).invariantSeparatorsPath
+                val seen = names.toHashSet()
+                asar.children(key).forEach { if (seen.add(it.first)) array.put(it.first) }
+            }
             return array.toString()
         }
         // 磁盘无同名条目时才查压缩包索引（asar 内的目录在磁盘上通常不存在）

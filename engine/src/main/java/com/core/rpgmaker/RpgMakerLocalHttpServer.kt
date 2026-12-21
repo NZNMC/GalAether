@@ -41,7 +41,7 @@ private val DOUBLE_SLASH = Regex("""//+""")
 
 internal class RpgMakerLocalHttpServer(
     root: File,
-    asar: AsarArchive?,
+    asar: RpgArchive?,
     tyranoHook: ByteArray?,
     private val injectBeforeBody: Boolean = false,
     scriptAppends: Map<String, ByteArray> = emptyMap(),
@@ -66,7 +66,7 @@ internal class RpgMakerLocalHttpServer(
     private val dirIndex: RpgMakerDirIndex = RpgMakerDirIndex(),
 ) : Runnable {
     private val root: File
-    private val asar: AsarArchive?
+    private val asar: RpgArchive?
     private val tyranoHook: ByteArray
     private val asarRootPrefix: String
     private val scriptAppends: Map<String, ByteArray> = scriptAppends.mapKeys { it.key.lowercase(Locale.ROOT) }
@@ -201,6 +201,7 @@ internal class RpgMakerLocalHttpServer(
         val data: ByteArray?,
         val stream: java.io.InputStream? = null,
         val streamLen: Long = 0L,
+        val mediaPath: String? = null,
     )
 
     /** 单行读取结果：必须区分「正常一行」「流结束」「超长被截断」，三者处理方式不同。 */
@@ -388,7 +389,7 @@ internal class RpgMakerLocalHttpServer(
         // （PR review Critical 意见）
         if (resolved.stream != null) {
             val sent = sendStream(
-                socket, resolved.stream, resolved.streamLen, uri, headers["range"], headOnly, keepAlive, cacheControl,
+                socket, resolved.stream, resolved.streamLen, resolved.mediaPath ?: uri, headers["range"], headOnly, keepAlive, cacheControl,
             )
             return sent && keepAlive
         }
@@ -411,7 +412,7 @@ internal class RpgMakerLocalHttpServer(
                 else -> {
                     val etag = contentEtag(data)
                     if (matchesEtag(ifNoneMatch, etag)) sendNotModified(socket, etag, cacheControl, keepAlive)
-                    else sendBytes(socket, data, uri, headOnly, keepAlive, cacheControl, etag)
+                    else sendBytes(socket, data, resolved.mediaPath ?: uri, headOnly, keepAlive, cacheControl, etag)
                 }
             }
             return keepAlive
@@ -619,11 +620,19 @@ internal class RpgMakerLocalHttpServer(
             // MZ 混合加密工程的补丁素材在包里是**明文**（不带尾随 `_`），而 MZ 仍按 `_`
             // 请求；上面的磁盘回退对 asar 会话无效（包内条目不在磁盘上），所以这里必须
             // 再回退一次。只在直接命中失败后做，带 `_` 的条目仍然优先。
-            val asarCandidates = if (mzSession && normalizedUri.endsWith("_")) {
-                val plain = normalizedUri.dropLast(1)
-                listOf(asarRootPrefix + plain, plain, asarRootPrefix + plain.lowercase(Locale.ROOT), plain.lowercase(Locale.ROOT))
-            } else {
-                emptyList()
+            val asarCandidates = buildList {
+                val plain = if (mzSession && normalizedUri.endsWith("_")) {
+                    normalizedUri.dropLast(1).also {
+                        add(asarRootPrefix + it)
+                        add(it)
+                        add(asarRootPrefix + it.lowercase(Locale.ROOT))
+                        add(it.lowercase(Locale.ROOT))
+                    }
+                } else normalizedUri
+                if (asar is ZipCartridge) {
+                    if (plain.endsWith(".m4a", true)) add(plain.dropLast(4) + ".ogg")
+                    if (plain.endsWith(".ogg", true)) add(plain.dropLast(4) + ".m4a")
+                }
             }
             // 大条目优先流式：媒体需要 Range/seek，整段 ByteArray 有 OOM 风险（PR review 意见）
             //
@@ -638,29 +647,27 @@ internal class RpgMakerLocalHttpServer(
                 normalizedUri.lowercase(Locale.ROOT),
             )
             for (p in directCandidates) {
-                val streamed = asar.openStream(p) ?: continue
-                if (streamed.second >= ASAR_STREAM_THRESHOLD) {
+                if ((asar.entrySize(p) ?: 0) >= ASAR_STREAM_THRESHOLD && !isIndexHtml(uri) && !hasScriptAppend(uri)) {
+                    val streamed = asar.openStream(p) ?: continue
                     return ResolvedFile(null, null, streamed.first, streamed.second)
                 }
-                runCatching { streamed.first.close() }
             }
             for (p in directCandidates) {
                 val bytes = asar.read(p) ?: continue
                 return ResolvedFile(null, bytes)
             }
-            // 直接命中全部未命中，才回退明文（MZ 混合加密工程里的补丁素材）
+            // 直接命中失败后才回退明文或另一种音频格式。
             for (p in asarCandidates) {
-                val streamed = asar.openStream(p) ?: continue
-                if (streamed.second >= ASAR_STREAM_THRESHOLD) {
-                    Log.i(TAG, "resource fallback mz-encrypted->plain(asar) $uri -> $p")
-                    return ResolvedFile(null, null, streamed.first, streamed.second)
+                if ((asar.entrySize(p) ?: 0) >= ASAR_STREAM_THRESHOLD && !isIndexHtml(uri) && !hasScriptAppend(uri)) {
+                    val streamed = asar.openStream(p) ?: continue
+                    Log.i(TAG, "archive resource fallback $uri -> $p")
+                    return ResolvedFile(null, null, streamed.first, streamed.second, mediaPath = p)
                 }
-                runCatching { streamed.first.close() }
             }
             for (p in asarCandidates) {
                 val fallback = asar.read(p) ?: continue
-                Log.i(TAG, "resource fallback mz-encrypted->plain(asar) $uri -> $p")
-                return ResolvedFile(null, fallback)
+                Log.i(TAG, "archive resource fallback $uri -> $p")
+                return ResolvedFile(null, fallback, mediaPath = p)
             }
             if (uri.equals("index.html", true) || uri.equals("index.htm", true)) {
                 var indexBytes = asar.read("index.html")
@@ -832,8 +839,9 @@ internal class RpgMakerLocalHttpServer(
                 var skipped = 0L
                 while (skipped < spec.start) {
                     val s = input.skip(spec.start - skipped)
-                    if (s <= 0) break
-                    skipped += s
+                    if (s > 0) skipped += s
+                    else if (input.read() < 0) return false
+                    else skipped++
                 }
                 val buf = ByteArray(64 * 1024)
                 var left = len

@@ -55,7 +55,7 @@ internal object SaveIdentity {
                 !Regex("^(?:save|system|global|envdata|kidoku|config|log|setting|readme|unins)",RegexOption.IGNORE_CASE)
                     .containsMatchIn(f.name)
         }.sortedBy { it.name }.take(12)
-        val projectFiles = listOf("www/data/System.json", "data/System.json", "www/js/plugins.js", "js/plugins.js",
+        val projectFiles = listOf("resources/app/www/data/System.json", "resources/app/data/System.json", "www/data/System.json", "data/System.json", "www/js/plugins.js", "js/plugins.js",
             "game/script.rpyc", "game/script.rpy", "data/system/Config.tjs", "www/package.json", "package.json")
         val content = projectFiles.map { File(game,it) }.filter { it.isFile && it.length() > 0 && it.canonicalFile == it.absoluteFile } +
             File(game,"game").listFiles().orEmpty().filter {

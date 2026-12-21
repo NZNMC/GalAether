@@ -38,6 +38,12 @@
 
 <sub>截图来自 Android 模拟器，使用示例数据。时光机只备份能识别的存档文件。每款游戏保留最近 6 份自动快照，手动快照单独保留。</sub>
 
+## 开发版 · ZIP 卡带与游戏医生
+
+在游戏库点唱片图标，可以从一个 ZIP 中选择游戏。RPG Maker MV / MZ、Tyrano、VN 和 HTML5 可直接读取。需要真实文件的引擎可以先展开选中的游戏，再确认启动。临时资源补丁与原版分别存档。[查看格式要求与限制](docs/GAME_SPACE.md#zip-卡带)
+
+游戏医生可以查找多层目录中的启动入口。电脑模式下可手动检测画面、重绘或试用其他图形方案。加载慢或画面暗时不会自动结束游戏。[查看排查方法](docs/GAME_SPACE.md#启动和游戏医生)
+
 ## 第一次使用
 
 1. **安装**　[下载 GalAether 1.8.1 APK](https://github.com/NZNMC/GalAether/releases/download/v1.8.1/GalAether-1.8.1.apk)（96.48 MiB）。需要 Android 8.0 或更高版本和 64 位 ARM 设备。

@@ -9,6 +9,15 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.charset.StandardCharsets
 
+interface RpgArchive : Closeable {
+    fun has(path: String): Boolean
+    fun isDirectory(path: String): Boolean
+    fun entrySize(path: String?): Long?
+    fun children(path: String?): List<Pair<String, Boolean>>
+    fun openStream(path: String): Pair<java.io.InputStream, Long>?
+    fun read(path: String): ByteArray?
+}
+
 /**
  * Minimal ASAR reader for Tyrano/NW.js style packages.
  *
@@ -19,7 +28,7 @@ import java.nio.charset.StandardCharsets
  * - header json
  * - file data area
  */
-class AsarArchive @Throws(Exception::class) constructor(file: File?) : Closeable {
+class AsarArchive @Throws(Exception::class) constructor(file: File?) : RpgArchive {
 
     private val archiveFile: File?
     private val raf: RandomAccessFile
@@ -66,11 +75,11 @@ class AsarArchive @Throws(Exception::class) constructor(file: File?) : Closeable
         logInfo("asar loaded file=$archiveFile entries=${entries.size} dataOffset=$dataOffset")
     }
 
-    fun has(path: String): Boolean {
+    override fun has(path: String): Boolean {
         return entries.containsKey(normalize(path))
     }
 
-    fun isDirectory(path: String): Boolean {
+    override fun isDirectory(path: String): Boolean {
         val e = entries[normalize(path)]
         return e != null && e.directory
     }
@@ -81,7 +90,7 @@ class AsarArchive @Throws(Exception::class) constructor(file: File?) : Closeable
      * 供调用方在**读取之前**做上限判断——`read()` 会把整个条目读进内存，
      * 先读再判上限等于上限失效（本类允许单条目至 [MAX_ENTRY_BYTES]）。
      */
-    fun entrySize(path: String?): Long? {
+    override fun entrySize(path: String?): Long? {
         val e = entries[normalize(path)] ?: return null
         if (e.directory) return null
         return e.size
@@ -91,7 +100,7 @@ class AsarArchive @Throws(Exception::class) constructor(file: File?) : Closeable
      * 列出目录的直接子项（名字 + 是否目录）。供 v2 文件系统桥在 asar 会话里
      * 提供 readdir 语义——此前 asar 游戏的插件读不到任何目录内容。
      */
-    fun children(path: String?): List<Pair<String, Boolean>> {
+    override fun children(path: String?): List<Pair<String, Boolean>> {
         val prefix = normalize(path).trimEnd('/').let { if (it.isEmpty()) "" else "$it/" }
         val out = LinkedHashMap<String, Boolean>()
         for ((key, entry) in entries) {
@@ -114,7 +123,7 @@ class AsarArchive @Throws(Exception::class) constructor(file: File?) : Closeable
      * 既无法 Range/seek 也有 OOM 风险）。返回 [输入流, 条目总大小]；每次调用独立
      * 打开 RandomAccessFile，调用方关闭输入流时同步关闭底层文件句柄。
      */
-    fun openStream(path: String): Pair<java.io.InputStream, Long>? {
+    override fun openStream(path: String): Pair<java.io.InputStream, Long>? {
         return try {
             val e = entries[normalize(path)] ?: return null
             if (e.directory) return null
@@ -156,7 +165,7 @@ class AsarArchive @Throws(Exception::class) constructor(file: File?) : Closeable
         }
     }
 
-    fun read(path: String): ByteArray? {
+    override fun read(path: String): ByteArray? {
         val key = normalize(path)
         val e = entries[key] ?: return null
         if (e.directory) return null

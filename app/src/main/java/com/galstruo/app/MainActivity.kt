@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         com.galstruo.app.data.download.DownloadManager.restartIfPending()
         resumeSaveSessions()
+        com.galstruo.app.ui.components.LaunchAssistant.onReturn()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -116,6 +117,31 @@ class MainActivity : ComponentActivity() {
      * 为了安全：只接受**游戏库里已有的**、真实存在、并且里面有 .exe 的文件夹。
      */
     private fun handleRunAsPcIntent(intent: Intent?) {
+        val session = intent?.getStringExtra("gal_pc_session")
+        val previous = if (session != null) {
+            intent.removeExtra("gal_pc_session")
+            com.galstruo.app.ui.components.LaunchAssistant.finishPc(session,
+                intent.getIntExtra("gal_actual_graphics", -1), intent.hasExtra("gal_diagnose"))
+        } else null
+        intent?.getStringExtra("gal_diagnose")?.let { path ->
+            val graphicsStage = intent.getIntExtra("gal_graphics_stage", -1)
+            val failedMode = intent.getIntExtra("gal_failed_graphics", -1)
+            val requestedMode = intent.getIntExtra("gal_preferred_graphics", -1)
+            intent.removeExtra("gal_diagnose")
+            lifecycleScope.launch {
+                withTimeoutOrNull(5000) { LibraryStore.entries.first { it.isNotEmpty() } }
+                val game = libraryGidForPath(path)?.let { LibraryStore.find(it) } ?: return@launch
+                val running = previous?.takeIf { it.original.gid == game.gid && it.current() != null }?.plan
+                val lostSession = session != null && running == null
+                com.galstruo.app.ui.components.LaunchAssistant.begin()
+                com.galstruo.app.ui.components.LaunchAssistant.request =
+                    com.galstruo.app.ui.components.LaunchAssistant.Request(game, graphics = true,
+                        error = if (lostSession) "上次试运行记录已失效，请重新核对 EXE。" else null,
+                        failedMode = failedMode, requestedMode = if (lostSession) -1 else requestedMode,
+                        graphicsStage = graphicsStage, running = running)
+            }
+            return
+        }
         if (intent?.action != LaunchContract.ACTION_RUN_AS_PC) return
         val raw = intent.getStringExtra(LaunchContract.PC_MODE_GAME_PATH)
         // 用掉就删，避免转屏 / 重新投递时又启动一次

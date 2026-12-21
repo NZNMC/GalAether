@@ -34,6 +34,7 @@ import com.galstruo.app.ui.theme.Radius
 internal fun LibraryGameOptions(
     game: LibraryEntry,
     onLaunch: (() -> Unit)?,
+    onResumeLatest: () -> Unit,
     onAssistant: () -> Unit,
     onSpace: () -> Unit,
     onJournal: () -> Unit,
@@ -81,6 +82,10 @@ internal fun LibraryGameOptions(
                 }
                 PreferenceCard {
                     if (local) {
+                        if (game.localEngine in listOf("RPG_MV", "RPG_MZ") && game.runMode != RunMode.PC) {
+                            OptionRow(Icons.Rounded.PlayArrow, "继续游戏", "读取最近存档", onClick = onResumeLatest)
+                            OptionDivider()
+                        }
                         OptionRow(Icons.Rounded.History, "游戏空间", "存档与接力", onClick = onSpace)
                         OptionDivider()
                         OptionRow(Icons.Rounded.HealthAndSafety, "兼容性助手") {

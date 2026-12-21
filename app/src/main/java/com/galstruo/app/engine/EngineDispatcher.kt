@@ -2,6 +2,7 @@ package com.galstruo.app.engine
 
 import android.content.Context
 import android.net.Uri
+import com.galstruo.app.data.library.RunMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.core.nativeplugin.NativePluginInstallState
@@ -92,55 +93,80 @@ object EngineDispatcher {
         pcExe: String? = null,
         krXp3: String? = null,
         pcWindowed: Boolean? = null,
+        pcGraphics: Int? = null,
+        resumeLatest: Boolean = false,
+        prepareSaves: suspend (File) -> String? = { null },
+        onPcEntry: (String) -> String? = { null },
     ): LaunchOutcome {
-        if (!gameDir.isDirectory) {
-            return LaunchOutcome.InvalidPath("目录不存在或无法访问：${gameDir.absolutePath}")
-        }
-        // 共享存储上的游戏目录需要存储读权限（targetSdk 28，各安卓版本通用）。
-        // 没有它时 File.isDirectory 会返回 true，但 listFiles()/读文件全是 null ——
-        // 扫描器只能回 UNKNOWN，用户看到「认不出引擎」，真实原因是没授权。
-        // 这里提前把原因说清楚，比让他去猜「为什么这个游戏识别不出来」有用得多。
         sharedStorageBlocked(context, gameDir)?.let { return it }
-        val mode = com.galstruo.app.data.library.RunMode.normalize(runMode)
-        if (mode == com.galstruo.app.data.library.RunMode.PC) {
-            // 用户指定电脑模式：跳过引擎识别，直接找 exe 交给内置 Winlator
-            val exe = if (pcExe != null) {
-                GameScanner.selectedPcExe(gameDir, pcExe)
-                    ?: return LaunchOutcome.Failed("找不到指定的启动程序，请到游戏库重新选择 .exe", null)
-            } else GameScanner.pickPcExe(gameDir)
-                ?: return LaunchOutcome.Failed(
-                    "没找到明确的游戏主程序。请到游戏库点开这个游戏，选择启动程序，或改回自动模式。",
-                    null,
-                )
-            val forced = GameScanner.ScanResult(EngineType.PC, 60, exe.absolutePath, gameDir.name)
-            return launch(context, forced, gameDir, rootUri, pcLocale, pcCenterScale, pcWindowed)
+        val (root, result) = try {
+            withContext(Dispatchers.IO) { resolveEntry(gameDir, runMode, pcExe, krXp3) }
+        } catch (e: java.io.IOException) {
+            return LaunchOutcome.InvalidPath(e.message ?: "无法读取游戏目录")
+        } catch (_: SecurityException) {
+            return LaunchOutcome.InvalidPath("请检查游戏目录的读取权限。")
         }
-        if (mode == com.galstruo.app.data.library.RunMode.ANDROID && krXp3 != null) {
-            val file = GameScanner.selectedLaunchFile(gameDir, krXp3, "xp3")
-                ?: return LaunchOutcome.InvalidPath("指定的 XP3 已失效，请在「运行设置」中重新选择。")
-            val parent = file.parentFile ?: return LaunchOutcome.InvalidPath("无法访问 XP3 所在的目录")
-            val forced = GameScanner.ScanResult(EngineType.KIRIKIRI, 100, file.name, gameDir.name)
-            return launch(context, forced, parent,
-                if (parent == gameDir) rootUri else Uri.fromFile(parent).toString(), pcLocale, pcCenterScale)
-        }
-        val result = withContext(Dispatchers.IO) { GameScanner.scan(gameDir) }
-        if (result.engine == EngineType.KIRIKIRI) {
-            val entry = withContext(Dispatchers.IO) { GameScanner.pickKrEntry(gameDir) }
-            if (entry == null) {
-                return LaunchOutcome.InvalidPath("未找到 startup.tjs，请在「运行设置」手动选择启动 XP3。")
+        var session: String? = null
+        when (result.engine) {
+            EngineType.PC -> {
+                if (RunMode.normalize(runMode) == RunMode.ANDROID)
+                    return LaunchOutcome.Failed("安卓引擎未能识别这个游戏，请在运行设置中选择电脑模式。")
+                val relative = File(result.launchTarget).relativeTo(root.absoluteFile).invariantSeparatorsPath
+                session = onPcEntry(relative)
+                if (!withContext(Dispatchers.IO) { com.winlator.core.AssetSource.isPackReady(context.applicationContext) })
+                    return LaunchOutcome.MissingRuntime(PC_PACK_ID, "首次玩 PC 游戏需要先下载 PC 运行包")
             }
-            val target = if (entry == gameDir) "DIR" else entry.name
-            return launch(context, result.copy(launchTarget = target), gameDir, rootUri, pcLocale, pcCenterScale)
+            EngineType.UNKNOWN -> return LaunchOutcome.UnknownEngine
+            else -> if (result.engine.displayName !in supportedEngineNames()) return LaunchOutcome.Unsupported(result.engine)
         }
-        if (mode == com.galstruo.app.data.library.RunMode.ANDROID && result.engine == EngineType.PC) {
-            // 用户指定只用安卓引擎：认不出就说清楚，不偷偷走电脑模式
-            return LaunchOutcome.Failed(
-                "运行方式是「安卓引擎」，但自带的安卓引擎认不出这个游戏。" +
-                    "可以在游戏库点开「运行设置」，把运行方式改成「自动」或「电脑模式」",
-                null,
-            )
+        // 存档恢复和接力必须使用与引擎一致的目录，且只在已确认入口后执行。
+        prepareSaves(root)?.let { return LaunchOutcome.InvalidPath(it) }
+        // PC 挂载与存档使用规范目录，返回游戏库时保留玩家最初关联的路径。
+        val launchRoot = if (result.engine == EngineType.PC) gameDir else root
+        return launch(context, result, launchRoot, if (launchRoot == gameDir) rootUri else Uri.fromFile(launchRoot).toString(),
+            pcLocale, pcCenterScale, pcWindowed, pcGraphics, resumeLatest, session)
+    }
+
+    internal fun resolveEntry(dir: File, runMode: String?, pcExe: String?, krXp3: String?): Pair<File, GameScanner.ScanResult> {
+        fun invalid(reason: String): Nothing = throw java.io.IOException(reason)
+        if (!dir.isDirectory || !dir.canRead()) invalid("目录不存在或无法读取，请检查存储权限。")
+        val mode = RunMode.normalize(runMode)
+        if (mode == RunMode.ANDROID && krXp3 != null) {
+            val file = GameScanner.selectedLaunchFile(dir, krXp3, "xp3")
+                ?: invalid("指定的 XP3 已失效，请在运行设置中重新选择。")
+            return (file.parentFile ?: invalid("无法访问 XP3 所在的目录")) to
+                GameScanner.ScanResult(EngineType.KIRIKIRI, 100, file.name, dir.name)
         }
-        return launch(context, result, gameDir, rootUri, pcLocale, pcCenterScale, pcWindowed)
+        val located = if (mode == RunMode.PC) null else GameScanner.locate(dir)
+        val base = located?.first ?: dir
+        val scan = located?.second
+        if (scan?.engine == EngineType.UNKNOWN) return dir to scan
+        if (scan?.engine == EngineType.KIRIKIRI) {
+            val entry = GameScanner.pickKrEntry(base)
+                ?: invalid("未找到 startup.tjs，请在运行设置中手动选择启动 XP3。")
+            return base to scan.copy(launchTarget = if (entry == base) "DIR" else entry.name)
+        }
+        if (scan != null && scan.engine != EngineType.UNKNOWN && scan.engine != EngineType.PC) {
+            if (scan.engine == EngineType.RPGMAKER && com.core.rpgmaker.RpgGameEntry.find(base) == null)
+                invalid("这是旧版 RPG Maker 工程，请选择电脑模式和游戏 EXE。")
+            return base to scan
+        }
+        val manual = pcExe.takeIf { mode == RunMode.PC }
+        val program = when {
+            manual != null -> GameScanner.selectedPcExe(dir, manual)
+                ?: invalid("指定的 EXE 已失效，请在运行设置中重新选择。")
+            scan?.engine == EngineType.PC -> resolvePcExe(scan,dir)
+            else -> GameScanner.pickPcExe(dir)
+        }
+        if (program == null) {
+            invalid("无法确定唯一的游戏主程序，请在运行设置中手动选择 EXE。")
+        }
+        if (program.length() == 0L) invalid("启动程序为空，请检查是否已完整解压。")
+        if (program.toPath().any { ':' in it.toString() }) invalid("游戏路径里有冒号，请修改目录名后重试。")
+        val canonicalDir = dir.canonicalFile
+        val target = program.canonicalFile
+        if (!isUnderDir(target,canonicalDir)) invalid("启动文件不在该游戏目录内，请重新选择。")
+        return canonicalDir to GameScanner.ScanResult(EngineType.PC, if (manual == null) 60 else 100, target.absolutePath, dir.name)
     }
 
     /**
@@ -157,6 +183,9 @@ object EngineDispatcher {
         pcLocale: String? = null,
         pcCenterScale: Boolean = true,
         pcWindowed: Boolean? = null,
+        pcGraphics: Int? = null,
+        resumeLatest: Boolean = false,
+        pcSession: String? = null,
     ): LaunchOutcome {
         val dir = gameDir.absolutePath
         val title = result.titleHint ?: gameDir.name
@@ -164,7 +193,7 @@ object EngineDispatcher {
         return try {
             when (result.engine) {
                 // PC（Windows .exe）游戏：内置 Winlator，详见下方「PC 游戏」一节
-                EngineType.PC -> launchPc(context, result, gameDir, pcLocale, pcCenterScale, pcWindowed)
+                EngineType.PC -> launchPc(context, result, gameDir, pcLocale, pcCenterScale, pcWindowed, pcGraphics, pcSession)
 
                 // ============================================================
                 // KiriKiri —— 最主流的 galgame 引擎
@@ -270,6 +299,7 @@ object EngineDispatcher {
                         title = title,
                         type = "RPG",
                         useRpgMakerRuntime = true,
+                        resumeLatest = resumeLatest,
                     )
                 }
 
@@ -341,6 +371,7 @@ object EngineDispatcher {
                         title = title,
                         type = "RPG",
                         useRpgMakerRuntime = true,
+                        resumeLatest = resumeLatest,
                     )
                 }
 
@@ -352,6 +383,7 @@ object EngineDispatcher {
                         title = title,
                         type = "RMMZ",
                         useRpgMakerRuntime = true,
+                        resumeLatest = resumeLatest,
                     )
                 }
 
@@ -589,6 +621,8 @@ object EngineDispatcher {
         pcLocale: String?,
         pcCenterScale: Boolean = true,
         pcWindowed: Boolean? = null,
+        pcGraphics: Int? = null,
+        session: String? = null,
     ): LaunchOutcome {
         val app = context.applicationContext
         val exe = resolvePcExe(result, gameDir)
@@ -610,7 +644,16 @@ object EngineDispatcher {
             withContext(Dispatchers.IO) {
                 preparePcIntent(app, exePath, mountPath, pcLocale, pcCenterScale).apply {
                     putExtra(com.core.engine.LaunchContract.PC_FALLBACK_PATH, mountPath)
+                    putExtra("gal_library_path", gameDir.absolutePath)
+                    session?.let { putExtra("gal_pc_session", it) }
+                    val soc = android.os.Build.VERSION.SDK_INT >= 31
+                    val snapdragon = isLikelySnapdragon(
+                        if (soc) android.os.Build.SOC_MANUFACTURER else null,
+                        if (soc) android.os.Build.SOC_MODEL else null,
+                        android.os.Build.HARDWARE, android.os.Build.BOARD)
+                    putExtra("gal_prefer_compatibility", !snapdragon)
                     pcWindowed?.let { putExtra("galaether_window", it) }
+                    pcGraphics?.takeIf { it in 0..3 }?.let { putExtra("gal_graphics_trial", it) }
                 }
             }
         }) { intent ->
@@ -743,8 +786,7 @@ object EngineDispatcher {
         list.joinToString("") { "${it.first}:${it.second}" }
 
     private fun isUnderDir(child: File, dir: File): Boolean {
-        val d = dir.path.trimEnd('/')
-        return child.path.startsWith("$d/")
+        return child != dir && child.toPath().startsWith(dir.toPath())
     }
 
     private fun canonicalOf(f: File): File =

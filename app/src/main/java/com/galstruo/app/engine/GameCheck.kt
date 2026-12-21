@@ -34,7 +34,9 @@ internal object GameCheck {
             if (group.isNotEmpty()) add("$title · ${group.size} 项\n" +
                 group.take(3).joinToString("、") { it.relativeTo(root).path } + if (group.size > 3) " …" else "")
         }
-        GameScanner.pickPcExe(root)?.let { add("自动选择 · ${it.relativeTo(root)}" + (architecture(it)?.let { s -> " · $s" } ?: "")) }
+        val (_, scan) = GameScanner.locate(root)
+        if (scan.engine != EngineType.UNKNOWN) add("识别引擎 · " + scan.engine.displayName)
+        GameScanner.pickPcExe(root)?.let { add("电脑模式入口 · ${it.relativeTo(root)}" + (architecture(it)?.let { s -> " · $s" } ?: "")) }
         describe("字体", files.filter { it.extension.lowercase() in listOf("ttf","ttc","otf") })
         describe("视频", files.filter { it.extension.lowercase() in listOf("mpg","wmv","mp4","avi","webm","ogv") })
         describe("补丁线索", files.filter { Regex("patch|补丁|汉化|漢化", RegexOption.IGNORE_CASE).containsMatchIn(it.name) })

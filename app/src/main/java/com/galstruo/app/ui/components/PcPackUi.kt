@@ -63,7 +63,7 @@ import java.util.Locale
 
 /** 等着下运行包的那个游戏（本地目录路径）；null = 不弹对话框 */
 private object PcPackPrompt {
-    data class Pending(val path: String, val trial: LaunchTrial?, val gid: Long?)
+    data class Pending(val path: String, val trial: LaunchTrial?, val entry: LibraryEntry?, val exe: String?)
     val pending = MutableStateFlow<Pending?>(null)
 
     fun dismiss() {
@@ -146,10 +146,13 @@ internal fun launchGameFromUi(
     forceMode: String? = null,
     entry: LibraryEntry? = libraryGidForPath(path)?.let(LibraryStore::find),
     trial: LaunchTrial? = null,
+    resumeLatest: Boolean = false,
+    preparedExe: String? = null,
+    preparedXp3: String? = null,
 ) {
     val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
         .filterIsInstance<androidx.activity.ComponentActivity>().firstOrNull() ?: return
-    val attempt = trial ?: if (forceMode == RunMode.PC && entry != null && entry.runMode != RunMode.PC)
+    val attempt = trial ?: if (preparedExe == null && forceMode == RunMode.PC && entry != null && entry.runMode != RunMode.PC)
         LaunchTrial(entry, com.galstruo.app.engine.LaunchPlan(com.galstruo.app.engine.EngineType.PC, entry.pcExe, entry.pcLocale, entry.pcWindowed == true))
         else null
     val settings = attempt?.let { it.plan.applyTo(it.original) } ?: entry
@@ -161,20 +164,8 @@ internal fun launchGameFromUi(
     LaunchAssistant.begin()
     val dir = File(path)
     preparingGame = activity.lifecycleScope.launch {
-        val ready = withContext(Dispatchers.IO) {
-            runCatching {
-                val root = if (runMode == RunMode.ANDROID) settings?.krXp3?.let {
-                    GameScanner.selectedLaunchFile(dir,it,"xp3")?.parentFile
-                } ?: dir else dir
-                if (root.isDirectory) com.galstruo.app.data.library.SaveVault.forGame(activity,root.path).recover()
-            }
-        }
-        if (ready.isFailure) {
-            val problem = ready.exceptionOrNull()
-            Toast.makeText(activity,if (problem is com.galstruo.app.data.library.UnassignedSave) problem.message else
-                "存档正在使用或恢复中，请先退出游戏并在游戏空间检查",Toast.LENGTH_LONG).show()
-            return@launch
-        }
+        val session = java.util.UUID.randomUUID().toString()
+        var actualExe: String? = null
         val outcome = EngineDispatcher.scanAndLaunch(
             context = activity,
             gameDir = dir,
@@ -182,15 +173,41 @@ internal fun launchGameFromUi(
             runMode = runMode,
             pcLocale = settings?.pcLocale,
             pcCenterScale = settings?.pcCenterScale != false,
-            pcExe = settings?.pcExe,
-            krXp3 = settings?.krXp3,
+            pcExe = preparedExe ?: settings?.pcExe,
+            onPcEntry = { file ->
+                actualExe = file
+                session.takeIf { entry != null }
+            },
+            krXp3 = preparedXp3 ?: settings?.krXp3,
             pcWindowed = settings?.pcWindowed,
+            resumeLatest = resumeLatest,
+            prepareSaves = { root ->
+                val ready = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val vault = com.galstruo.app.data.library.SaveVault.forGame(activity,root.path)
+                        vault.recover()
+                    }
+                }
+                if (!activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
+                    throw kotlinx.coroutines.CancellationException("已离开启动页面")
+                ready.exceptionOrNull()?.let { problem ->
+                    if (problem is com.galstruo.app.data.library.UnassignedSave) problem.message ?: "请选择存档位置"
+                    else "存档正在使用或恢复中，请先退出游戏并在游戏空间检查"
+                }
+            },
+            pcGraphics = attempt?.plan?.graphicsMode ?: settings?.let { game ->
+                LaunchAssistant.confirmed(activity, game)?.takeIf { it.matches(game) }?.graphicsMode
+            },
         )
         when {
             outcome is EngineDispatcher.LaunchOutcome.Started -> {
-                attempt?.let { LaunchAssistant.watch(activity, it) }
+                val file = actualExe
+                if (file != null && entry != null) {
+                    val plan = com.galstruo.app.engine.LaunchPlan(com.galstruo.app.engine.EngineType.PC, file, settings?.pcLocale)
+                    LaunchAssistant.watchPc(session, LaunchTrial(entry,plan), attempt != null)
+                } else attempt?.let { LaunchAssistant.watch(activity, it) }
             }
-            isPcPackMissing(outcome) -> PcPackPrompt.pending.value = PcPackPrompt.Pending(path, attempt, entry?.gid)
+            isPcPackMissing(outcome) -> PcPackPrompt.pending.value = PcPackPrompt.Pending(path, attempt, entry, actualExe)
             entry != null -> LaunchAssistant.request = LaunchAssistant.Request(
                 entry, if (shouldOfferPcMode(outcome, runMode)) pcModeReason(outcome)
                 else describeLaunchOutcome(outcome), attempt?.plan,
@@ -411,11 +428,10 @@ private fun PcPackReadyDialog(request: PcPackPrompt.Pending) {
         confirmButton = {
             TextButton(onClick = {
                 PcPackPrompt.dismiss()
-                val entry = request.gid?.let(LibraryStore::find)
-                if ((request.gid != null && entry?.localPath != request.path) ||
-                    (request.trial != null && request.trial.current() == null)) {
+                val entry = request.entry?.currentLaunchSettings()
+                if ((request.entry != null && entry?.localPath != request.path) || request.exe == null) {
                     Toast.makeText(context, "游戏设置已变更，请从游戏库重新启动", Toast.LENGTH_SHORT).show()
-                } else launchGameFromUi(context, request.path, RunMode.PC, entry, request.trial)
+                } else launchGameFromUi(context, request.path, RunMode.PC, entry, request.trial, preparedExe = request.exe)
             }) { Text("开始游戏") }
         },
         dismissButton = { TextButton(onClick = { PcPackPrompt.dismiss() }) { Text("稍后") } },
